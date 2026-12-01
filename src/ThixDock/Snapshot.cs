@@ -371,7 +371,8 @@ internal static class Snapshot
     private static void Save(TopLevel topLevel, string folder, string name, SnapshotReport report)
     {
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-        var frame = topLevel.CaptureRenderedFrame() ?? throw new InvalidOperationException($"{name}: no frame was rendered");
+        // "using" keeps the bitmap alive until Skia has encoded it (otherwise the finalizer may free its pixels mid-encode) and frees it right after
+        using var frame = topLevel.CaptureRenderedFrame() ?? throw new InvalidOperationException($"{name}: no frame was rendered");
         frame.Save(Path.Combine(folder, name));
         report.Written.Add(name);
     }

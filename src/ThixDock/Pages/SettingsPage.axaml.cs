@@ -398,10 +398,17 @@ public partial class SettingsPage : UserControl
         {
             await UpdateCoordinator.InstallAsync(_availableUpdate, new Progress<double>(value => UpdateProgress.Value = value), showWindow: true);
         }
-        catch (Exception exception) when (exception is BusinessException or HttpRequestException or IOException)
+        catch (Exception exception)
         {
+            // whatever went wrong (a blocked installer, a timeout, no right to write): say so here, the page stays usable for another try
+            if (exception is not (BusinessException or HttpRequestException or IOException))
+            {
+                Log.Error("Installing the update failed", exception);
+            }
+
             UpdateMessage.Show($"Das Update ist fehlgeschlagen: {exception.Message}", InfoSeverity.Error);
-            InstallUpdateButton.IsEnabled = CheckUpdateButton.IsEnabled = true;
+            InstallUpdateButton.IsEnabled = true;
+            CheckUpdateButton.IsEnabled = UpdateService.CanUpdate;
             UpdateProgress.IsVisible = false;
         }
     }

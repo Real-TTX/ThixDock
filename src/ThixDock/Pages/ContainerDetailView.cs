@@ -66,7 +66,9 @@ public sealed class ContainerDetailView : UserControl
     private ContainerDetails? _details;
     private string? _id;
     private CancellationTokenSource? _stream;
+    private CancellationTokenSource? _opening;
     private ContainerTerminal? _session;
+    private bool _suspended;
     private ContainerStats? _lastStats;
 
     public ContainerDetailView()
@@ -93,8 +95,8 @@ public sealed class ContainerDetailView : UserControl
         {
             if (_details?.Info is { } info)
             {
-                await ActAsync(info.IsRunning || info.State == ContainerState.Paused ? ids => ContainerService.StopAsync(ids) : ids => ContainerService.StartAsync(ids),
-                    info.IsRunning ? "gestoppt" : "gestartet");
+                var stoppable = IsStoppable(info);
+                await ActAsync(stoppable ? ids => ContainerService.StopAsync(ids) : ids => ContainerService.StartAsync(ids), stoppable ? "gestoppt" : "gestartet");
             }
         };
         _restartButton.Click += async (_, _) => await ActAsync(ids => ContainerService.RestartAsync(ids), "neu gestartet");
@@ -163,6 +165,12 @@ public sealed class ContainerDetailView : UserControl
 
     public ContainerDetails? Details => _details;
 
+    /// <summary>Whether a log or stats stream or a terminal is open or opening (tests).</summary>
+    internal bool IsStreaming => _stream is not null || _opening is not null || _session is not null;
+
+    /// <summary>Whether a terminal session is open (tests).</summary>
+    internal bool HasTerminal => _session is not null;
+
     public void Load(string id)
     {
         Leave();
@@ -177,7 +185,13 @@ public sealed class ContainerDetailView : UserControl
         _ = LoadAsync(keepTab: false);
     }
 
-    public void Refresh() => _ = LoadAsync(keepTab: true);
+    /// <summary>Shows the container again (F5, back on the page); after <see cref="Suspend"/> the tab shown streams again.</summary>
+    public void Refresh()
+    {
+        var resume = _suspended;
+        _suspended = false;
+        _ = LoadAsync(keepTab: !resume);
+    }
 
     /// <summary>Shows a tab ("logs", "terminal" …).</summary>
     public void ShowTab(string tab) => _tabs.SelectedItem = tab switch
@@ -189,13 +203,38 @@ public sealed class ContainerDetailView : UserControl
         _ => _overviewTab,
     };
 
-    /// <summary>The page is left: the streams end, the terminal closes.</summary>
+    /// <summary>
+    /// The view is left for good (back to the list, the run form, another container): the streams end, the terminal closes, and the container is
+    /// forgotten, so events of the engine no longer reload it or open streams nobody sees.
+    /// </summary>
     public void Leave()
+    {
+        StopStreams();
+        _id = null;
+        _suspended = false;
+    }
+
+    /// <summary>
+    /// The window shows another page or went to the tray: the streams end and the terminal closes, but the container stays chosen; nothing streams
+    /// again until <see cref="Refresh"/> (the page is shown again).
+    /// </summary>
+    public void Suspend()
+    {
+        StopStreams();
+        _suspended = true;
+    }
+
+    private void StopStreams()
     {
         _stream?.Cancel();
         _stream = null;
+        _opening?.Cancel();
+        _opening = null;
         _ = CloseTerminalAsync();
     }
+
+    /// <summary>Running, restarting or paused: the button stops it (else it starts it).</summary>
+    private static bool IsStoppable(ContainerInfo info) => info.IsRunning || info.State == ContainerState.Paused;
 
     private async Task LoadAsync(bool keepTab)
     {
@@ -212,6 +251,8 @@ public sealed class ContainerDetailView : UserControl
                 return;
             }
 
+            // opened by its name (a volume's users, a link): from now on the full id, the one the events of the engine carry
+            _id = details.Info.Id;
             var restart = _details is null || details.Info.State != _details.Info.State;
             _details = details;
             Show(details);
@@ -326,7 +367,7 @@ public sealed class ContainerDetailView : UserControl
 
         _inspect.SetText(details.Json);
         var canChange = AccessGuard.CanChange;
-        var stoppable = info.IsRunning || info.State == ContainerState.Paused;
+        var stoppable = IsStoppable(info);
         _startStopButton.Content = new IconLabel { Icon = stoppable ? "stop" : "play", Text = stoppable ? "Stoppen" : "Starten" };
         _pauseButton.Content = new IconLabel { Icon = info.State == ContainerState.Paused ? "play" : "pause", Text = info.State == ContainerState.Paused ? "Fortsetzen" : "Pausieren" };
         _saveButton.IsEnabled = _startStopButton.IsEnabled = _restartButton.IsEnabled = _deleteButton.IsEnabled = canChange;
@@ -448,7 +489,7 @@ public sealed class ContainerDetailView : UserControl
     {
         _stream?.Cancel();
         _stream = null;
-        if (_id is not { } id || _details is not { } details)
+        if (_id is not { } id || _details is not { } details || _suspended)
         {
             return;
         }
@@ -553,27 +594,54 @@ public sealed class ContainerDetailView : UserControl
                           $"Netzwerk gesamt ↓ {Ui.FormatSize(stats.NetworkReceived)} ↑ {Ui.FormatSize(stats.NetworkSent)}";
     }
 
+    /// <summary>
+    /// Opens a shell – one at a time: while one is opening, nothing else opens. A session that arrives after the view was left, suspended or
+    /// switched to another container is closed at once instead of being shown.
+    /// </summary>
     private async Task OpenTerminalAsync()
     {
-        if (_id is not { } id || _session is not null)
+        if (_id is not { } id || _suspended || _session is not null || _opening is not null)
         {
             return;
         }
 
+        var opening = _opening = new CancellationTokenSource();
         _connectButton.IsEnabled = false;
         _terminal.Buffer.Feed("\u001b[2J\u001b[H");
         try
         {
-            var session = await ContainerService.OpenTerminalAsync(id, _terminalCommand.Text ?? "", Math.Max(20, _terminal.Columns), Math.Max(5, _terminal.Rows));
+            var session = await ContainerService.OpenTerminalAsync(id, _terminalCommand.Text ?? "", Math.Max(20, _terminal.Columns), Math.Max(5, _terminal.Rows), opening.Token);
+            if (_opening != opening || _id != id || _suspended)
+            {
+                await session.DisposeAsync();
+                return;
+            }
+
             _session = session;
             _disconnectButton.IsEnabled = true;
             _terminal.Focus();
             _ = PumpAsync(session);
         }
-        catch (BusinessException exception)
+        catch (OperationCanceledException)
+        {
+        }
+        catch (BusinessException exception) when (_opening == opening)
         {
             _message.Show(exception.Message, InfoSeverity.Error);
-            _connectButton.IsEnabled = _details?.Info.IsRunning == true;
+        }
+        catch (BusinessException)
+        {
+            // the view was left meanwhile: nobody waits for this terminal
+        }
+        finally
+        {
+            if (_opening == opening)
+            {
+                _opening = null;
+                _connectButton.IsEnabled = _session is null && _details?.Info.IsRunning == true && AccessGuard.CanChange;
+            }
+
+            opening.Dispose();
         }
     }
 
@@ -705,13 +773,16 @@ public sealed class ContainerDetailView : UserControl
 
         try
         {
-            Leave();
+            StopStreams();
             await ContainerService.RemoveAsync([details.Info.Id]);
+            Leave();
             Closed?.Invoke(this, EventArgs.Empty);
         }
         catch (BusinessException exception)
         {
+            // the container is still there: its tab streams again
             _message.Show(exception.Message, InfoSeverity.Error);
+            StartStreams();
         }
     }
 }

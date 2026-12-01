@@ -36,6 +36,7 @@ public sealed class RunSpecEditor
     private readonly CheckBox _privileged = FormFields.Check("Privilegiert (voller Zugriff auf den Host – nur wenn nötig)");
     private readonly RowsEditor<EnvironmentVariable> _labels = Editors.KeyValues("Label hinzufügen", "schlüssel", "Wert");
     private readonly List<string> _volumes = [];
+    private readonly MatFormField _restartField;
 
     public RunSpecEditor()
     {
@@ -43,10 +44,11 @@ public sealed class RunSpecEditor
         AutomationProperties.SetName(_image, "Image");
         AutomationProperties.SetName(_restart, "Neu starten");
         AutomationProperties.SetName(_network, "Netzwerk");
+        _restartField = FormFields.Field("Neu starten", _restart, nameof(RunSpec.Restart), "„Außer nach Stopp“ startet den Container mit der Engine wieder, solange du ihn nicht gestoppt hast.");
         _autoRemove.IsCheckedChanged += (_, _) =>
         {
             // a container that removes itself cannot restart: the choice goes away (UI rule: hide what does not apply)
-            _restart.IsEnabled = _autoRemove.IsChecked != true;
+            _restartField.IsVisible = _autoRemove.IsChecked != true;
             if (_autoRemove.IsChecked == true)
             {
                 _restart.SelectedIndex = 0;
@@ -57,7 +59,7 @@ public sealed class RunSpecEditor
             FormFields.Field("Image", _image, nameof(RunSpec.Image), "Ein Image dieser Engine oder eines aus einer Registry (es wird gezogen, wenn es fehlt)."),
             FormFields.Field("Name", _name, nameof(RunSpec.Name)),
             FormFields.Field("Befehl", _command, nameof(RunSpec.Command), "Wie in einer Shell: Wörter mit Leerzeichen in Anführungszeichen."),
-            FormFields.Field("Neu starten", _restart, nameof(RunSpec.Restart), "„Außer nach Stopp“ startet den Container mit der Engine wieder, solange du ihn nicht gestoppt hast."),
+            _restartField,
             _autoRemove,
             _interactive,
             _pullAlways);
@@ -96,6 +98,12 @@ public sealed class RunSpecEditor
 
     public AutoCompleteBox ImageBox => _image;
 
+    /// <summary>"Nach dem Stoppen entfernen (--rm)".</summary>
+    public CheckBox AutoRemoveBox => _autoRemove;
+
+    /// <summary>The field "Neu starten" (hidden for a container that removes itself).</summary>
+    public MatFormField RestartField => _restartField;
+
     public TextBox NameBox => _name;
 
     public RowsEditor<PortMapping> Ports => _ports;
@@ -109,8 +117,10 @@ public sealed class RunSpecEditor
         _image.Text = spec.Image;
         _name.Text = spec.Name;
         _command.Text = spec.Command;
+        // with --rm the restart choice is hidden: it stays "Nie", so no error can stand at a field nobody sees
+        _restart.SelectedIndex = spec.AutoRemove ? 0 : (int)spec.Restart;
         _autoRemove.IsChecked = spec.AutoRemove;
-        _restart.SelectedIndex = (int)spec.Restart;
+        _restartField.IsVisible = !spec.AutoRemove;
         _interactive.IsChecked = spec.Interactive;
         _pullAlways.IsChecked = spec.PullAlways;
         _ports.Values = spec.Ports.Count > 0 ? spec.Ports : [new PortMapping()];

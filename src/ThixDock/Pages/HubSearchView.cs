@@ -26,6 +26,7 @@ public sealed class HubSearchView : UserControl
     private readonly Button _pullButton = PageLayout.Primary("download", "Ziehen");
     private readonly Button _runButton = PageLayout.Button("play", "Ausführen");
     private CancellationTokenSource? _working;
+    private CancellationTokenSource? _searching;
 
     public HubSearchView()
     {
@@ -69,6 +70,7 @@ public sealed class HubSearchView : UserControl
         back.Click += (_, _) =>
         {
             _working?.Cancel();
+            _searching?.Cancel();
             Closed?.Invoke(this, null);
         };
 
@@ -111,26 +113,48 @@ public sealed class HubSearchView : UserControl
         Dispatcher.UIThread.Post(() => _term.Focus(), DispatcherPriority.Loaded);
     }
 
+    /// <summary>Searches the Hub; a newer search (Enter again) replaces one still running, whose answer is dropped.</summary>
     public async Task SearchAsync()
     {
         FormErrors.ShowError(this, null, "");
         _message.Hide();
+        _searching?.Cancel();
+        var searching = _searching = new CancellationTokenSource();
+        var term = (_term.Text ?? "").Trim();
         _searchButton.IsEnabled = false;
         try
         {
-            var results = await ImageService.SearchAsync(_term.Text ?? "");
+            var results = await ImageService.SearchAsync(term, searching.Token);
+            if (_searching != searching)
+            {
+                return;
+            }
+
             _table.Items = results.OrderByDescending(image => image.IsOfficial).ThenByDescending(image => image.Stars).Cast<object>().ToList();
-            _table.EmptyText = $"Nichts gefunden für „{(_term.Text ?? "").Trim()}“.";
+            _table.EmptyText = $"Nichts gefunden für „{term}“.";
             _count.Text = Texts.Count(results.Count, "Treffer", "Treffer");
         }
-        catch (BusinessException exception)
+        catch (OperationCanceledException)
+        {
+        }
+        catch (BusinessException exception) when (_searching == searching)
         {
             PageLayout.ShowError(this, null, _message, exception);
         }
+        catch (BusinessException)
+        {
+            // a newer search replaced this one: its error does not matter any more
+        }
         finally
         {
-            _searchButton.IsEnabled = true;
-            UpdateActions();
+            if (_searching == searching)
+            {
+                _searching = null;
+                _searchButton.IsEnabled = true;
+                UpdateActions();
+            }
+
+            searching.Dispose();
         }
     }
 

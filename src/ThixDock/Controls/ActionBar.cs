@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 
 namespace ThixDock.Controls;
@@ -41,6 +42,8 @@ public sealed class ActionBar : Panel
     public static void SetSeparated(Control element, bool value) => element.SetValue(SeparatedProperty, value);
 
     private readonly Dictionary<Button, (double Full, double Icon)> _widths = [];
+    private readonly HashSet<Button> _ownTips = [];
+    private readonly HashSet<Button> _ownNames = [];
 
     /// <summary>How many buttons show only their icon right now (tests).</summary>
     public int CompactCount { get; private set; }
@@ -133,11 +136,7 @@ public sealed class ActionBar : Panel
                 changed = true;
             }
 
-            if (!showText && ToolTip.GetTip(button) is null)
-            {
-                ToolTip.SetTip(button, label.Text);
-                Avalonia.Automation.AutomationProperties.SetName(button, label.Text);
-            }
+            NameCompact(button, label, showText);
         }
 
         CompactCount = compactSet.Count;
@@ -149,6 +148,33 @@ public sealed class ActionBar : Panel
                 var known = _widths[button];
                 _widths[button] = label.IsTextVisible ? (button.DesiredSize.Width, known.Icon) : (known.Full, button.DesiredSize.Width);
             }
+        }
+    }
+
+    /// <summary>
+    /// A button with only its icon is named by its current words (they change: Starten ↔ Stoppen) as tooltip and for screen readers; with its
+    /// words again, what the bar gave is taken back. A tooltip or name the page gave the button itself stays untouched.
+    /// </summary>
+    private void NameCompact(Button button, IconLabel label, bool showText)
+    {
+        if (!showText && (_ownTips.Contains(button) || ToolTip.GetTip(button) is null))
+        {
+            ToolTip.SetTip(button, label.Text);
+            _ownTips.Add(button);
+        }
+        else if (showText && _ownTips.Remove(button))
+        {
+            ToolTip.SetTip(button, null);
+        }
+
+        if (!showText && (_ownNames.Contains(button) || AutomationProperties.GetName(button) is null))
+        {
+            AutomationProperties.SetName(button, label.Text);
+            _ownNames.Add(button);
+        }
+        else if (showText && _ownNames.Remove(button))
+        {
+            button.ClearValue(AutomationProperties.NameProperty);
         }
     }
 

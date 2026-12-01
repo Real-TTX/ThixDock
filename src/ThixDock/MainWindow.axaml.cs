@@ -166,7 +166,14 @@ public partial class MainWindow : MatWindow
     /// <summary>Tray, second start, Dock: show the window in front.</summary>
     public void ShowFromTray()
     {
+        var wasHidden = !IsVisible;
         Show();
+        if (wasHidden && PageHost.Content is IEnginePage page)
+        {
+            // the page stopped its streams when the window went to the tray
+            page.Refresh();
+        }
+
         if (WindowState == WindowState.Minimized)
         {
             WindowState = WindowState.Normal;
@@ -256,6 +263,7 @@ public partial class MainWindow : MatWindow
     public void ShowAbout()
     {
         Sidebar.Select(null);
+        LeavePage(_about.Value);
         PageHost.Content = _about.Value;
     }
 
@@ -271,11 +279,30 @@ public partial class MainWindow : MatWindow
         base.OnClosing(e);
     }
 
-    private void HideToTray() => Hide();
+    /// <summary>The window goes to the tray: the page shown stops what it streams (it starts again in <see cref="ShowFromTray"/>).</summary>
+    private void HideToTray()
+    {
+        if (PageHost.Content is IEnginePage page)
+        {
+            page.Leave();
+        }
+
+        Hide();
+    }
+
+    /// <summary>The page shown is replaced by <paramref name="next"/>: it is told so (it ends its streams).</summary>
+    private void LeavePage(Control next)
+    {
+        if (PageHost.Content is IEnginePage page && !ReferenceEquals(page, next))
+        {
+            page.Leave();
+        }
+    }
 
     private void Select(MatNavItem item, Control page)
     {
         Sidebar.Select(item);
+        LeavePage(page);
         PageHost.Content = page;
         if (page is IEnginePage enginePage)
         {
@@ -509,8 +536,16 @@ public partial class MainWindow : MatWindow
     }
 }
 
-/// <summary>A page that shows what the chosen engine has: the window asks it to show it again (switching to it, another engine, F5).</summary>
+/// <summary>
+/// A page that shows what the chosen engine has: the window asks it to show it again (switching to it, another engine, F5, back from the tray)
+/// and tells it when it is left (another page, the tray), so it ends what it streams from the engine.
+/// </summary>
 public interface IEnginePage
 {
     void Refresh();
+
+    /// <summary>The window shows another page or went to the tray: end live streams (logs, stats, a terminal) until <see cref="Refresh"/>.</summary>
+    void Leave()
+    {
+    }
 }

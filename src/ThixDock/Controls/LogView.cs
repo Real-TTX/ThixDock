@@ -63,6 +63,9 @@ public sealed class LogView : Border
 
     public int LineCount => _lines;
 
+    /// <summary>Whether line <paramref name="number"/> (from 1) of the document is coloured as error output (tests).</summary>
+    internal bool IsErrorLine(int number) => _errorLines.Contains(number);
+
     public void Clear()
     {
         _editor.Document.Text = "";
@@ -88,25 +91,30 @@ public sealed class LogView : Border
         }
 
         var text = new StringBuilder();
+        var first = _lines == 0;
         foreach (var line in lines)
         {
-            if (_lines > 0 || text.Length > 0)
+            foreach (var part in Parts(line.Text))
             {
-                text.Append('\n');
-            }
+                if (!first)
+                {
+                    text.Append('\n');
+                }
 
-            if (line.IsError)
-            {
-                _errorLines.Add(_lines + 1);
-            }
+                first = false;
+                if (line.IsError)
+                {
+                    _errorLines.Add(_lines + 1);
+                }
 
-            if (ShowTimes && line.Time is { } time)
-            {
-                text.Append(time.ToLocalTime().ToString("dd.MM. HH:mm:ss  "));
-            }
+                if (ShowTimes && line.Time is { } time)
+                {
+                    text.Append(time.ToLocalTime().ToString("dd.MM. HH:mm:ss  "));
+                }
 
-            text.Append(line.Text.Replace("\t", "    ", StringComparison.Ordinal));
-            _lines++;
+                text.Append(part);
+                _lines++;
+            }
         }
 
         _editor.Document.Insert(_editor.Document.TextLength, text.ToString());
@@ -119,6 +127,25 @@ public sealed class LogView : Border
 
     /// <summary>Adds plain lines (the output of a program).</summary>
     public void AppendLines(params string[] lines) => Append(lines.Select(line => new LogLine(null, line, false)).ToList());
+
+    /// <summary>
+    /// The lines of the document one entry becomes, so that every line counted is one line of the editor (which breaks at \r as well): a progress
+    /// line rewritten with \r ("10%\r50%\r100%") shows what a terminal would show at its end ("100%"); a \n inside an entry starts a new line.
+    /// </summary>
+    internal static IEnumerable<string> Parts(string text)
+    {
+        foreach (var piece in text.Split('\n'))
+        {
+            var line = piece.TrimEnd('\r');
+            var carriageReturn = line.LastIndexOf('\r');
+            if (carriageReturn >= 0)
+            {
+                line = line[(carriageReturn + 1)..];
+            }
+
+            yield return line.Replace("\t", "    ", StringComparison.Ordinal);
+        }
+    }
 
     private void Trim()
     {

@@ -1,4 +1,7 @@
 using System.Net.Sockets;
+using System.Security.Authentication;
+using System.Security.Cryptography;
+using System.Text.Json;
 using ThixDock.Core.Infrastructure;
 using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
@@ -194,7 +197,22 @@ public static class EngineService
     internal static async Task<T> UseAsync<T>(Func<DockerClient, Task<T>> call, CancellationToken cancellationToken = default)
     {
         var target = Current ?? throw new BusinessException("Es ist keine Docker-Engine eingerichtet. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine.");
-        var client = ClientFor(target);
+        if (IsStoppedThixEngine(target))
+        {
+            // asking it would start the WSL distribution again (and fail, without dockerd)
+            throw new BusinessException(StoppedMessage);
+        }
+
+        DockerClient client;
+        try
+        {
+            client = ClientFor(target);
+        }
+        catch (CryptographicException exception)
+        {
+            throw new BusinessException(CertificateMessage(target.Name, exception));
+        }
+
         try
         {
             return await call(client);
@@ -207,7 +225,12 @@ public static class EngineService
         {
             throw new BusinessException(DockerMessages.Translate(exception));
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or SocketException or TimeoutException or TaskCanceledException)
+        catch (JsonException exception)
+        {
+            Log.Warning($"Engine {target.Key}: {exception.GetType().Name}: {exception.Message}");
+            throw new BusinessException(NoDockerMessage(target.Name));
+        }
+        catch (Exception exception) when (IsUnreachable(exception))
         {
             Log.Warning($"Engine {target.Key}: {exception.GetType().Name}: {exception.Message}");
             Kick();
@@ -225,23 +248,38 @@ public static class EngineService
     /// <summary>Tries an engine that is not chosen (the test of a connection form): its info, or a BusinessException with the reason.</summary>
     internal static async Task<EngineInfo> ProbeAsync(DockerEndpoint endpoint, CancellationToken cancellationToken)
     {
-        using var transport = DockerTransports.Create(endpoint);
-        using var client = new DockerClient(transport);
+        IDockerTransport transport;
         try
         {
-            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeout.CancelAfter(TimeSpan.FromSeconds(20));
-            return await client.GetInfoAsync(timeout.Token);
+            transport = DockerTransports.Create(endpoint);
         }
-        catch (DockerApiException exception)
+        catch (CryptographicException exception)
         {
-            throw new BusinessException(DockerMessages.Translate(exception));
+            throw new BusinessException(CertificateMessage(endpoint.Text, exception));
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or SocketException or TimeoutException or TaskCanceledException
-                                              or System.Security.Authentication.AuthenticationException or System.Security.Cryptography.CryptographicException)
+
+        using (transport)
+        using (var client = new DockerClient(transport))
         {
-            var reason = client.TransportError ?? exception.InnerException?.Message ?? exception.Message;
-            throw new BusinessException($"Keine Antwort von {endpoint.Text}: {reason}");
+            try
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(20));
+                return await client.GetInfoAsync(timeout.Token);
+            }
+            catch (DockerApiException exception)
+            {
+                throw new BusinessException(DockerMessages.Translate(exception));
+            }
+            catch (JsonException)
+            {
+                throw new BusinessException(NoDockerMessage(endpoint.Text));
+            }
+            catch (Exception exception) when (IsUnreachable(exception) || exception is CryptographicException)
+            {
+                var reason = client.TransportError ?? exception.InnerException?.Message ?? exception.Message;
+                throw new BusinessException($"Keine Antwort von {endpoint.Text}: {reason}");
+            }
         }
     }
 
@@ -273,14 +311,27 @@ public static class EngineService
             return;
         }
 
+        if (IsStoppedThixEngine(target))
+        {
+            SetStatus(new EngineStatus(target, EngineState.Stopped, StoppedMessage));
+            return;
+        }
+
+        DockerClient? client = null;
         try
         {
-            var info = await ClientFor(target).GetInfoAsync(cancellationToken);
+            client = ClientFor(target);
+            var info = await client.GetInfoAsync(cancellationToken);
             SetStatus(new EngineStatus(target, EngineState.Running, RunningMessage(info), info));
         }
-        catch (Exception exception) when (exception is HttpRequestException or IOException or DockerApiException or TaskCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            SetStatus(new EngineStatus(target, EngineState.Unreachable, UnreachableMessage(target, null)));
+            throw;
+        }
+        catch (Exception exception)
+        {
+            Log.Warning($"Engine {target.Key}: {exception.GetType().Name}: {exception.Message}");
+            SetStatus(FailedStatus(target, client?.TransportError, exception));
         }
     }
 
@@ -303,9 +354,11 @@ public static class EngineService
             }
 
             using var round = CancellationTokenSource.CreateLinkedTokenSource(stopToken, kickToken);
-            var target = Current;
+            EngineTarget? target = null;
+            DockerClient? client = null;
             try
             {
+                target = Current;
                 if (target is null)
                 {
                     SetStatus(new EngineStatus(null, EngineState.NotSetUp, "Keine Docker-Engine gefunden. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine."));
@@ -320,20 +373,30 @@ public static class EngineService
                     continue;
                 }
 
+                if (IsStoppedThixEngine(target))
+                {
+                    // connecting would boot the distribution again: wait until the engine starts (StartAsync kicks) or another engine is chosen
+                    SetStatus(new EngineStatus(target, EngineState.Stopped, StoppedMessage));
+                    await Task.Delay(TimeSpan.FromSeconds(15), round.Token);
+                    continue;
+                }
+
                 if (_status.Target?.Key != target.Key || _status.State != EngineState.Running)
                 {
                     SetStatus(new EngineStatus(target, EngineState.Connecting, $"Verbinde mit {target.Name} …", _status.Target?.Key == target.Key ? _status.Info : null));
                 }
 
-                var client = ClientFor(target);
-                var info = await client.GetInfoAsync(round.Token);
+                var connected = ClientFor(target);
+                client = connected;
+                EngineTarget shown = target;
+                var info = await connected.GetInfoAsync(round.Token);
                 SetStatus(new EngineStatus(target, EngineState.Running, RunningMessage(info), info));
-                await client.WatchEventsAsync(engineEvent =>
+                await connected.WatchEventsAsync(engineEvent =>
                 {
                     EngineEvents.Raise(engineEvent);
                     if (engineEvent.Type == "container" && engineEvent.Action is "start" or "die" or "destroy" or "create" or "pause" or "unpause")
                     {
-                        RefreshInfoSoon(client, target, round.Token);
+                        RefreshInfoSoon(connected, shown, round.Token);
                     }
                 }, round.Token);
 
@@ -348,13 +411,17 @@ public static class EngineService
             {
                 // another engine or a new attempt: next round at once
             }
-            catch (Exception exception) when (exception is HttpRequestException or IOException or SocketException or TimeoutException or TaskCanceledException
-                                                  or DockerApiException or System.Security.Authentication.AuthenticationException or BusinessException)
+            catch (Exception exception)
             {
-                var error = target is null ? null : ClientFor(target).TransportError;
+                // every other failure (an answer that is no JSON, certificate files that cannot be read, a client another thread disposed …):
+                // the loop says so and tries again – it must not end before ThixDock does, nothing would start it again
+                if (stopToken.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 Log.Warning($"Engine {target?.Key}: {exception.GetType().Name}: {exception.Message}");
-                var state = target?.Source == EngineSource.ThixEngine && !ThixEngineService.IsRunning ? EngineState.Stopped : EngineState.Unreachable;
-                SetStatus(new EngineStatus(target, state, state == EngineState.Stopped ? "Die ThixDock-Engine ist gestoppt." : UnreachableMessage(target!, error)));
+                SetStatus(FailedStatus(target, client?.TransportError, exception));
                 try
                 {
                     await Task.Delay(RetryDelay, round.Token);
@@ -369,6 +436,48 @@ public static class EngineService
             }
         }
     }
+
+    /// <summary>What the loop (and a single round) shows after a failed attempt.</summary>
+    private static EngineStatus FailedStatus(EngineTarget? target, string? transportError, Exception exception)
+    {
+        if (target is null)
+        {
+            return new EngineStatus(null, EngineState.Unreachable, $"Die Engine ist nicht erreichbar ({exception.Message}).");
+        }
+
+        if (target.Source == EngineSource.ThixEngine && !ThixEngineService.IsRunning)
+        {
+            return new EngineStatus(target, EngineState.Stopped, StoppedMessage);
+        }
+
+        var message = exception switch
+        {
+            JsonException => NoDockerMessage(target.Name),
+            CryptographicException => CertificateMessage(target.Name, exception),
+            BusinessException => exception.Message,
+            _ => UnreachableMessage(target, transportError),
+        };
+        return new EngineStatus(target, EngineState.Unreachable, message);
+    }
+
+    private const string StoppedMessage = "Die ThixDock-Engine ist gestoppt.";
+
+    /// <summary>
+    /// The ThixDock engine of Windows while it is stopped: every connection (wsl -d ThixDock … dial-stdio) would boot the distribution again,
+    /// so nothing connects until it is started. (Colima's socket on macOS starts nothing: a look there costs nothing.)
+    /// </summary>
+    private static bool IsStoppedThixEngine(EngineTarget target) =>
+        target.Source == EngineSource.ThixEngine && target.Endpoint.Kind == EndpointKind.Wsl && !ThixEngineService.IsRunning;
+
+    /// <summary>The engine does not answer (in time): the network, the transport, the TLS handshake, a client closed meanwhile.</summary>
+    private static bool IsUnreachable(Exception exception) =>
+        exception is HttpRequestException or IOException or SocketException or TimeoutException or TaskCanceledException or AuthenticationException
+            or ObjectDisposedException;
+
+    private static string NoDockerMessage(string name) => $"„{name}“ antwortet, aber nicht wie eine Docker-Engine.";
+
+    private static string CertificateMessage(string name, Exception exception) =>
+        $"Die Zertifikatsdateien für „{name}“ lassen sich nicht lesen (ca.pem, cert.pem, key.pem; ein Schlüssel mit Passwort geht nicht): {exception.Message}";
 
     private static int _infoPending;
 
@@ -392,7 +501,7 @@ public static class EngineService
                     SetStatus(new EngineStatus(target, EngineState.Running, RunningMessage(info), info));
                 }
             }
-            catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException or DockerApiException)
+            catch (Exception exception) when (IsUnreachable(exception) || exception is OperationCanceledException or DockerApiException or JsonException)
             {
                 Interlocked.Exchange(ref _infoPending, 0);
             }

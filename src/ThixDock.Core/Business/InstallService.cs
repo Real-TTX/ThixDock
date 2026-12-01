@@ -26,6 +26,9 @@ public static class InstallService
     /// <summary>A running ThixDock listens for this signal and ends itself cleanly.</summary>
     public const string ExitSignalName = "ThixDock.Exit";
 
+    /// <summary>The comment of the Start menu entry and the desktop shortcut (their tooltip).</summary>
+    internal const string ShortcutDescription = "Docker-Container, Images, Volumes und Stacks verwalten";
+
     private const string DefaultUninstallKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\ThixDock";
 
     private static TestLocations? _testLocations;
@@ -85,7 +88,7 @@ public static class InstallService
             log("Programmdatei kopiert");
         }
 
-        CreateShortcut(StartMenuShortcut, "Speicheranalyse");
+        CreateShortcut(StartMenuShortcut, ShortcutDescription);
         log("Startmenü-Eintrag angelegt");
 
         // also an update writes them again: the autostart points at the installed file
@@ -117,7 +120,7 @@ public static class InstallService
 
         if (deleteUserData)
         {
-            DeleteFolder(AppPaths.DataDirectory);
+            DeleteUserData(keepEngine: ThixEngineService.IsInstalled);
             log("Einstellungen, Datenbank und Protokolle gelöscht (die ThixDock-Engine bleibt)");
         }
 
@@ -131,6 +134,43 @@ public static class InstallService
         DeleteFolder(ProgramFolder);
         log("Programmordner gelöscht");
         return false;
+    }
+
+    /// <summary>
+    /// Deletes the user data. The ThixDock engine stays as the setup promises: while its WSL distribution is registered, its disk
+    /// (engine\disk\ext4.vhdx, with every container, image and volume) is part of it and goes only with "Entfernen" under Engines.
+    /// </summary>
+    internal static void DeleteUserData(bool keepEngine)
+    {
+        var data = AppPaths.DataDirectory;
+        if (!keepEngine)
+        {
+            DeleteFolder(data);
+            return;
+        }
+
+        if (!Directory.Exists(data))
+        {
+            return;
+        }
+
+        var engine = Path.GetFullPath(AppPaths.EngineDirectory).TrimEnd(Path.DirectorySeparatorChar);
+        foreach (var entry in Directory.EnumerateFileSystemEntries(data))
+        {
+            if (string.Equals(Path.GetFullPath(entry).TrimEnd(Path.DirectorySeparatorChar), engine, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (Directory.Exists(entry))
+            {
+                DeleteFolder(entry);
+            }
+            else
+            {
+                DeleteFile(entry);
+            }
+        }
     }
 
     /// <summary>The program folder cannot go while this exe runs from it: a short-lived cmd removes it afterwards.</summary>
@@ -222,7 +262,7 @@ public static class InstallService
     {
         if (wanted)
         {
-            CreateShortcut(DesktopShortcut, "Speicheranalyse");
+            CreateShortcut(DesktopShortcut, ShortcutDescription);
         }
         else
         {

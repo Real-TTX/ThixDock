@@ -42,12 +42,13 @@ internal static class UpdateCoordinator
 
     /// <summary>
     /// Downloads and starts the installation, then ends ThixDock; the update starts it again - with its window when the update was asked
-    /// for there (<paramref name="showWindow"/>) or the window was open, else quietly in the tray.
+    /// for there (<paramref name="showWindow"/>) or the window was open, else quietly in the tray. The ThixDock engine and its containers
+    /// keep running through it.
     /// </summary>
     public static async Task InstallAsync(UpdateManifest manifest, IProgress<double>? progress = null, bool showWindow = false)
     {
         await UpdateService.DownloadAndStartInstallerAsync(manifest, progress, showWindowAfter: showWindow || App.Instance.IsMainWindowShown);
-        App.Instance.ExitApplication();
+        App.Instance.ExitApplication(forUpdate: true);
     }
 
     private static async Task CheckInBackgroundAsync()

@@ -324,8 +324,10 @@ internal static class ComposeRunner
         {
             case EndpointKind.Wsl:
             {
+                // --exec: every argument reaches docker as it is; after "--" wsl.exe would hand the line to the distribution's shell, which reads
+                // quotes, $ and parentheses of the folder (C:\Users\O'Neil) once more
                 var wslFolder = WslPath(folder);
-                return await ProcessRunner.RunAsync("wsl.exe", ["-d", target.Endpoint.Address, "-u", "root", "--", "docker", "compose", "--project-directory", wslFolder,
+                return await ProcessRunner.RunAsync("wsl.exe", ["-d", target.Endpoint.Address, "-u", "root", "--exec", WslDocker, "compose", "--project-directory", wslFolder,
                     "-f", $"{wslFolder}/compose.yaml", .. up[1..]], onOutput, cancellationToken: cancellationToken);
             }
 
@@ -351,7 +353,7 @@ internal static class ComposeRunner
 
             default:
             {
-                var docker = DockerProgram() ?? throw new BusinessException("Für Stacks auf dieser Engine braucht es das Programm docker mit compose auf diesem Computer (z. B. aus Docker Desktop oder „winget install Docker.DockerCLI“).");
+                var (program, arguments) = LocalCompose(OperatingSystem.IsMacOS() ? StandaloneComposeProgram() : null, DockerProgram(), Path.Combine(folder, "compose.yaml"), up[1..]);
                 var environment = new Dictionary<string, string> { ["DOCKER_HOST"] = target.Endpoint.Text };
                 if (target.Endpoint.Kind == EndpointKind.Tls)
                 {
@@ -359,21 +361,50 @@ internal static class ComposeRunner
                     environment["DOCKER_CERT_PATH"] = target.Endpoint.CertificateFolder;
                 }
 
-                return await ProcessRunner.RunAsync(docker, [.. up.Take(1), "-f", Path.Combine(folder, "compose.yaml"), .. up[1..]], onOutput, environment: environment,
-                    workingDirectory: folder, cancellationToken: cancellationToken);
+                return await ProcessRunner.RunAsync(program, arguments, onOutput, environment: environment, workingDirectory: folder, cancellationToken: cancellationToken);
             }
         }
     }
 
-    /// <summary>"C:\Users\anna\x" → "/mnt/c/Users/anna/x".</summary>
+    /// <summary>The docker program of the ThixDock engine's distribution (Alpine's docker-cli; --exec looks in no PATH).</summary>
+    internal const string WslDocker = "/usr/bin/docker";
+
+    /// <summary>
+    /// The compose of this computer: the program docker-compose when there is one to prefer (macOS: Homebrew's docker-compose puts its plugin
+    /// where "docker compose" does not look on Apple silicon unless ~/.docker/config.json says so), else "docker compose".
+    /// </summary>
+    internal static (string Program, IReadOnlyList<string> Arguments) LocalCompose(string? standaloneCompose, string? docker, string composeFile, IReadOnlyList<string> command)
+    {
+        if (standaloneCompose is not null)
+        {
+            return (standaloneCompose, ["-f", composeFile, .. command]);
+        }
+
+        if (docker is null)
+        {
+            throw new BusinessException("Für Stacks auf dieser Engine braucht es das Programm docker mit compose auf diesem Computer (z. B. aus Docker Desktop oder „winget install Docker.DockerCLI“).");
+        }
+
+        return (docker, ["compose", "-f", composeFile, .. command]);
+    }
+
+    /// <summary>
+    /// "C:\Users\anna\x" → "/mnt/c/Users/anna/x". A folder on no drive (a network share \\server\share) has no such path in WSL: the data
+    /// folder has to be on a drive for the ThixDock engine.
+    /// </summary>
     internal static string WslPath(string windowsPath)
     {
-        var full = Path.GetFullPath(windowsPath);
-        return full.Length >= 2 && full[1] == ':'
-            ? $"/mnt/{char.ToLowerInvariant(full[0])}{full[2..].Replace('\\', '/')}"
-            : full.Replace('\\', '/');
+        var full = OperatingSystem.IsWindows() ? Path.GetFullPath(windowsPath) : windowsPath;
+        if (full.Length < 3 || !char.IsAsciiLetter(full[0]) || full[1] != ':' || full[2] is not ('\\' or '/'))
+        {
+            throw new BusinessException($"Der Datenordner {full} liegt auf keinem Laufwerk: die ThixDock-Engine (WSL) erreicht nur Ordner auf einem Laufwerk wie C:.");
+        }
+
+        return $"/mnt/{char.ToLowerInvariant(full[0])}{full[2..].Replace('\\', '/')}";
     }
 
     private static string? DockerProgram() => ProcessRunner.Find("docker",
         @"C:\Program Files\Docker\Docker\resources\bin\docker.exe", "/usr/local/bin/docker", "/opt/homebrew/bin/docker");
+
+    private static string? StandaloneComposeProgram() => ProcessRunner.Find("docker-compose", "/opt/homebrew/bin/docker-compose", "/usr/local/bin/docker-compose");
 }

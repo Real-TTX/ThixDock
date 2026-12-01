@@ -220,8 +220,12 @@ public partial class App : Application
         _ => MatAppearance.System,
     });
 
-    /// <summary>"Beenden": ends the application.</summary>
-    public void ExitApplication()
+    /// <summary>
+    /// Ends the application. "Beenden" stops the ThixDock engine when the setting says so; an update (<paramref name="forUpdate"/>: the update
+    /// of the window or the automatic one, the setup that asks a running ThixDock to end) leaves it running with its containers – the
+    /// ThixDock that starts after it finds it running.
+    /// </summary>
+    public void ExitApplication(bool forUpdate = false)
     {
         if (_isExiting)
         {
@@ -230,7 +234,7 @@ public partial class App : Application
 
         _isExiting = true;
         UiWatchdog.Stop();
-        Log.Info("ThixDock exiting");
+        Log.Info(forUpdate ? "ThixDock exiting for an update" : "ThixDock exiting");
         var watch = System.Diagnostics.Stopwatch.StartNew();
         void Step(string name, Action action)
         {
@@ -243,7 +247,6 @@ public partial class App : Application
         }
 
         Step("engine", EngineService.Stop);
-        Step("ThixDock engine", ThixEngineService.StopOnExit);
         Step("sync", SyncService.Stop);
         Step("tray icon", () => _trayIcon?.Dispose());
         if (_mainWindow is not null)
@@ -252,6 +255,8 @@ public partial class App : Application
             Step("main window", _mainWindow.Close);
         }
 
+        // after the window and the tray icon went: stopping the engine lets dockerd stop every container in order, which takes a few seconds
+        Step("ThixDock engine", forUpdate ? ThixEngineService.LeaveRunningOnExit : ThixEngineService.StopOnExit);
         Step("database", DockStore.Close);
         _instance?.Dispose();
         Log.Info($"ThixDock ended after {watch.ElapsedMilliseconds} ms");
@@ -385,7 +390,10 @@ public partial class App : Application
         return true;
     }
 
-    /// <summary>The setup asks a running ThixDock to end (update, uninstall).</summary>
+    /// <summary>
+    /// The setup asks a running ThixDock to end (install, update, uninstall). The ThixDock engine keeps running: an update starts ThixDock
+    /// again, which finds it; an uninstall leaves the engine as its texts say (it goes under Engines).
+    /// </summary>
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private void ListenForExitSignal()
     {
@@ -401,7 +409,7 @@ public partial class App : Application
             Ui.Post(() =>
             {
                 Log.Info("Setup asked ThixDock to end");
-                ExitApplication();
+                ExitApplication(forUpdate: true);
             });
         })
         {

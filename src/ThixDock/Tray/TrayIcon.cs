@@ -1,5 +1,6 @@
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
+using Avalonia.Threading;
 using MatDesktop;
 using ThixDock.Core.Business;
 using ThixDock.Core.Infrastructure;
@@ -18,15 +19,26 @@ internal sealed class TrayIcon : IDisposable
 {
     private const int ContainersInMenu = 8;
 
+    /// <summary>How long a burst of engine events and status changes is gathered before the running containers are listed once.</summary>
+    private static readonly TimeSpan ReloadDelay = TimeSpan.FromMilliseconds(300);
+
     private readonly App _app;
     private readonly MatTrayMenu _menu;
     private readonly MatTray _tray;
+    private readonly DispatcherTimer _reloadTimer = new() { Interval = ReloadDelay };
     private IReadOnlyList<ContainerInfo> _running = [];
     private bool _updateAvailable;
-    private bool _refreshPosted;
+    private bool _disposed;
+    private int _refreshPosted;
+    private int _loadNumber;
 
     public TrayIcon(App app)
     {
+        _reloadTimer.Tick += async (_, _) =>
+        {
+            _reloadTimer.Stop();
+            await LoadRunningAsync();
+        };
         _app = app;
         _menu = new MatTrayMenu(AppInfo.ProductName, AppInfo.Version, () => _app.ExitApplication())
         {
@@ -37,7 +49,7 @@ internal sealed class TrayIcon : IDisposable
         Update();
         _tray = new MatTray(app, _menu, Mark());
         _tray.MenuOpening += (_, _) => Update();
-        EngineService.StatusChanged += OnChanged;
+        EngineService.StatusChanged += OnStatusChanged;
         ThixEngineService.StateChanged += OnEngineStateChanged;
         EngineEvents.Happened += OnEngineEvent;
         _ = LoadRunningAsync();
@@ -71,54 +83,83 @@ internal sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
-        EngineService.StatusChanged -= OnChanged;
+        _disposed = true;
+        _reloadTimer.Stop();
+        EngineService.StatusChanged -= OnStatusChanged;
         ThixEngineService.StateChanged -= OnEngineStateChanged;
         EngineEvents.Happened -= OnEngineEvent;
         _tray.Dispose();
     }
 
-    private void OnEngineStateChanged(object? sender, ThixEngineState state) => OnChanged(sender, null);
+    /// <summary>The engine's state changed (any thread): the running containers are listed again (the engine may be another one) and the menu follows.</summary>
+    private void OnStatusChanged(object? sender, EngineStatus status) => Ui.Post(ScheduleRunningReload);
 
+    /// <summary>The ThixDock engine started or stopped (any thread): the menu follows (its start/stop item).</summary>
+    private void OnEngineStateChanged(object? sender, ThixEngineState state) => PostRefresh();
+
+    /// <summary>A container started, ended, vanished, paused (any thread): the running containers are listed again.</summary>
     private void OnEngineEvent(object? sender, EngineEvent engineEvent)
     {
         if (engineEvent.Type == "container" && engineEvent.Action is "start" or "die" or "destroy" or "pause" or "unpause")
         {
-            _ = LoadRunningAsync();
+            Ui.Post(ScheduleRunningReload);
         }
     }
 
-    private async Task LoadRunningAsync()
+    /// <summary>
+    /// Lists the running containers a moment from now (UI thread): a burst of events (compose up, a restart) or a status change makes one load,
+    /// and the menu shows at once what the engine's state is.
+    /// </summary>
+    private void ScheduleRunningReload()
     {
-        try
-        {
-            var containers = EngineService.Status.IsRunning ? await ContainerService.ListAsync() : [];
-            _running = containers.Where(container => container.IsRunning).OrderBy(container => container.Name, StringComparer.OrdinalIgnoreCase).ToList();
-        }
-        catch (BusinessException)
-        {
-            _running = [];
-        }
-
-        OnChanged(this, null);
-    }
-
-    /// <summary>Something changed: the menu and the icon follow; coalesced.</summary>
-    private void OnChanged(object? sender, object? e)
-    {
-        if (_refreshPosted)
+        if (_disposed)
         {
             return;
         }
 
-        _refreshPosted = true;
+        _reloadTimer.Stop();
+        _reloadTimer.Start();
+        Refresh();
+    }
+
+    /// <summary>
+    /// Lists the running containers (UI thread). Only the newest load counts: an older one that answers later (it read an older state) is
+    /// dropped, so the menu never goes back to a stale list.
+    /// </summary>
+    internal async Task LoadRunningAsync()
+    {
+        var load = ++_loadNumber;
+        List<ContainerInfo> running;
+        try
+        {
+            var containers = EngineService.Status.IsRunning ? await ContainerService.ListAsync() : [];
+            running = containers.Where(container => container.IsRunning).OrderBy(container => container.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (BusinessException)
+        {
+            running = [];
+        }
+
+        if (load != _loadNumber || _disposed)
+        {
+            return;
+        }
+
+        _running = running;
+        Refresh();
+    }
+
+    /// <summary>Something changed (any thread): the menu and the icon follow, once for many changes in a row.</summary>
+    private void PostRefresh()
+    {
+        if (Interlocked.Exchange(ref _refreshPosted, 1) == 1)
+        {
+            return;
+        }
+
         Ui.Post(() =>
         {
-            _refreshPosted = false;
-            if (sender is not TrayIcon && e is EngineStatus { IsRunning: true })
-            {
-                _ = LoadRunningAsync();
-            }
-
+            Interlocked.Exchange(ref _refreshPosted, 0);
             Refresh();
         });
     }

@@ -41,6 +41,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private List<ContainerInfo> _containers = [];
     private CancellationTokenSource? _loading;
+    private string? _detailsEngine;
 
     public ContainersPage()
     {
@@ -132,11 +133,19 @@ public sealed class ContainersPage : UserControl, IEnginePage
         {
             _ = LoadAsync();
         }
+        else if (Content == _details && EngineService.Current?.Key != _detailsEngine)
+        {
+            // another engine was chosen: the container shown belongs to the old one
+            ShowList();
+        }
         else if (Content == _details)
         {
             _details.Refresh();
         }
     }
+
+    /// <summary>The window shows another page or went to the tray: the details stop streaming until the page is shown again.</summary>
+    public void Leave() => _details.Suspend();
 
     public void ShowList()
     {
@@ -148,6 +157,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
     public void ShowDetails(string id)
     {
         Content = _details;
+        _detailsEngine = EngineService.Current?.Key;
         _details.Load(id);
     }
 

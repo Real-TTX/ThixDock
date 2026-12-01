@@ -10,7 +10,7 @@ namespace ThixDock.Controls;
 
 /// <summary>
 /// The two layouts of every page (UI rule: one code base): the list page (title, intro, toolbar above, message, the table, actions below left
-/// with the count at the right) and the form page (title, message, tabs, buttons in one row: positive to negative, delete with a gap).
+/// with the count at the right of the toolbar) and the form page (title, message, tabs, buttons in one row: positive to negative, delete with a gap).
 /// </summary>
 public static class PageLayout
 {
@@ -39,29 +39,33 @@ public static class PageLayout
             page.Children.Add(top);
         }
 
+        // the count stands at the right of the toolbar: the row of buttons below the table keeps the whole width (UI rule: buttons in one line)
+        var head = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
         if (toolbar is not null)
         {
-            Grid.SetRow(toolbar, 3);
-            page.Children.Add(toolbar);
+            head.Children.Add(toolbar);
         }
 
+        if (count is not null)
+        {
+            count.Themed("MatText.Muted");
+            count.VerticalAlignment = VerticalAlignment.Top;
+            count.HorizontalAlignment = HorizontalAlignment.Right;
+            count.Margin = new Thickness(12, 9, 0, 0);
+            Grid.SetColumn(count, 1);
+            head.Children.Add(count);
+        }
+
+        Grid.SetRow(head, 3);
+        page.Children.Add(head);
         message.Margin = new Thickness(0, 0, 0, 12);
         Grid.SetRow(message, 4);
         page.Children.Add(message);
         Grid.SetRow(table, 5);
         page.Children.Add(table);
 
-        var bottom = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), Margin = new Thickness(0, 12, 0, 0) };
-        bottom.Children.Add(actions);
-        if (count is not null)
-        {
-            count.Themed("MatText.Muted");
-            count.VerticalAlignment = VerticalAlignment.Center;
-            count.HorizontalAlignment = HorizontalAlignment.Right;
-            Grid.SetColumn(count, 1);
-            bottom.Children.Add(count);
-        }
-
+        var bottom = actions;
+        bottom.Margin = new Thickness(0, 12, 0, 0);
         Grid.SetRow(bottom, 6);
         page.Children.Add(bottom);
         return page;

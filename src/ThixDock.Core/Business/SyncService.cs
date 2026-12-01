@@ -537,7 +537,8 @@ public static class SyncService
         }
 
         SettingsService.UpdateCloud(current => new CloudSettings { ServerUrl = current.ServerUrl, UserName = current.UserName, DeviceName = current.DeviceName });
-        DockStore.RemoveTombstones();
+        // the deletes the cloud does not know yet stay and go up with the next sign-in (else the items would come back from the cloud)
+        DockStore.RemoveSettledTombstones();
     }
 
     private static string? ReadToken(CloudSettings cloud) =>

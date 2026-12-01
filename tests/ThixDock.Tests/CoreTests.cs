@@ -328,7 +328,7 @@ public sealed class CoreTests : IDisposable
         File.WriteAllText(Path.Combine(folder, ".dockerignore"), "node_modules");
         File.WriteAllText(Path.Combine(folder, "app.js"), "1");
         File.WriteAllText(Path.Combine(folder, "node_modules", "x.js"), "2");
-        using var context = ImageService.PackContext(folder, CancellationToken.None);
+        using var context = ImageService.PackContext(folder, "Dockerfile", CancellationToken.None);
         using var reader = new System.Formats.Tar.TarReader(context);
         var names = new List<string>();
         while (reader.GetNextEntry() is { } entry)

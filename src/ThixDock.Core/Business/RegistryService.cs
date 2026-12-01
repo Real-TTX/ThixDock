@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using ThixDock.Core.Infrastructure;
 using ThixDock.Core.Models;
@@ -8,7 +9,8 @@ namespace ThixDock.Core.Business;
 /// <summary>
 /// The accounts at container registries (Docker Hub, ghcr.io, an own registry): list, create, change, delete, sign-in test; the account that fits an
 /// image signs a pull or push in (X-Registry-Auth). The account is synced, its password or token never: it stays on each device (SecretService) –
-/// on another computer the account asks for it once.
+/// on another computer the account asks for it once. A password is kept together with the server it was given for: when the account names another
+/// server (changed here or on another device), the password is not used and the account asks for one again.
 /// </summary>
 public static class RegistryService
 {
@@ -18,31 +20,37 @@ public static class RegistryService
 
     public static RegistryAccount? Get(Guid id) => DockStore.Find<RegistryAccount>(id);
 
-    /// <summary>Whether this device knows the password of an account.</summary>
-    public static bool HasPassword(Guid id) => SecretService.Has(SecretKey(id));
+    /// <summary>Whether this device knows the password of an account (for the server the account names now).</summary>
+    public static bool HasPassword(Guid id) => Get(id) is { } account && PasswordFor(id, account.Server) is not null;
 
     internal static string SecretKey(Guid id) => $"registry:{id:N}";
+
+    /// <summary>The password this device keeps for an account, when it was given for the server the account names now (tests).</summary>
+    internal static string? PasswordOf(Guid id) => Get(id) is { } account ? PasswordFor(id, account.Server) : null;
 
     public static RegistryAccount Create(RegistryInput input)
     {
         var (server, userName) = Validate(input, null, passwordRequired: true);
         var now = AppClock.Stamp();
         var account = new RegistryAccount { Server = server, UserName = userName, Description = input.Description.Trim(), CreateDate = now, UpdateDate = now };
-        SecretService.Save(SecretKey(account.Id), input.Password);
+        SavePassword(account.Id, server, input.Password);
         DockStore.Save(account);
         DataEvents.Raise(EntityKind.Registry, account.Id);
         return account;
     }
 
-    /// <summary>Changes an account; an empty password keeps the stored one (a new one is required when this device has none).</summary>
+    /// <summary>
+    /// Changes an account; an empty password keeps the stored one. A new one is required when this device has none for the server of the form
+    /// (none at all, or one given for another server).
+    /// </summary>
     public static RegistryAccount Update(Guid id, RegistryInput input)
     {
         var existing = Get(id) ?? throw new BusinessException("Dieses Konto gibt es nicht mehr.");
-        var (server, userName) = Validate(input, id, passwordRequired: !HasPassword(id));
+        var (server, userName) = Validate(input, id, passwordRequired: PasswordFor(id, input.Server) is null);
         var account = existing with { Server = server, UserName = userName, Description = input.Description.Trim(), UpdateDate = AppClock.Stamp() };
         if (input.Password.Length > 0)
         {
-            SecretService.Save(SecretKey(id), input.Password);
+            SavePassword(id, server, input.Password);
         }
 
         DockStore.Save(account);
@@ -58,15 +66,18 @@ public static class RegistryService
         }
 
         SecretService.Forget(SecretKey(id));
-        DockStore.Delete(EntityKind.Registry, id, AppClock.Stamp(), keepTombstone: SyncService.IsConnected);
+
+        // always a tombstone: a delete made while signed out (or offline) still reaches the cloud with the next sign-in
+        DockStore.Delete(EntityKind.Registry, id, AppClock.Stamp(), keepTombstone: true);
         DataEvents.Raise(EntityKind.Registry, id);
     }
 
-    /// <summary>docker login through the chosen engine: whether the registry takes the account (an empty password: the stored one).</summary>
+    /// <summary>docker login through the chosen engine: whether the registry takes the account (an empty password: the stored one, if it was given for this server).</summary>
     public static async Task<string> TestAsync(RegistryInput input, Guid? id = null, CancellationToken cancellationToken = default)
     {
-        var (server, userName) = Validate(input, id, passwordRequired: id is null || !HasPassword(id.Value), checkDuplicate: false);
-        var password = input.Password.Length > 0 ? input.Password : SecretService.Read(SecretKey(id!.Value)) ?? "";
+        var stored = id is { } known ? PasswordFor(known, input.Server) : null;
+        var (server, userName) = Validate(input, id, passwordRequired: stored is null, checkDuplicate: false);
+        var password = input.Password.Length > 0 ? input.Password : stored ?? "";
         var status = await EngineService.UseAsync(client => client.CheckAuthAsync(AuthServer(server), userName, password, cancellationToken), cancellationToken);
         return status.Length > 0 ? status : "Login Succeeded";
     }
@@ -89,13 +100,43 @@ public static class RegistryService
     {
         var registry = RegistryOf(reference);
         var account = List().FirstOrDefault(candidate => NormalizeServer(candidate.Server) == registry);
-        if (account is null || SecretService.Read(SecretKey(account.Id)) is not { } password)
+        if (account is null || PasswordFor(account.Id, account.Server) is not { } password)
         {
             return null;
         }
 
         var json = new JsonObject { ["username"] = account.UserName, ["password"] = password, ["serveraddress"] = AuthServer(registry) }.ToJsonString();
         return Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).Replace('+', '-').Replace('/', '_');
+    }
+
+    /// <summary>Keeps a password on this device together with the server it is for.</summary>
+    private static void SavePassword(Guid id, string server, string password) =>
+        SecretService.Save(SecretKey(id), new JsonObject { ["server"] = NormalizeServer(server), ["password"] = password }.ToJsonString());
+
+    /// <summary>
+    /// The password this device keeps for an account – only when it was given for <paramref name="server"/>. A password for another server (the
+    /// account's server changed here or on another device) is never sent to this one; neither is one of an older version that kept no server.
+    /// </summary>
+    private static string? PasswordFor(Guid id, string server)
+    {
+        if (SecretService.Read(SecretKey(id)) is not { } secret)
+        {
+            return null;
+        }
+
+        try
+        {
+            return JsonNode.Parse(secret) is JsonObject stored
+                   && stored["server"] is JsonValue storedServer && storedServer.TryGetValue<string>(out var forServer)
+                   && stored["password"] is JsonValue storedPassword && storedPassword.TryGetValue<string>(out var password)
+                   && forServer == NormalizeServer(server)
+                ? password
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>Docker Hub signs in at its index; every other registry at its own address.</summary>

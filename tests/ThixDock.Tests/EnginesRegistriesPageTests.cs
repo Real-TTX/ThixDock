@@ -251,7 +251,7 @@ public sealed class EnginesRegistriesPageTests
         WaitUntil(window, () => page.Content != form);
         Assert.Equal("Images der Firma (CI)", RegistryService.Get(ghcr.Id)!.Description);
         Assert.True(RegistryService.HasPassword(ghcr.Id));
-        Assert.Equal("ghp_example_token", SecretService.Read(RegistryService.SecretKey(ghcr.Id)));
+        Assert.Equal("ghp_example_token", RegistryService.PasswordOf(ghcr.Id));
         window.Close();
     }
 

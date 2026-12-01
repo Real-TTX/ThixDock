@@ -58,10 +58,18 @@ public sealed record EngineConnection : DockEntity
     /// <summary>SSH: the user on the server.</summary>
     public string UserName { get; init; } = "";
 
-    /// <summary>SSH: a private key file (empty: the SSH agent and the keys of ~/.ssh).</summary>
+    /// <summary>
+    /// SSH: a private key file of this device (empty: the SSH agent and the keys of ~/.ssh). A path of this device only: it lives in the
+    /// settings of the device (<see cref="AppSettings.ConnectionFiles"/>), never in the record's JSON, so it never goes to the cloud.
+    /// </summary>
+    [JsonIgnore]
     public string KeyFile { get; init; } = "";
 
-    /// <summary>TLS: the folder with ca.pem, cert.pem and key.pem (as docker-machine and the Docker docs name them).</summary>
+    /// <summary>
+    /// TLS: the folder with ca.pem, cert.pem and key.pem (as docker-machine and the Docker docs name them). Like <see cref="KeyFile"/> a path
+    /// of this device only.
+    /// </summary>
+    [JsonIgnore]
     public string CertificateFolder { get; init; } = "";
 
     /// <summary>Only looking: ThixDock refuses every change on this engine (a production server).</summary>

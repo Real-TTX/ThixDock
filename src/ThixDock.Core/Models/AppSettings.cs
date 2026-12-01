@@ -72,8 +72,17 @@ public sealed record AppSettings
     /// <summary>The secrets of this device (registry passwords), protected for this user (Windows DPAPI; macOS: the Keychain, here empty).</summary>
     public IReadOnlyDictionary<string, string> ProtectedSecrets { get; init; } = new Dictionary<string, string>();
 
+    /// <summary>
+    /// The key file and certificate folder of each saved connection on this device (key: the connection's id). Paths of this device: they are
+    /// never part of the synced record, so every device keeps its own.
+    /// </summary>
+    public IReadOnlyDictionary<string, DeviceFiles> ConnectionFiles { get; init; } = new Dictionary<string, DeviceFiles>();
+
     public CloudSettings Cloud { get; init; } = new();
 }
+
+/// <summary>The files a saved connection uses on this device: the SSH key file, the TLS certificate folder (empty: none).</summary>
+public sealed record DeviceFiles(string KeyFile = "", string CertificateFolder = "");
 
 /// <summary>The connection to MatCloud. The device token is stored protected (DPAPI / Keychain), not in here.</summary>
 public sealed record CloudSettings

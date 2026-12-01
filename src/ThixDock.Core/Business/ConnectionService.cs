@@ -1,3 +1,5 @@
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using ThixDock.Core.Infrastructure;
 using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
@@ -6,15 +8,24 @@ namespace ThixDock.Core.Business;
 
 /// <summary>
 /// The saved connections to the Docker engines of other computers (SSH, TCP, TLS): list, create, change, delete, test. Synced through the cloud;
-/// the key and certificate files they name stay files of each device. Everything here needs the policy to allow other computers (DisableRemoteEngines).
+/// the key file and certificate folder they use are paths of each device: they live in the settings of the device
+/// (<see cref="AppSettings.ConnectionFiles"/>), never in the synced record. Everything here needs the policy to allow other computers
+/// (DisableRemoteEngines).
 /// </summary>
-public static class ConnectionService
+public static partial class ConnectionService
 {
     public const int MaxNameLength = 80;
 
-    public static IReadOnlyList<EngineConnection> List() => AccessPolicy.AreRemoteEnginesDisabled ? [] : DockStore.Load<EngineConnection>();
+    /// <summary>The address of a record that fails the checks (only the cloud or an old version can bring one): "invalid" never resolves (RFC 6761).</summary>
+    private const string Unreachable = "invalid";
 
-    public static EngineConnection? Get(Guid id) => DockStore.Find<EngineConnection>(id);
+    private static readonly object AdoptionGate = new();
+    private static string? _adoptedFor;
+
+    public static IReadOnlyList<EngineConnection> List() =>
+        AccessPolicy.AreRemoteEnginesDisabled ? [] : DockStore.Load<EngineConnection>().Select(WithDeviceFiles).ToList();
+
+    public static EngineConnection? Get(Guid id) => DockStore.Find<EngineConnection>(id) is { } connection ? WithDeviceFiles(connection) : null;
 
     public static string KindName(ConnectionKind kind) => kind switch
     {
@@ -23,13 +34,51 @@ public static class ConnectionService
         _ => "TCP mit TLS",
     };
 
-    /// <summary>How a connection is reached.</summary>
-    public static DockerEndpoint EndpointOf(EngineConnection connection) => connection.Kind switch
+    /// <summary>
+    /// How a connection is reached, with the files of this device. A record whose fields fail the checks (a user name that would be an option
+    /// of ssh, a host that is none) never reaches ssh or a socket: it points at an address that does not exist.
+    /// </summary>
+    public static DockerEndpoint EndpointOf(EngineConnection connection)
     {
-        ConnectionKind.Ssh => new DockerEndpoint(EndpointKind.Ssh, connection.Host, connection.EffectivePort, connection.UserName, connection.KeyFile),
-        ConnectionKind.Tcp => new DockerEndpoint(EndpointKind.Tcp, connection.Host, connection.EffectivePort),
-        _ => new DockerEndpoint(EndpointKind.Tls, connection.Host, connection.EffectivePort, CertificateFolder: connection.CertificateFolder),
-    };
+        var local = WithDeviceFiles(connection);
+        if (!IsWellFormed(local))
+        {
+            return new DockerEndpoint(local.Kind switch
+            {
+                ConnectionKind.Ssh => EndpointKind.Ssh,
+                ConnectionKind.Tcp => EndpointKind.Tcp,
+                _ => EndpointKind.Tls,
+            }, Unreachable, local.EffectivePort);
+        }
+
+        return local.Kind switch
+        {
+            ConnectionKind.Ssh => new DockerEndpoint(EndpointKind.Ssh, local.Host, local.EffectivePort, local.UserName, local.KeyFile),
+            ConnectionKind.Tcp => new DockerEndpoint(EndpointKind.Tcp, local.Host, local.EffectivePort),
+            _ => new DockerEndpoint(EndpointKind.Tls, local.Host, local.EffectivePort, CertificateFolder: local.CertificateFolder),
+        };
+    }
+
+    /// <summary>
+    /// What keeps a saved connection from working on this device, in words for the form (null: nothing): a file of this device that is missing
+    /// (a connection made on another device has none of its files here), or fields that fail the checks.
+    /// </summary>
+    public static string? ProblemOf(EngineConnection connection)
+    {
+        try
+        {
+            Validate(InputOf(WithDeviceFiles(connection)), connection.Id, checkName: false);
+            return null;
+        }
+        catch (BusinessException exception) when (exception.Field is nameof(ConnectionInput.KeyFile) or nameof(ConnectionInput.CertificateFolder))
+        {
+            return $"Auf diesem Gerät: {exception.Message} Schlüssel und Zertifikate bleiben Dateien jedes Geräts.";
+        }
+        catch (BusinessException exception)
+        {
+            return $"Diese Verbindung hat ungültige Angaben, ThixDock verbindet sich so nicht: {exception.Message}";
+        }
+    }
 
     public static EngineConnection Create(ConnectionInput input)
     {
@@ -38,6 +87,7 @@ public static class ConnectionService
         var now = AppClock.Stamp();
         var connection = Apply(new EngineConnection { CreateDate = now, UpdateDate = now }, checkedInput);
         DockStore.Save(connection);
+        SaveDeviceFiles(connection);
         DataEvents.Raise(EntityKind.Connection, connection.Id);
         return connection;
     }
@@ -49,6 +99,7 @@ public static class ConnectionService
         var checkedInput = Validate(input, id);
         var connection = Apply(existing, checkedInput) with { UpdateDate = AppClock.Stamp() };
         DockStore.Save(connection);
+        SaveDeviceFiles(connection);
         DataEvents.Raise(EntityKind.Connection, id);
         EngineService.Kick();
         return connection;
@@ -63,7 +114,9 @@ public static class ConnectionService
             throw new BusinessException("Diese Verbindung gibt es nicht mehr.");
         }
 
-        DockStore.Delete(EntityKind.Connection, id, AppClock.Stamp(), keepTombstone: SyncService.IsConnected);
+        // always a tombstone: a delete made while signed out (or offline) still reaches the cloud with the next sign-in
+        DockStore.Delete(EntityKind.Connection, id, AppClock.Stamp(), keepTombstone: true);
+        SaveDeviceFiles(new EngineConnection { Id = id });
         DataEvents.Raise(EntityKind.Connection, id);
         EngineService.Kick();
     }
@@ -89,6 +142,9 @@ public static class ConnectionService
         Description = input.Description,
     };
 
+    private static ConnectionInput InputOf(EngineConnection connection) => new(connection.Name, connection.Kind, connection.Host, connection.Port,
+        connection.UserName, connection.KeyFile, connection.CertificateFolder, connection.IsReadOnly, connection.Description);
+
     /// <summary>Checks the form (the fields of other kinds are dropped) and returns it cleaned.</summary>
     internal static ConnectionInput Validate(ConnectionInput input, Guid? id, bool checkName = true)
     {
@@ -108,33 +164,9 @@ public static class ConnectionService
             throw new BusinessException($"Eine Verbindung „{name}“ gibt es schon.", nameof(ConnectionInput.Name));
         }
 
-        if (!Enum.IsDefined(input.Kind))
-        {
-            throw new BusinessException("Diese Art gibt es nicht.", nameof(ConnectionInput.Kind));
-        }
+        var fields = CheckFields(input);
 
-        var host = input.Host.Trim();
-        if (host.Length == 0)
-        {
-            throw new BusinessException("Bitte den Rechner angeben (Name oder Adresse).", nameof(ConnectionInput.Host));
-        }
-
-        if (host.Contains("://", StringComparison.Ordinal) || Uri.CheckHostName(host.Trim('[', ']')) == UriHostNameType.Unknown)
-        {
-            throw new BusinessException("Bitte nur den Rechner angeben, z. B. server.example.com oder 192.168.1.20.", nameof(ConnectionInput.Host));
-        }
-
-        if (input.Port is < 0 or > 65535)
-        {
-            throw new BusinessException("Der Port liegt zwischen 1 und 65535 (leer: der übliche).", nameof(ConnectionInput.Port));
-        }
-
-        var userName = input.Kind == ConnectionKind.Ssh ? input.UserName.Trim() : "";
-        if (userName.Any(c => char.IsWhiteSpace(c) || c == '@'))
-        {
-            throw new BusinessException("Der Benutzername enthält keine Leerzeichen und kein „@“.", nameof(ConnectionInput.UserName));
-        }
-
+        // the files are paths of this device: they are checked here, on the device that names them
         var keyFile = input.Kind == ConnectionKind.Ssh ? input.KeyFile.Trim() : "";
         if (keyFile.Length > 0 && !File.Exists(keyFile))
         {
@@ -156,6 +188,179 @@ public static class ConnectionService
             }
         }
 
-        return input with { Name = name, Host = host, UserName = userName, KeyFile = keyFile, CertificateFolder = certificates, Description = input.Description.Trim() };
+        return fields with { Name = name, KeyFile = keyFile, CertificateFolder = certificates, Description = input.Description.Trim() };
     }
+
+    /// <summary>
+    /// The fields that end up on a command line or in an address (kind, host, port, SSH user), checked and cleaned. Nothing may start with "-":
+    /// ssh would read it as one of its options.
+    /// </summary>
+    private static ConnectionInput CheckFields(ConnectionInput input)
+    {
+        if (!Enum.IsDefined(input.Kind))
+        {
+            throw new BusinessException("Diese Art gibt es nicht.", nameof(ConnectionInput.Kind));
+        }
+
+        var host = input.Host.Trim();
+        if (host.Length == 0)
+        {
+            throw new BusinessException("Bitte den Rechner angeben (Name oder Adresse).", nameof(ConnectionInput.Host));
+        }
+
+        if (host.StartsWith('-') || host.Contains("://", StringComparison.Ordinal) || Uri.CheckHostName(host.Trim('[', ']')) == UriHostNameType.Unknown)
+        {
+            throw new BusinessException("Bitte nur den Rechner angeben, z. B. server.example.com oder 192.168.1.20.", nameof(ConnectionInput.Host));
+        }
+
+        if (input.Port is < 0 or > 65535)
+        {
+            throw new BusinessException("Der Port liegt zwischen 1 und 65535 (leer: der übliche).", nameof(ConnectionInput.Port));
+        }
+
+        var userName = input.Kind == ConnectionKind.Ssh ? input.UserName.Trim() : "";
+        if (userName.Length > 0 && !UserName().IsMatch(userName))
+        {
+            throw new BusinessException("Der Benutzername enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“ und beginnt nicht mit „-“.", nameof(ConnectionInput.UserName));
+        }
+
+        return input with { Host = host, UserName = userName };
+    }
+
+    /// <summary>Whether a record's fields pass the checks (a record of the cloud was never checked here).</summary>
+    private static bool IsWellFormed(EngineConnection connection)
+    {
+        try
+        {
+            CheckFields(InputOf(connection));
+            return true;
+        }
+        catch (BusinessException)
+        {
+            return false;
+        }
+    }
+
+    // ---- The files of this device --------------------------------------------------------------------------------------
+
+    /// <summary>The connection with the key file and certificate folder of this device (when this device has chosen some).</summary>
+    private static EngineConnection WithDeviceFiles(EngineConnection connection)
+    {
+        AdoptOldFilesOnce();
+        if (!SettingsService.Get().ConnectionFiles.TryGetValue(FilesKey(connection.Id), out var files))
+        {
+            return connection;
+        }
+
+        return connection with
+        {
+            KeyFile = connection.Kind == ConnectionKind.Ssh ? files.KeyFile : "",
+            CertificateFolder = connection.Kind == ConnectionKind.Tls ? files.CertificateFolder : "",
+        };
+    }
+
+    /// <summary>Keeps the files of a connection on this device (none: the entry goes).</summary>
+    private static void SaveDeviceFiles(EngineConnection connection)
+    {
+        var key = FilesKey(connection.Id);
+        var files = new DeviceFiles(connection.KeyFile, connection.CertificateFolder);
+        var isEmpty = files is { KeyFile: "", CertificateFolder: "" };
+        var known = SettingsService.Get().ConnectionFiles.GetValueOrDefault(key);
+        if (known == files || (known is null && isEmpty))
+        {
+            return;
+        }
+
+        SettingsService.UpdateConnectionFiles(current =>
+        {
+            var copy = new Dictionary<string, DeviceFiles>(current);
+            if (isEmpty)
+            {
+                copy.Remove(key);
+            }
+            else
+            {
+                copy[key] = files;
+            }
+
+            return copy;
+        });
+    }
+
+    private static string FilesKey(Guid id) => id.ToString("D");
+
+    /// <summary>
+    /// Versions before kept the paths in the record (and so in the cloud). Once per database: a path that is there on this device becomes this
+    /// device's, and the record is written again without them (one another device wrote is no file of this one and is dropped).
+    /// </summary>
+    private static void AdoptOldFilesOnce()
+    {
+        var database = AppPaths.DatabaseFile;
+        lock (AdoptionGate)
+        {
+            if (_adoptedFor == database)
+            {
+                return;
+            }
+
+            _adoptedFor = database;
+            var adopted = new Dictionary<string, DeviceFiles>();
+            foreach (var connection in DockStore.Load<EngineConnection>())
+            {
+                if (DockStore.ReadData(EntityKind.Connection, connection.Id) is not { } data || OldFilesIn(data) is not { } old)
+                {
+                    continue;
+                }
+
+                var files = new DeviceFiles(
+                    connection.Kind == ConnectionKind.Ssh && old.KeyFile.Length > 0 && File.Exists(old.KeyFile) ? old.KeyFile : "",
+                    connection.Kind == ConnectionKind.Tls && old.CertificateFolder.Length > 0 && Directory.Exists(old.CertificateFolder) ? old.CertificateFolder : "");
+                if (files is not { KeyFile: "", CertificateFolder: "" })
+                {
+                    adopted[FilesKey(connection.Id)] = files;
+                }
+
+                DockStore.Save(connection, connection.SyncState);
+            }
+
+            if (adopted.Count > 0)
+            {
+                SettingsService.UpdateConnectionFiles(current =>
+                {
+                    var copy = new Dictionary<string, DeviceFiles>(current);
+                    foreach (var (key, files) in adopted)
+                    {
+                        copy.TryAdd(key, files);
+                    }
+
+                    return copy;
+                });
+            }
+        }
+    }
+
+    /// <summary>The paths an old record still carries in its JSON (null: none).</summary>
+    private static DeviceFiles? OldFilesIn(string data)
+    {
+        try
+        {
+            using var json = JsonDocument.Parse(data);
+            var files = new DeviceFiles(Text(json.RootElement, "keyFile"), Text(json.RootElement, "certificateFolder"));
+            return json.RootElement.ValueKind == JsonValueKind.Object
+                   && (json.RootElement.TryGetProperty("keyFile", out _) || json.RootElement.TryGetProperty("certificateFolder", out _))
+                ? files
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        static string Text(JsonElement element, string name) =>
+            element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+    }
+
+    /// <summary>A user on the server: letters, digits, "_", "." and "-", never "-" first.</summary>
+    [GeneratedRegex("^[A-Za-z0-9_.][A-Za-z0-9_.-]*$")]
+    private static partial Regex UserName();
 }

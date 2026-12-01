@@ -150,17 +150,31 @@ public static partial class ImageService
             throw new BusinessException($"Im Ordner gibt es keinen „{dockerfile}“.", "Dockerfile");
         }
 
+        // the engine looks for the Dockerfile in the context it gets: its path there ("./build/Dockerfile" → "build/Dockerfile")
+        var inContext = Path.GetRelativePath(Path.GetFullPath(folder), Path.GetFullPath(Path.Combine(folder, dockerfile))).Replace('\\', '/');
+        if (inContext.StartsWith("../", StringComparison.Ordinal) || inContext == ".." || Path.IsPathRooted(inContext))
+        {
+            throw new BusinessException($"Der „{dockerfile}“ muss im gewählten Ordner liegen.", "Dockerfile");
+        }
+
+        dockerfile = inContext;
         tag = CheckReference(tag, "Tag");
-        var context = await Task.Run(() => PackContext(folder, cancellationToken), cancellationToken);
+        var context = await Task.Run(() => PackContext(folder, dockerfile, cancellationToken), cancellationToken);
         await using (context)
         {
             return await EngineService.UseAsync(client => client.BuildImageAsync(context, tag, dockerfile, pull, noCache, onOutput ?? (_ => { }), cancellationToken), cancellationToken);
         }
     }
 
-    /// <summary>The build context as a tar in memory (a temporary file when large), honouring .dockerignore.</summary>
-    internal static Stream PackContext(string folder, CancellationToken cancellationToken)
+    /// <summary>
+    /// The build context as a tar in memory (a temporary file when large), honouring .dockerignore. The chosen Dockerfile (its path in the
+    /// context, "/" between folders) and .dockerignore always go along, even when .dockerignore names them – as the docker program does.
+    /// </summary>
+    internal static Stream PackContext(string folder, string dockerfile, CancellationToken cancellationToken)
     {
+        // Windows and macOS find the Dockerfile whatever the case of its name: so does the comparison
+        var names = OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
+        var alwaysKept = new HashSet<string>([dockerfile.Replace('\\', '/'), ".dockerignore"], names);
         var ignore = DockerIgnore.Read(Path.Combine(folder, ".dockerignore"));
         var target = new FileStream(Path.GetTempFileName(), FileMode.Create, FileAccess.ReadWrite, FileShare.None, 81920, FileOptions.DeleteOnClose);
         using (var tar = new TarWriter(target, TarEntryFormat.Pax, leaveOpen: true))
@@ -169,7 +183,7 @@ public static partial class ImageService
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var relative = Path.GetRelativePath(folder, file).Replace('\\', '/');
-                if (relative is not ("Dockerfile" or ".dockerignore") && ignore.IsIgnored(relative))
+                if (!alwaysKept.Contains(relative) && ignore.IsIgnored(relative))
                 {
                     continue;
                 }

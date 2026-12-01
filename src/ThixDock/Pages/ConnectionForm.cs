@@ -147,6 +147,13 @@ public sealed class ConnectionForm : UserControl
         _deleteButton.IsVisible = connection is not null;
         _tabs.SelectedIndex = 0;
         ShowKind();
+
+        // a connection of another device has none of its files here (they stay files of each device): say what this device still needs
+        if (connection is not null && ConnectionService.ProblemOf(connection) is { } problem)
+        {
+            _message.Show(problem, InfoSeverity.Warning);
+        }
+
         Avalonia.Threading.Dispatcher.UIThread.Post(() => _name.Focus(), Avalonia.Threading.DispatcherPriority.Loaded);
     }
 

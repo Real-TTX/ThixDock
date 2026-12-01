@@ -19,7 +19,13 @@ public static class SettingsService
     {
         AccessPolicy.EnsureConfigurationEditable();
         var current = SettingsStore.Read();
-        var next = change(current) with { Cloud = current.Cloud, ProtectedSecrets = current.ProtectedSecrets, SelectedEngine = current.SelectedEngine };
+        var next = change(current) with
+        {
+            Cloud = current.Cloud,
+            ProtectedSecrets = current.ProtectedSecrets,
+            ConnectionFiles = current.ConnectionFiles,
+            SelectedEngine = current.SelectedEngine,
+        };
         Validate(next);
         return Save(_ => next);
     }
@@ -45,6 +51,10 @@ public static class SettingsService
     /// <summary>The protected secrets (only <see cref="SecretService"/>).</summary>
     internal static AppSettings UpdateSecrets(Func<IReadOnlyDictionary<string, string>, IReadOnlyDictionary<string, string>> change) =>
         Save(settings => settings with { ProtectedSecrets = change(settings.ProtectedSecrets) });
+
+    /// <summary>The files of the saved connections on this device (only <see cref="ConnectionService"/>): no configuration lock, like the secrets.</summary>
+    internal static AppSettings UpdateConnectionFiles(Func<IReadOnlyDictionary<string, DeviceFiles>, IReadOnlyDictionary<string, DeviceFiles>> change) =>
+        Save(settings => settings with { ConnectionFiles = change(settings.ConnectionFiles) });
 
     private static AppSettings Save(Func<AppSettings, AppSettings> change)
     {

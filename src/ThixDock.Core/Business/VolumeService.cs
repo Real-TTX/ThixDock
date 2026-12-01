@@ -70,7 +70,7 @@ public static partial class VolumeService
 
         if (!IsValidName(name))
         {
-            throw new BusinessException("Ein Volume-Name beginnt mit einem Buchstaben oder einer Ziffer und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", nameof(VolumeInput.Name));
+            throw new BusinessException("Ein Volume-Name beginnt mit einem Buchstaben oder einer Ziffer, hat mindestens 2 Zeichen und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", nameof(VolumeInput.Name));
         }
 
         var driver = string.IsNullOrWhiteSpace(input.Driver) ? "local" : input.Driver.Trim();
@@ -134,6 +134,7 @@ public static partial class VolumeService
         return pairs;
     }
 
-    [GeneratedRegex("^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")]
+    /// <summary>Docker's rule for names (RestrictedNamePattern): at least two characters.</summary>
+    [GeneratedRegex("^[a-zA-Z0-9][a-zA-Z0-9_.-]+$")]
     private static partial Regex VolumeName();
 }

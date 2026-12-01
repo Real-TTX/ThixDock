@@ -220,14 +220,17 @@ internal static class DockStore
         }
     }
 
-    /// <summary>Without the cloud nobody needs the tombstones.</summary>
-    public static void RemoveTombstones()
+    /// <summary>
+    /// Removes the tombstones nobody needs any more (the cloud refused them). A pending tombstone stays: it is a delete the cloud does not know
+    /// yet (made while offline or signed out) and goes up with the next sign-in; only <see cref="SetSynced"/> removes it.
+    /// </summary>
+    public static void RemoveSettledTombstones()
     {
         lock (Gate)
         {
             foreach (var kind in EntityKinds.All)
             {
-                using var command = NewCommand($"DELETE FROM {EntityKinds.Table(kind)} WHERE UpdateState = 0");
+                using var command = NewCommand($"DELETE FROM {EntityKinds.Table(kind)} WHERE UpdateState = 0 AND SyncState <> 1");
                 command.ExecuteNonQuery();
             }
         }

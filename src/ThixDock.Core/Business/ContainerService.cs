@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ThixDock.Core.Infrastructure.Docker;
@@ -208,7 +209,13 @@ public static partial class ContainerService
 
             if (mount.Kind == MountKind.Volume && !VolumeService.IsValidName(source))
             {
-                throw new BusinessException($"„{source}“ ist kein gültiger Volume-Name.", nameof(RunSpec.Mounts));
+                throw new BusinessException($"„{source}“ ist kein gültiger Volume-Name (mindestens 2 Zeichen).", nameof(RunSpec.Mounts));
+            }
+
+            // Docker reads a source that is no absolute path as the name of a volume: "data" would become an empty new volume, not the folder
+            if (mount.Kind == MountKind.Bind && !IsAbsoluteHostPath(source))
+            {
+                throw new BusinessException($"Der Ordner „{source}“ muss ein absoluter Pfad auf dem Rechner der Engine sein (z. B. /srv/data).", nameof(RunSpec.Mounts));
             }
 
             mounts.Add(mount with { Source = source, Target = target });
@@ -282,7 +289,7 @@ public static partial class ContainerService
 
         if (name.Length > MaxNameLength || !ContainerName().IsMatch(name))
         {
-            throw new BusinessException("Ein Containername beginnt mit einem Buchstaben oder einer Ziffer und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", nameof(RunSpec.Name));
+            throw new BusinessException("Ein Containername beginnt mit einem Buchstaben oder einer Ziffer, hat mindestens 2 Zeichen und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", nameof(RunSpec.Name));
         }
 
         return name;
@@ -385,9 +392,7 @@ public static partial class ContainerService
         Command = "",
         WorkingDirectory = "",
         User = details.User,
-        Ports = details.Info.Ports.Where(port => port.HostPort > 0 || port.ContainerPort > 0)
-            .Select(port => new PortMapping { HostIp = port.HostIp is "0.0.0.0" or "::" ? "" : port.HostIp, HostPort = port.HostPort, ContainerPort = port.ContainerPort, Protocol = port.Protocol })
-            .ToList(),
+        Ports = ConfiguredPorts(details),
         // the variables of the image come again from the image
         Environment = details.Environment.Where(variable => variable.Name != "PATH").ToList(),
         Mounts = details.Mounts.Where(mount => mount.Type is "volume" or "bind" && mount.Name.Length + mount.Source.Length > 0)
@@ -408,6 +413,82 @@ public static partial class ContainerService
         MemoryMegabytes = (int)(details.MemoryLimit / 1024 / 1024),
         Cpus = details.Cpus,
     };
+
+    /// <summary>
+    /// The ports a container was created with: HostConfig.PortBindings of its inspect (what "-p" asked for – a stopped container keeps it, while
+    /// Docker empties NetworkSettings.Ports). A port the image only exposes has no binding and is left out: a copy must not publish it. An
+    /// empty host port that is in the bindings is a deliberate random port and stays.
+    /// </summary>
+    private static List<PortMapping> ConfiguredPorts(ContainerDetails details)
+    {
+        if (PortBindingsOf(details.Json) is { } bindings)
+        {
+            return bindings;
+        }
+
+        // details without the inspect JSON: only what is published on a host port for sure
+        return details.Info.Ports.Where(port => port.HostPort > 0 && port.ContainerPort > 0)
+            .Select(port => new PortMapping { HostIp = AnyAddress(port.HostIp), HostPort = port.HostPort, ContainerPort = port.ContainerPort, Protocol = port.Protocol })
+            .ToList();
+    }
+
+    /// <summary>HostConfig.PortBindings of an inspect as port rows (null: the JSON has no HostConfig).</summary>
+    private static List<PortMapping>? PortBindingsOf(string json)
+    {
+        if (json.Length == 0)
+        {
+            return null;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            if (document.RootElement.ValueKind != JsonValueKind.Object || !document.RootElement.TryGetProperty("HostConfig", out var host) || host.ValueKind != JsonValueKind.Object)
+            {
+                return null;
+            }
+
+            var ports = new List<PortMapping>();
+            if (!host.TryGetProperty("PortBindings", out var map) || map.ValueKind != JsonValueKind.Object)
+            {
+                return ports;
+            }
+
+            foreach (var entry in map.EnumerateObject())
+            {
+                var slash = entry.Name.IndexOf('/', StringComparison.Ordinal);
+                var protocol = slash < 0 ? "tcp" : entry.Name[(slash + 1)..];
+                if (!int.TryParse(slash < 0 ? entry.Name : entry.Name[..slash], NumberStyles.None, CultureInfo.InvariantCulture, out var containerPort)
+                    || entry.Value.ValueKind != JsonValueKind.Array)
+                {
+                    continue;
+                }
+
+                foreach (var binding in entry.Value.EnumerateArray().Where(binding => binding.ValueKind == JsonValueKind.Object))
+                {
+                    ports.Add(new PortMapping
+                    {
+                        HostIp = AnyAddress(StringOf(binding, "HostIp")),
+                        HostPort = int.TryParse(StringOf(binding, "HostPort"), NumberStyles.None, CultureInfo.InvariantCulture, out var hostPort) ? hostPort : 0,
+                        ContainerPort = containerPort,
+                        Protocol = protocol,
+                    });
+                }
+            }
+
+            return ports.Distinct().OrderBy(port => port.ContainerPort).ThenBy(port => port.HostPort).ToList();
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        static string StringOf(JsonElement element, string name) =>
+            element.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() ?? "" : "";
+    }
+
+    /// <summary>"0.0.0.0" and "::" are every address: the form leaves the address empty for them.</summary>
+    private static string AnyAddress(string hostIp) => hostIp is "0.0.0.0" or "::" ? "" : hostIp;
 
     // ---- Logs, stats, terminal -------------------------------------------------------------------------------------------
 
@@ -457,7 +538,15 @@ public static partial class ContainerService
         return terminal;
     }
 
-    [GeneratedRegex("^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")]
+    /// <summary>
+    /// A folder as Docker takes it in a bind: an absolute path of the engine's computer ("/srv/data"), or a drive path ("C:\data", "C:/data")
+    /// that Docker Desktop translates. Relative paths, "./data" and "~/data" are none.
+    /// </summary>
+    private static bool IsAbsoluteHostPath(string source) =>
+        source.StartsWith('/') || (source.Length >= 3 && char.IsAsciiLetter(source[0]) && source[1] == ':' && source[2] is '\\' or '/');
+
+    /// <summary>Docker's rule for names (RestrictedNamePattern): at least two characters.</summary>
+    [GeneratedRegex("^[a-zA-Z0-9][a-zA-Z0-9_.-]+$")]
     private static partial Regex ContainerName();
 
     [GeneratedRegex("^[A-Za-z_][A-Za-z0-9_.-]*$")]

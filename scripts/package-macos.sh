@@ -6,8 +6,8 @@
 #
 # Runs on macOS (iconutil, codesign, ditto, hdiutil). The app has a window and a Dock icon and keeps a menu bar icon.
 # Without an Apple Developer ID the app is signed ad hoc (needed on Apple Silicon); Gatekeeper then asks once
-# (right click > Öffnen, or System Settings > Privacy & Security). The automatic backups go to Documents/ThixDock/Sicherungen:
-# macOS asks for access to Documents once (NSDocumentsFolderUsageDescription).
+# (right click > Öffnen, or System Settings > Privacy & Security). Folders chosen for a build or a bind mount may lie in
+# Documents, Desktop or Downloads (the usage descriptions say why); engines on the LAN need NSLocalNetworkUsageDescription.
 set -eu
 
 publish="$1"
@@ -65,17 +65,19 @@ cat > "$app/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key>
   <string>13.0</string>
   <key>LSApplicationCategoryType</key>
-  <string>public.app-category.productivity</string>
+  <string>public.app-category.developer-tools</string>
   <key>NSHighResolutionCapable</key>
   <true/>
   <key>CFBundleDevelopmentRegion</key>
   <string>de</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>ThixDock verbindet sich mit Docker-Engines in deinem Netzwerk (Server, NAS) und öffnet die Ports deiner Container.</string>
   <key>NSDocumentsFolderUsageDescription</key>
-  <string>ThixDock sichert deine Projekte in „Dokumente/ThixDock/Sicherungen“.</string>
+  <string>ThixDock liest Ordner, die du zum Bauen eines Images oder als Volume eines Containers wählst – auch in „Dokumente“.</string>
   <key>NSDesktopFolderUsageDescription</key>
-  <string>ThixDock speichert Exporte und Projektdateien dort, wo du sie hinlegst – auch auf dem Schreibtisch.</string>
+  <string>ThixDock liest Ordner, die du zum Bauen eines Images oder als Volume eines Containers wählst – auch auf dem Schreibtisch.</string>
   <key>NSDownloadsFolderUsageDescription</key>
-  <string>ThixDock speichert Exporte und Projektdateien dort, wo du sie hinlegst – auch in Downloads.</string>
+  <string>ThixDock liest Ordner, die du zum Bauen eines Images oder als Volume eines Containers wählst – auch in „Downloads“.</string>
 </dict>
 </plist>
 PLIST

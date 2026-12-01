@@ -83,6 +83,7 @@ internal sealed partial class DockerClient
         await EnsureSuccessAsync(response, cancellationToken);
         await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
         var layers = new Dictionary<string, (long Current, long Total, bool Done)>();
+        var last = new PullProgress("", null, 0, 0, 0);
         await foreach (var element in JsonObjectsAsync(stream, cancellationToken))
         {
             var error = element.Str("error");
@@ -95,10 +96,10 @@ internal sealed partial class DockerClient
             var id = element.Str("id");
             var detail = element.Obj("progressDetail");
             long current = detail.Long("current"), total = detail.Long("total");
-            if (id.Length > 0 && !id.Contains(':', StringComparison.Ordinal))
+            if (IsLayer(id, status))
             {
                 var known = layers.GetValueOrDefault(id);
-                var done = status is "Pull complete" or "Already exists" or "Layer already exists" or "Pushed" or "Mounted from";
+                var done = status is "Pull complete" or "Already exists" or "Layer already exists" or "Pushed" || status.StartsWith("Mounted from", StringComparison.Ordinal);
                 layers[id] = done
                     ? (Math.Max(known.Total, known.Current), Math.Max(known.Total, known.Current), true)
                     : (total > 0 ? current : known.Current, total > 0 ? Math.Max(total, known.Total) : known.Total, false);
@@ -108,9 +109,26 @@ internal sealed partial class DockerClient
             var overall = layers.Count == 0 ? 0
                 : sumTotal > 0 ? (double)layers.Values.Sum(layer => layer.Done ? Math.Max(layer.Total, 1) : layer.Current) / Math.Max(sumTotal, 1)
                 : (double)layers.Values.Count(layer => layer.Done) / layers.Count;
-            progress?.Report(new PullProgress(status, id.Length > 0 ? id : null, current, total, Math.Clamp(overall, 0, 1)));
+            last = new PullProgress(status, id.Length > 0 ? id : null, current, total, Math.Clamp(overall, 0, 1));
+            progress?.Report(last);
+        }
+
+        // the stream ended without an error: done, also when there was nothing to load (an image that is up to date)
+        if (last.Overall < 1)
+        {
+            progress?.Report(last with { LayerId = null, Current = 0, Total = 0, Overall = 1 });
         }
     }
+
+    /// <summary>
+    /// A line about a layer: an id that is no digest, and not the line that names the tag ({"status":"Pulling from library/nginx","id":"latest"})
+    /// or the repository of a push.
+    /// </summary>
+    private static bool IsLayer(string id, string status) =>
+        id.Length > 0
+        && !id.Contains(':', StringComparison.Ordinal)
+        && !status.StartsWith("Pulling from", StringComparison.Ordinal)
+        && !status.StartsWith("The push refers to", StringComparison.Ordinal);
 
     /// <summary>docker rmi; returns how many tags and layers went.</summary>
     public async Task<int> RemoveImageAsync(string id, bool force, CancellationToken cancellationToken)

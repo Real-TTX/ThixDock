@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO.Pipes;
 using System.Net.Security;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text;
 
@@ -81,6 +82,46 @@ public sealed record DockerEndpoint(EndpointKind Kind, string Address, int Port 
             _ => null,
         };
     }
+
+    /// <summary>The engine of DOCKER_HOST with the TLS settings the docker program reads beside it (DOCKER_TLS_VERIFY, DOCKER_CERT_PATH); null without one.</summary>
+    public static DockerEndpoint? FromEnvironment() => FromDockerHost(
+        Environment.GetEnvironmentVariable("DOCKER_HOST"),
+        Environment.GetEnvironmentVariable("DOCKER_TLS_VERIFY"),
+        Environment.GetEnvironmentVariable("DOCKER_CERT_PATH"));
+
+    /// <summary>
+    /// Like the docker program: TLS when DOCKER_TLS_VERIFY is set (any value), whatever the port (without a port 2376); the certificates
+    /// (ca.pem, cert.pem, key.pem) come from DOCKER_CERT_PATH, otherwise from ~/.docker. Port 2376 alone still means TLS.
+    /// </summary>
+    internal static DockerEndpoint? FromDockerHost(string? host, string? tlsVerify, string? certPath)
+    {
+        var endpoint = Parse(host);
+        if (endpoint is null || endpoint.Kind is not (EndpointKind.Tcp or EndpointKind.Tls))
+        {
+            return endpoint;
+        }
+
+        var verify = !string.IsNullOrEmpty(tlsVerify);
+        if (!verify && endpoint.Kind != EndpointKind.Tls)
+        {
+            return endpoint;
+        }
+
+        var port = endpoint.Port;
+        if (verify && Uri.TryCreate(host!.Trim(), UriKind.Absolute, out var uri) && uri.Scheme == "tcp" && uri.Port <= 0)
+        {
+            port = 2376;
+        }
+
+        var folder = string.IsNullOrWhiteSpace(certPath) ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".docker") : certPath.Trim();
+        return endpoint with { Kind = EndpointKind.Tls, Port = port, CertificateFolder = folder };
+    }
+}
+
+/// <summary>A connection whose sending side can end on its own (half-close): the engine learns that no more input comes and still answers.</summary>
+internal interface IHalfClosable
+{
+    void CloseWrite();
 }
 
 /// <summary>
@@ -128,11 +169,15 @@ internal static class DockerTransports
 
     /// <summary>
     /// ssh without questions (BatchMode: keys or the agent, never a password prompt nobody sees), a new host is accepted at the first connection and a
-    /// changed host key refused (StrictHostKeyChecking=accept-new), then "docker system dial-stdio" on the server.
+    /// changed host key refused (StrictHostKeyChecking=accept-new), only errors on its error output (LogLevel=ERROR: no "Permanently added" warning
+    /// that would read like the reason of a later failure), then "docker system dial-stdio" on the server.
     /// </summary>
     public static List<string> SshArguments(DockerEndpoint endpoint)
     {
-        var arguments = new List<string> { "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-o", "ServerAliveInterval=30" };
+        var arguments = new List<string>
+        {
+            "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "StrictHostKeyChecking=accept-new", "-o", "LogLevel=ERROR", "-o", "ServerAliveInterval=30",
+        };
         if (endpoint.Port is > 0 and not 22)
         {
             arguments.AddRange(["-p", endpoint.Port.ToString(System.Globalization.CultureInfo.InvariantCulture)]);
@@ -217,8 +262,10 @@ internal sealed class TcpTransport : StreamTransport
 {
     private readonly string _host;
     private readonly int _port;
+    private static readonly Oid ServerAuthentication = new("1.3.6.1.5.5.7.3.1");
+
     private readonly X509Certificate2? _clientCertificate;
-    private readonly X509Certificate2? _authority;
+    private readonly X509Certificate2Collection _authorities = [];
     private readonly bool _useTls;
 
     public TcpTransport(string host, int port, string? certificateFolder)
@@ -234,13 +281,14 @@ internal sealed class TcpTransport : StreamTransport
             if (File.Exists(cert) && File.Exists(key))
             {
                 using var pem = X509Certificate2.CreateFromPemFile(cert, key);
-                // Windows' TLS needs the key in a store-backed form
-                _clientCertificate = X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null);
+                // Windows' TLS needs the key in a store-backed form (in the user's key store; Dispose deletes it again)
+                _clientCertificate = X509CertificateLoader.LoadPkcs12(pem.Export(X509ContentType.Pkcs12), null, X509KeyStorageFlags.UserKeySet);
             }
 
             if (File.Exists(ca))
             {
-                _authority = X509CertificateLoader.LoadCertificateFromFile(ca);
+                // every certificate of ca.pem is an authority, like the docker program reads it
+                _authorities.ImportFromPemFile(ca);
             }
         }
 
@@ -289,27 +337,54 @@ internal sealed class TcpTransport : StreamTransport
         RemoteCertificateValidationCallback = ValidateServer,
     };
 
-    /// <summary>The engine's certificate must come from ca.pem when the folder has one (the engines' own authority); otherwise the system decides.</summary>
-    private bool ValidateServer(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
+    /// <summary>
+    /// The engine's certificate must come from ca.pem when the folder has one (the engines' own authority); otherwise the system decides. Either way
+    /// it must name the engine (its host name, or its address when the engine is reached by address) and be meant for a server (EKU serverAuth):
+    /// the same authority usually signs the client certificates too, and none of them may stand in for the engine.
+    /// </summary>
+    internal bool ValidateServer(object sender, X509Certificate? certificate, X509Chain? chain, SslPolicyErrors errors)
     {
-        if (_authority is null || certificate is null)
+        if (certificate is null)
+        {
+            return false;
+        }
+
+        if (_authorities.Count == 0)
         {
             return errors == SslPolicyErrors.None;
         }
 
+        if ((errors & ~SslPolicyErrors.RemoteCertificateChainErrors) != SslPolicyErrors.None)
+        {
+            return false;
+        }
+
         using var custom = new X509Chain();
         custom.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
-        custom.ChainPolicy.CustomTrustStore.Add(_authority);
+        custom.ChainPolicy.CustomTrustStore.AddRange(_authorities);
         custom.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        custom.ChainPolicy.ApplicationPolicy.Add(ServerAuthentication);
+        if (chain is not null)
+        {
+            // the intermediate authorities the engine sent along
+            custom.ChainPolicy.ExtraStore.AddRange(chain.ChainPolicy.ExtraStore);
+            foreach (var element in chain.ChainElements)
+            {
+                custom.ChainPolicy.ExtraStore.Add(element.Certificate);
+            }
+        }
+
         using var server = new X509Certificate2(certificate);
-        // the name of a self-made engine certificate is often an address: the authority is what counts
         return custom.Build(server);
     }
 
     public override void Dispose()
     {
         _clientCertificate?.Dispose();
-        _authority?.Dispose();
+        foreach (var authority in _authorities)
+        {
+            authority.Dispose();
+        }
     }
 }
 
@@ -354,7 +429,10 @@ internal sealed class OwningStream(Stream inner, IDisposable owner) : Stream
     }
 }
 
-/// <summary>Every connection is a process (ssh, wsl) whose standard input and output carry the bytes to the engine.</summary>
+/// <summary>
+/// Every connection is a process (ssh, wsl) whose standard input and output carry the bytes to the engine. <see cref="LastError"/> is what the
+/// process of a failed connection said; a connection that gets an answer clears it again.
+/// </summary>
 internal sealed class ProcessTransport(string executable, IReadOnlyList<string> arguments) : StreamTransport
 {
     private volatile string? _lastError;
@@ -396,21 +474,33 @@ internal sealed class ProcessTransport(string executable, IReadOnlyList<string> 
             throw new IOException(_lastError, exception);
         }
 
-        return Task.FromResult<Stream>(new ProcessStream(process, error => _lastError = error));
+        return Task.FromResult<Stream>(new ProcessStream(process, error => _lastError = error, () => _lastError = null));
     }
 }
 
-/// <summary>Reads what the process writes, writes what it reads; its error output goes to <c>onError</c> (and the log).</summary>
-internal sealed class ProcessStream : Stream
+/// <summary>
+/// Reads what the process writes, writes what it reads; its error output goes to <c>onError</c> (and the log; warnings only to the log), its first
+/// answer to <c>onAnswer</c>. When the output ends or the input breaks, the stream first waits a moment for the process to end, so that its last
+/// error lines are known before the caller asks why. <see cref="CloseWrite"/> ends only the input (dial-stdio passes the end on to the engine).
+/// Disposing never waits for the process: it ends in the background (<see cref="Teardown"/>), killed when it does not end by itself.
+/// </summary>
+internal sealed class ProcessStream : Stream, IHalfClosable
 {
+    private static readonly TimeSpan ExitWait = TimeSpan.FromMilliseconds(500);
+
     private readonly Process _process;
     private readonly Stream _output;
     private readonly Stream _input;
     private readonly StringBuilder _errors = new();
+    private readonly Action? _onAnswer;
+    private int _answered;
+    private int _inputClosed;
+    private int _disposed;
 
-    public ProcessStream(Process process, Action<string> onError)
+    public ProcessStream(Process process, Action<string> onError, Action? onAnswer = null)
     {
         _process = process;
+        _onAnswer = onAnswer;
         _output = process.StandardOutput.BaseStream;
         _input = process.StandardInput.BaseStream;
         process.ErrorDataReceived += (_, e) =>
@@ -420,20 +510,28 @@ internal sealed class ProcessStream : Stream
                 return;
             }
 
+            var line = e.Data.Trim();
+            Log.Warning($"{Path.GetFileName(process.StartInfo.FileName)}: {line}");
+            if (line.StartsWith("Warning:", StringComparison.OrdinalIgnoreCase))
+            {
+                return;
+            }
+
             lock (_errors)
             {
                 if (_errors.Length < 2000)
                 {
-                    _errors.AppendLine(e.Data.Trim());
+                    _errors.AppendLine(line);
                 }
 
                 onError(_errors.ToString().Trim());
             }
-
-            Log.Warning($"{Path.GetFileName(process.StartInfo.FileName)}: {e.Data.Trim()}");
         };
         process.BeginErrorReadLine();
     }
+
+    /// <summary>The end of the process after <see cref="Stream.Dispose()"/> (tests); done before.</summary>
+    internal Task Teardown { get; private set; } = Task.CompletedTask;
 
     public override bool CanRead => true;
 
@@ -449,45 +547,198 @@ internal sealed class ProcessStream : Stream
 
     public override Task FlushAsync(CancellationToken cancellationToken) => _input.FlushAsync(cancellationToken);
 
-    public override int Read(byte[] buffer, int offset, int count) => _output.Read(buffer, offset, count);
+    public override int Read(byte[] buffer, int offset, int count)
+    {
+        if (count == 0)
+        {
+            return _output.Read(buffer, offset, count);
+        }
 
-    public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => _output.ReadAsync(buffer, cancellationToken);
+        int read;
+        try
+        {
+            read = _output.Read(buffer, offset, count);
+        }
+        catch (IOException)
+        {
+            WaitForExit();
+            throw;
+        }
+
+        if (!Received(read))
+        {
+            WaitForExit();
+        }
+
+        return read;
+    }
+
+    public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+    {
+        if (buffer.IsEmpty)
+        {
+            // a read of nothing (the HTTP handler waits for data this way) says nothing about the end
+            return await _output.ReadAsync(buffer, cancellationToken);
+        }
+
+        int read;
+        try
+        {
+            read = await _output.ReadAsync(buffer, cancellationToken);
+        }
+        catch (IOException)
+        {
+            await WaitForExitAsync();
+            throw;
+        }
+
+        if (!Received(read))
+        {
+            await WaitForExitAsync();
+        }
+
+        return read;
+    }
+
+    public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
     public override void Write(byte[] buffer, int offset, int count)
     {
-        _input.Write(buffer, offset, count);
-        _input.Flush();
+        try
+        {
+            _input.Write(buffer, offset, count);
+            _input.Flush();
+        }
+        catch (IOException)
+        {
+            WaitForExit();
+            throw;
+        }
     }
 
     public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
     {
-        await _input.WriteAsync(buffer, cancellationToken);
-        await _input.FlushAsync(cancellationToken);
+        try
+        {
+            await _input.WriteAsync(buffer, cancellationToken);
+            await _input.FlushAsync(cancellationToken);
+        }
+        catch (IOException)
+        {
+            await WaitForExitAsync();
+            throw;
+        }
     }
+
+    public override Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+        WriteAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
 
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
 
     public override void SetLength(long value) => throw new NotSupportedException();
 
+    /// <summary>Ends the input of the process only; what it still writes can be read to its end.</summary>
+    public void CloseWrite()
+    {
+        if (Interlocked.Exchange(ref _inputClosed, 1) != 0)
+        {
+            return;
+        }
+
+        try
+        {
+            _input.Dispose();
+        }
+        catch (IOException)
+        {
+            // the process is gone already
+        }
+    }
+
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && Interlocked.Exchange(ref _disposed, 1) == 0)
+        {
+            // never wait here: Dispose runs on the UI thread (closing a terminal) and inside cancellations (switching a tab)
+            CloseWrite();
+            Teardown = Task.Run(EndProcessAsync);
+        }
+
+        base.Dispose(disposing);
+    }
+
+    /// <summary>True when bytes came (the first ones: the process answers); false at the end of the output.</summary>
+    private bool Received(int read)
+    {
+        if (read == 0)
+        {
+            return false;
+        }
+
+        if (Interlocked.Exchange(ref _answered, 1) == 0)
+        {
+            _onAnswer?.Invoke();
+        }
+
+        return true;
+    }
+
+    private void WaitForExit()
+    {
+        try
+        {
+            _process.WaitForExit(ExitWait);
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ObjectDisposedException or System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+
+    /// <summary>Waits a moment for the process to end and its error output to be read (both within <see cref="ExitWait"/>).</summary>
+    private async Task WaitForExitAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(ExitWait);
+            await _process.WaitForExitAsync(timeout.Token);
+        }
+        catch (Exception exception) when (exception is OperationCanceledException or InvalidOperationException or ObjectDisposedException or System.ComponentModel.Win32Exception)
+        {
+        }
+    }
+
+    /// <summary>The process ends by itself (its input is closed) or is killed after <see cref="ExitWait"/>; then its handles go.</summary>
+    private async Task EndProcessAsync()
+    {
+        try
+        {
+            using var timeout = new CancellationTokenSource(ExitWait);
+            try
+            {
+                await _process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                _process.Kill(entireProcessTree: true);
+                await _process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(5));
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or IOException or TimeoutException or System.ComponentModel.Win32Exception)
+        {
+        }
+        finally
         {
             try
             {
-                _input.Dispose();
-                if (!_process.WaitForExit(500))
-                {
-                    _process.Kill(entireProcessTree: true);
-                }
+                // the process holds no end of the pipe any more: no read waits on it
+                _output.Dispose();
             }
-            catch (Exception exception) when (exception is InvalidOperationException or IOException or System.ComponentModel.Win32Exception)
+            catch (IOException)
             {
             }
 
             _process.Dispose();
         }
-
-        base.Dispose(disposing);
     }
 }

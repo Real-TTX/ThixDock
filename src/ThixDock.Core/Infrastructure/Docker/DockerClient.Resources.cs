@@ -56,12 +56,31 @@ internal sealed partial class DockerClient
     public Task RemoveVolumeAsync(string name, bool force, CancellationToken cancellationToken) =>
         SendAsync(HttpMethod.Delete, $"volumes/{Escape(name)}?force={(force ? "true" : "false")}", cancellationToken);
 
-    /// <summary>docker volume prune; <paramref name="allUnused"/>: also named volumes (otherwise only the anonymous ones, like Docker 23+).</summary>
+    /// <summary>
+    /// docker volume prune; <paramref name="allUnused"/>: also named volumes (otherwise only the anonymous ones, like Docker 23+). The filter "all"
+    /// came with API 1.42 (Docker 23): an older engine refuses it ("Invalid filter 'all'") and prunes every unused volume without it anyway.
+    /// </summary>
     public async Task<PruneResult> PruneVolumesAsync(bool allUnused, CancellationToken cancellationToken)
     {
-        var path = allUnused ? $"volumes/prune?filters={Escape("""{"all":["true"]}""")}" : "volumes/prune";
+        var path = allUnused && await KnowsAllVolumesFilterAsync(cancellationToken) ? $"volumes/prune?filters={Escape("""{"all":["true"]}""")}" : "volumes/prune";
         using var document = await SendJsonAsync(HttpMethod.Post, path, null, cancellationToken, TimeSpan.FromMinutes(10));
         return new PruneResult(document.RootElement.Arr("VolumesDeleted").Count(), document.RootElement.Long("SpaceReclaimed"));
+    }
+
+    /// <summary>True when the engine's API is 1.42 or newer (or its version cannot be read: then the engine is asked as it is).</summary>
+    private async Task<bool> KnowsAllVolumesFilterAsync(CancellationToken cancellationToken) =>
+        !Version.TryParse(await ApiVersionAsync(cancellationToken), out var version) || version >= new Version(1, 42);
+
+    /// <summary>The API version of the engine (read with its info, otherwise asked once).</summary>
+    private async Task<string> ApiVersionAsync(CancellationToken cancellationToken)
+    {
+        if (_apiVersion is { } known)
+        {
+            return known;
+        }
+
+        using var version = await GetJsonAsync("version", cancellationToken);
+        return _apiVersion = version.RootElement.Str("ApiVersion");
     }
 
     // ---- Networks --------------------------------------------------------------------------------------------------

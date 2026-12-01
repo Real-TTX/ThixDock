@@ -19,8 +19,10 @@ public sealed class DockerApiException(HttpStatusCode status, string message) : 
 
 /// <summary>
 /// The Docker Engine API (the same calls the docker program makes) over one transport. Plain HTTP/1.1 and JSON; the paths carry no version, so
-/// the engine answers in its own (every engine since Docker 20 understands these calls). Only the business layer uses this class.
-/// Split into parts: this file (the plumbing, the system), Containers, Images, Resources (volumes, networks).
+/// the engine answers in its own (every engine since Docker 20 understands these calls; where an option came later – "all" of volume prune, API
+/// 1.42 – the client asks the engine's API version first and leaves it out for an older one). Only the business layer uses this class.
+/// The client owns its transport and disposes it (a TLS transport removes the stored client key). Split into parts: this file (the plumbing,
+/// the system), Containers, Images, Resources (volumes, networks).
 /// </summary>
 internal sealed partial class DockerClient : IDisposable
 {
@@ -28,6 +30,7 @@ internal sealed partial class DockerClient : IDisposable
 
     private readonly IDockerTransport _transport;
     private readonly HttpClient _http;
+    private volatile string? _apiVersion;
 
     public DockerClient(IDockerTransport transport)
     {
@@ -43,7 +46,11 @@ internal sealed partial class DockerClient : IDisposable
     /// <summary>What the process of an SSH or WSL connection said last (the reason it failed), or null.</summary>
     public string? TransportError => _transport.LastError;
 
-    public void Dispose() => _http.Dispose();
+    public void Dispose()
+    {
+        _http.Dispose();
+        _transport.Dispose();
+    }
 
     // ---- System --------------------------------------------------------------------------------------------------
 
@@ -62,6 +69,7 @@ internal sealed partial class DockerClient : IDisposable
         using var version = await GetJsonAsync("version", cancellationToken);
         var i = info.RootElement;
         var v = version.RootElement;
+        _apiVersion = v.Str("ApiVersion");
         return new EngineInfo
         {
             Name = i.Str("Name"),

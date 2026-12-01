@@ -29,7 +29,9 @@ internal sealed class TestData : IDisposable
         FileSystemActions.ForTests = (action, path) => Actions.Add((action, path));
         SyncService.ResetForTests();
         EngineService.UseDemo(demoOnly: true);
-        ProcessRunner.ForTests = null;
+        // never the real wsl.exe, colima or docker: every program answers "done" and the ThixDock engine is not set up
+        ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
+        ThixEngineService.UseStateForTests(ThixEngineState.NotInstalled);
     }
 
     public string Folder { get; }
@@ -42,6 +44,7 @@ internal sealed class TestData : IDisposable
         SyncService.Stop();
         EngineService.UseDemo(demoOnly: false);
         ProcessRunner.ForTests = null;
+        ThixEngineService.UseStateForTests(null);
         DockStore.Close();
         CloudClient.HandlerForTests = null;
         Ui.OpenExternalForTests = null;

@@ -342,8 +342,12 @@ internal static class Snapshot
         TokenStore.UseMemoryForTests(true);
         AccessPolicy.UsePolicyReaderForTests(_ => false);
         EngineService.UseDemo(demoOnly: true);
+        ThixEngineService.UseStateForTests(ThixEngineState.Running);
+        ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
         return new Restore(() =>
         {
+            ProcessRunner.ForTests = null;
+            ThixEngineService.UseStateForTests(null);
             EngineService.UseDemo(demoOnly: false);
             AccessPolicy.UsePolicyReaderForTests(null);
             TokenStore.UseMemoryForTests(false);

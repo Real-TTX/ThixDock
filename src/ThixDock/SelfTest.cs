@@ -27,6 +27,8 @@ internal static class SelfTest
         var failures = 0;
         TokenStore.UseMemoryForTests(true);
         EngineService.UseDemo(demoOnly: true);
+        ThixEngineService.UseStateForTests(ThixEngineState.Running);
+        ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
 
         async Task Check(string name, Func<Task<string>> check)
         {

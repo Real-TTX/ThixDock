@@ -6,7 +6,8 @@ namespace ThixDock.Core.Infrastructure.Docker;
 /// <summary>
 /// Windows: serves the ThixDock engine on the named pipe the docker program looks for (\\.\pipe\docker_engine) – so "docker ps" in any terminal
 /// talks to it, like with Docker Desktop. Every connection to the pipe gets its own connection to the engine (WSL, docker system dial-stdio), and
-/// the bytes go both ways until one side closes. Only while the pipe is free (Docker Desktop not running) and the setting is on.
+/// the bytes go both ways until one side closes. When the client only ends its input (piped stdin of "docker exec -i"), the engine's input ends
+/// too and its answer still goes back to the client. Only while the pipe is free (Docker Desktop not running) and the setting is on.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed class EngineBridge : IDisposable
@@ -41,7 +42,8 @@ internal sealed class EngineBridge : IDisposable
     {
         while (!_stop.IsCancellationRequested)
         {
-            var server = new NamedPipeServerStream(_pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+            // message mode, like dockerd's own pipe: only then can the docker program end its input on its own (a message of zero bytes)
+            var server = new NamedPipeServerStream(_pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances, PipeTransmissionMode.Message, PipeOptions.Asynchronous);
             try
             {
                 await server.WaitForConnectionAsync(_stop.Token);
@@ -83,13 +85,21 @@ internal sealed class EngineBridge : IDisposable
                 using var done = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
                 var up = CopyAsync(client, engine, done.Token);
                 var down = CopyAsync(engine, client, done.Token);
-                await Task.WhenAny(up, down);
+                if (await Task.WhenAny(up, down) == up && await up && client.IsConnected)
+                {
+                    // the client only ended its input (docker exec -i < file): the engine learns it, and its answer still comes back until it
+                    // ends – or until the client hangs up
+                    (engine as IHalfClosable)?.CloseWrite();
+                    await Task.WhenAny(down, WaitForHangUpAsync(client, done.Token));
+                }
+
                 await done.CancelAsync();
             }
         }
     }
 
-    private static async Task CopyAsync(Stream from, Stream to, CancellationToken cancellationToken)
+    /// <summary>Copies until the end of <paramref name="from"/>: true when it ended (a read of nothing), false when a side broke or it was stopped.</summary>
+    private static async Task<bool> CopyAsync(Stream from, Stream to, CancellationToken cancellationToken)
     {
         var buffer = new byte[32768];
         try
@@ -99,6 +109,26 @@ internal sealed class EngineBridge : IDisposable
             {
                 await to.WriteAsync(buffer.AsMemory(0, read), cancellationToken);
                 await to.FlushAsync(cancellationToken);
+            }
+
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or OperationCanceledException or ObjectDisposedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Returns when the client closes the pipe (after its input ended nothing more comes from it).</summary>
+    private static async Task WaitForHangUpAsync(NamedPipeServerStream client, CancellationToken cancellationToken)
+    {
+        var buffer = new byte[4096];
+        try
+        {
+            while (client.IsConnected)
+            {
+                // what still comes is dropped: the engine's input has ended
+                _ = await client.ReadAsync(buffer, cancellationToken);
             }
         }
         catch (Exception exception) when (exception is IOException or OperationCanceledException or ObjectDisposedException)

@@ -209,8 +209,10 @@ public static class ThixEngineService
             SetState(ThixEngineState.Stopped, "Eingerichtet.");
             Log.Info("ThixDock engine set up");
         }
-        catch (Exception exception) when (exception is BusinessException or IOException or HttpRequestException or InvalidDataException or OperationCanceledException)
+        catch (Exception exception)
         {
+            // whatever ended it (a cancel, no access to a folder, a program that could not start): the state follows what is there now,
+            // never "Installing" for good
             ForgetInstalled();
             SetState(IsInstalled ? ThixEngineState.Stopped : ThixEngineState.NotInstalled, exception is OperationCanceledException ? "Abgebrochen." : exception.Message);
             if (exception is BusinessException or OperationCanceledException)
@@ -218,6 +220,7 @@ public static class ThixEngineService
                 throw;
             }
 
+            Log.Error("Setting up the ThixDock engine failed", exception);
             throw new BusinessException($"Die Einrichtung ist fehlgeschlagen: {exception.Message}");
         }
 
@@ -237,53 +240,112 @@ public static class ThixEngineService
         var (file, sha256) = MiniRootFileSystem(releases);
         progress?.Report($"Lade {file} …");
         var archive = Path.Combine(AppPaths.EngineDirectory, file);
-        await using (var download = await http.GetStreamAsync($"{AlpineMirror}/{arch}/{file}", cancellationToken))
-        await using (var target = File.Create(archive))
-        {
-            await download.CopyToAsync(target, cancellationToken);
-        }
-
-        await using (var check = File.OpenRead(archive))
-        {
-            var actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(check, cancellationToken));
-            if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
-            {
-                File.Delete(archive);
-                throw new BusinessException("Die heruntergeladene Datei ist nicht die, die Alpine veröffentlicht (SHA-256 stimmt nicht).");
-            }
-        }
-
-        progress?.Report("Entpacke das Dateisystem …");
         var tar = Path.ChangeExtension(archive, null);
-        await using (var source = new GZipStream(File.OpenRead(archive), CompressionMode.Decompress))
-        await using (var target = File.Create(tar))
+        try
         {
-            await source.CopyToAsync(target, cancellationToken);
-        }
+            await using (var download = await http.GetStreamAsync($"{AlpineMirror}/{arch}/{file}", cancellationToken))
+            await using (var target = File.Create(archive))
+            {
+                await download.CopyToAsync(target, cancellationToken);
+            }
 
-        File.Delete(archive);
+            await using (var check = File.OpenRead(archive))
+            {
+                var actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(check, cancellationToken));
+                if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new BusinessException("Die heruntergeladene Datei ist nicht die, die Alpine veröffentlicht (SHA-256 stimmt nicht).");
+                }
+            }
+
+            progress?.Report("Entpacke das Dateisystem …");
+            await using (var source = new GZipStream(File.OpenRead(archive), CompressionMode.Decompress))
+            await using (var target = File.Create(tar))
+            {
+                await source.CopyToAsync(target, cancellationToken);
+            }
+
+            DeleteQuietly(archive);
+            await ImportDistributionAsync(wsl, tar, progress, cancellationToken);
+        }
+        finally
+        {
+            // a cancel or a failure anywhere leaves no download behind
+            DeleteQuietly(archive);
+            DeleteQuietly(tar);
+        }
+    }
+
+    /// <summary>
+    /// Imports the root file system as the distribution and makes it the engine. Once the import started, any failure – the setup script, a
+    /// cancel while apk loads, an exception – unregisters it again: a distribution without docker must not count as a set-up engine.
+    /// </summary>
+    internal static async Task ImportDistributionAsync(string wsl, string tar, IProgress<string>? progress, CancellationToken cancellationToken)
+    {
         progress?.Report("Lege die WSL-Distribution „ThixDock“ an …");
         var disk = Path.Combine(AppPaths.EngineDirectory, "disk");
         Directory.CreateDirectory(disk);
-        var import = await ProcessRunner.RunAsync(wsl, ["--import", DistributionName, disk, tar, "--version", "2"], line => progress?.Report(line), cancellationToken: cancellationToken);
-        File.Delete(tar);
-        if (!import.Succeeded)
+        var mayBeRegistered = true;
+        try
         {
-            throw new BusinessException($"WSL hat die Distribution nicht angelegt: {import.Message}");
-        }
+            var import = await ProcessRunner.RunAsync(wsl, ["--import", DistributionName, disk, tar, "--version", "2"], line => progress?.Report(line),
+                cancellationToken: cancellationToken);
+            if (!import.Succeeded)
+            {
+                mayBeRegistered = false;
+                throw new BusinessException($"WSL hat die Distribution nicht angelegt: {import.Message}");
+            }
 
-        progress?.Report("Installiere docker und docker compose (Alpine-Pakete) …");
-        var setup = await ProcessRunner.RunAsync(wsl, ["-d", DistributionName, "-u", "root", "--", "/bin/sh", "-c", SetupScript], line => progress?.Report(line),
-            cancellationToken: cancellationToken);
-        if (!setup.Succeeded)
+            DeleteQuietly(tar);
+            progress?.Report("Installiere docker und docker compose (Alpine-Pakete) …");
+            var setup = await ProcessRunner.RunAsync(wsl, ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", Script(SetupScript)], line => progress?.Report(line),
+                cancellationToken: cancellationToken);
+            if (!setup.Succeeded)
+            {
+                throw new BusinessException($"Docker konnte in der Distribution nicht installiert werden: {setup.Message}");
+            }
+
+            // wsl.conf applies after a restart of the distribution
+            await ProcessRunner.RunAsync(wsl, ["--terminate", DistributionName], cancellationToken: cancellationToken);
+        }
+        catch (Exception exception) when (mayBeRegistered)
         {
-            await ProcessRunner.RunAsync(wsl, ["--unregister", DistributionName], cancellationToken: CancellationToken.None);
-            throw new BusinessException($"Docker konnte in der Distribution nicht installiert werden: {setup.Message}");
+            Log.Warning($"Setting up the distribution failed ({exception.GetType().Name}): it is unregistered again");
+            await UnregisterQuietlyAsync(wsl);
+            throw;
         }
-
-        // wsl.conf applies after a restart of the distribution
-        await ProcessRunner.RunAsync(wsl, ["--terminate", DistributionName], cancellationToken: cancellationToken);
     }
+
+    private static async Task UnregisterQuietlyAsync(string wsl)
+    {
+        try
+        {
+            var result = await ProcessRunner.RunAsync(wsl, ["--unregister", DistributionName], cancellationToken: CancellationToken.None);
+            if (!result.Succeeded)
+            {
+                Log.Warning($"wsl --unregister {DistributionName}: {result.Message}");
+            }
+        }
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+            Log.Warning($"wsl --unregister {DistributionName}: {exception.Message}");
+        }
+    }
+
+    private static void DeleteQuietly(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"Could not delete {path}: {exception.Message}");
+        }
+    }
+
+    /// <summary>A script for sh: Unix line ends whatever the checkout of this source file had (a CR would end up in every command).</summary>
+    private static string Script(string text) => text.ReplaceLineEndings("\n");
 
     /// <summary>The script that turns the Alpine root file system into the engine (run once as root).</summary>
     internal const string SetupScript = """
@@ -309,13 +371,37 @@ public static class ThixEngineService
         docker --version
         """;
 
-    /// <summary>The script that starts dockerd in the distribution (it stays in the front: the process of ThixDock keeps the distribution alive).</summary>
+    /// <summary>
+    /// The script that starts dockerd in the distribution. dockerd stays in the front: its wsl.exe keeps the distribution alive. Its output goes
+    /// to the log file ($1: the WSL path of <see cref="EngineLogFile"/>, else /var/log/dockerd.log), never through wsl.exe to ThixDock – so
+    /// dockerd and its containers live on when ThixDock ends for an update and the next ThixDock finds the engine running.
+    /// </summary>
     internal const string StartScript = """
         mount --make-rshared / 2>/dev/null || true
         if [ ! -e /sys/fs/cgroup/cgroup.controllers ] && [ ! -d /sys/fs/cgroup/memory ]; then mount -t cgroup2 cgroup2 /sys/fs/cgroup 2>/dev/null || true; fi
         rm -f /var/run/docker.pid /var/run/docker/containerd/containerd.pid
-        exec dockerd --host=unix:///var/run/docker.sock
+        log=/var/log/dockerd.log
+        if [ -n "$1" ] && ( : >>"$1" ) 2>/dev/null; then log="$1"; fi
+        exec dockerd --host=unix:///var/run/docker.sock >>"$log" 2>&1 </dev/null
         """;
+
+    /// <summary>
+    /// The script that stops dockerd in order: SIGTERM, as "docker" would get it from the system – dockerd stops every container within its stop
+    /// timeout and ends itself (at most 15 seconds); after 30 seconds the distribution is terminated anyway.
+    /// </summary>
+    internal const string StopScript = """
+        pid=$(cat /var/run/docker.pid 2>/dev/null)
+        [ -n "$pid" ] || exit 0
+        kill -TERM "$pid" 2>/dev/null || exit 0
+        i=0
+        while kill -0 "$pid" 2>/dev/null && [ "$i" -lt 30 ]; do sleep 1; i=$((i + 1)); done
+        """;
+
+    /// <summary>How long ThixDock waits for dockerd to stop its containers before it terminates the distribution.</summary>
+    private static readonly TimeSpan GracefulStopTime = TimeSpan.FromSeconds(40);
+
+    /// <summary>How long ending ThixDock waits for the engine to stop (the graceful stop and the terminate after it).</summary>
+    private static readonly TimeSpan ExitStopTime = TimeSpan.FromSeconds(50);
 
     /// <summary>The file and SHA-256 of the mini root file system in Alpine's latest-releases.yaml.</summary>
     internal static (string File, string Sha256) MiniRootFileSystem(string releasesYaml)
@@ -368,15 +454,64 @@ public static class ThixEngineService
 
         if (await AnswersAsync(cancellationToken))
         {
-            SetState(ThixEngineState.Running, "Läuft.");
-            PublishPipe();
-            EngineService.Kick();
+            SetRunning();
             return;
         }
 
         ForgetInstalled();
         SetState(ThixEngineState.Starting, "Die ThixDock-Engine startet …");
         EngineService.Kick();
+        try
+        {
+            await LaunchAndWaitAsync(progress, cancellationToken);
+        }
+        catch (Exception exception)
+        {
+            // a cancel ("Abbrechen") or a failure the start did not handle itself: never "Starting" for good
+            if (_state == ThixEngineState.Starting)
+            {
+                await SettleAfterFailedStartAsync(exception);
+            }
+
+            if (exception is BusinessException or OperationCanceledException)
+            {
+                throw;
+            }
+
+            Log.Error("Starting the ThixDock engine failed", exception);
+            throw new BusinessException($"Die ThixDock-Engine ist nicht gestartet: {exception.Message}");
+        }
+    }
+
+    private static async Task SettleAfterFailedStartAsync(Exception exception)
+    {
+        var cancelled = exception is OperationCanceledException;
+        if (await StillRunningAsync())
+        {
+            SetRunning();
+            return;
+        }
+
+        if (cancelled && OperatingSystem.IsWindows())
+        {
+            // the start was called off: the dockerd that is still coming up goes too, else it would run behind a "Gestoppt"
+            SetState(ThixEngineState.Stopping, "Die ThixDock-Engine wird gestoppt …");
+            try
+            {
+                await StopDistributionAsync(CancellationToken.None);
+            }
+            catch (Exception stopException) when (stopException is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                Log.Warning($"Stopping the cancelled start: {stopException.Message}");
+            }
+        }
+
+        SetState(cancelled ? ThixEngineState.Stopped : ThixEngineState.Failed, cancelled ? "Abgebrochen." : exception.Message);
+        EngineService.Kick();
+    }
+
+    private static async Task LaunchAndWaitAsync(IProgress<string>? progress, CancellationToken cancellationToken)
+    {
         if (OperatingSystem.IsWindows())
         {
             StartDaemon(progress);
@@ -399,9 +534,7 @@ public static class ThixEngineService
         {
             if (await AnswersAsync(cancellationToken))
             {
-                SetState(ThixEngineState.Running, "Läuft.");
-                PublishPipe();
-                EngineService.Kick();
+                SetRunning();
                 Log.Info("ThixDock engine running");
                 return;
             }
@@ -425,7 +558,17 @@ public static class ThixEngineService
     private static void StartDaemon(IProgress<string>? progress)
     {
         progress?.Report("Starte dockerd in WSL …");
-        var startInfo = new ProcessStartInfo(WslPath() ?? "wsl.exe")
+        Directory.CreateDirectory(AppPaths.EngineDirectory);
+        var wsl = WslPath() ?? "wsl.exe";
+        // --exec: the arguments reach sh as they are (no second round through the login shell); $1 is the log file
+        string[] arguments = ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", Script(StartScript), "sh", EngineLogFileInWsl()];
+        if (ProcessRunner.ForTests is { } fake)
+        {
+            fake(wsl, arguments);
+            return;
+        }
+
+        var startInfo = new ProcessStartInfo(wsl)
         {
             UseShellExecute = false,
             RedirectStandardOutput = true,
@@ -433,24 +576,19 @@ public static class ThixEngineService
             RedirectStandardInput = true,
             CreateNoWindow = true,
         };
-        foreach (var argument in new[] { "-d", DistributionName, "-u", "root", "--", "/bin/sh", "-c", StartScript })
+        foreach (var argument in arguments)
         {
             startInfo.ArgumentList.Add(argument);
         }
 
-        Directory.CreateDirectory(AppPaths.EngineDirectory);
-        var log = new StreamWriter(EngineLogFile, append: true) { AutoFlush = true };
+        startInfo.Environment["WSL_UTF8"] = "1";
         var process = new Process { StartInfo = startInfo, EnableRaisingEvents = true };
-        process.OutputDataReceived += (_, e) => Write(log, e.Data);
-        process.ErrorDataReceived += (_, e) => Write(log, e.Data);
+        // dockerd writes to its log file; what comes here is wsl.exe's own word (no such distribution, …)
+        process.OutputDataReceived += (_, e) => LogDaemonLine(e.Data);
+        process.ErrorDataReceived += (_, e) => LogDaemonLine(e.Data);
         process.Exited += (_, _) =>
         {
             Log.Info($"dockerd ended ({process.ExitCode})");
-            lock (Gate)
-            {
-                log.Dispose();
-            }
-
             if (_state is ThixEngineState.Running or ThixEngineState.Starting)
             {
                 SetState(ThixEngineState.Stopped, "Die ThixDock-Engine wurde beendet.");
@@ -463,26 +601,32 @@ public static class ThixEngineService
         _daemon = process;
     }
 
-    private static void Write(StreamWriter log, string? line)
+    private static void LogDaemonLine(string? line)
     {
-        if (line is null)
+        var text = line?.Replace("\0", "", StringComparison.Ordinal).Trim();
+        if (!string.IsNullOrEmpty(text))
         {
-            return;
-        }
-
-        lock (Gate)
-        {
-            try
-            {
-                log.WriteLine(line);
-            }
-            catch (ObjectDisposedException)
-            {
-            }
+            Log.Info($"wsl (dockerd): {text}");
         }
     }
 
-    /// <summary>Stops the engine (every container in it stops too).</summary>
+    /// <summary>The log file of dockerd as WSL sees it ("" when it has no /mnt path, e.g. a data folder on a network share).</summary>
+    private static string EngineLogFileInWsl()
+    {
+        try
+        {
+            return ComposeRunner.WslPath(EngineLogFile);
+        }
+        catch (BusinessException)
+        {
+            return "";
+        }
+    }
+
+    /// <summary>
+    /// Stops the engine: dockerd first stops every container in order (as Docker Desktop and "colima stop" do), then the distribution
+    /// (or the machine of Colima) ends.
+    /// </summary>
     public static async Task StopAsync(CancellationToken cancellationToken = default)
     {
         if (!IsInstalled)
@@ -492,32 +636,118 @@ public static class ThixEngineService
 
         SetState(ThixEngineState.Stopping, "Die ThixDock-Engine wird gestoppt …");
         UnpublishPipe();
-        if (OperatingSystem.IsWindows())
+        try
         {
-            await ProcessRunner.RunAsync(WslPath() ?? "wsl.exe", ["--terminate", DistributionName], cancellationToken: cancellationToken);
-            try
+            if (OperatingSystem.IsWindows())
             {
-                if (_daemon is { HasExited: false } daemon)
+                await StopDistributionAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                var stop = await ProcessRunner.RunAsync(ColimaPath() ?? "colima", ["stop", ColimaProfile], environment: MacEnvironment(), cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                if (!stop.Succeeded)
                 {
-                    daemon.Kill(entireProcessTree: true);
+                    Log.Warning($"colima stop: {stop.Message}");
                 }
             }
-            catch (InvalidOperationException)
+        }
+        catch (Exception exception)
+        {
+            // a cancel or a failure halfway: the state follows the engine, never "Stopping" for good
+            var stillRunning = await StillRunningAsync().ConfigureAwait(false);
+            if (stillRunning)
             {
+                SetRunning();
+            }
+            else
+            {
+                SetState(ThixEngineState.Stopped, exception is OperationCanceledException ? "Gestoppt." : exception.Message);
+                EngineService.Kick();
             }
 
-            _daemon = null;
-        }
-        else
-        {
-            await ProcessRunner.RunAsync(ColimaPath() ?? "colima", ["stop", ColimaProfile], environment: MacEnvironment(), cancellationToken: cancellationToken);
+            if (exception is BusinessException or OperationCanceledException)
+            {
+                throw;
+            }
+
+            Log.Error("Stopping the ThixDock engine failed", exception);
+            throw new BusinessException($"Die ThixDock-Engine konnte nicht gestoppt werden: {exception.Message}");
         }
 
         SetState(ThixEngineState.Stopped, "Gestoppt.");
         EngineService.Kick();
     }
 
-    /// <summary>Ends with ThixDock (when the setting says so): quick, without waiting for a confirmation.</summary>
+    /// <summary>
+    /// Windows: asks dockerd to end (SIGTERM through its pid file; it stops the containers within their stop timeout), waits for it, and only
+    /// then terminates the distribution – the hard end only for what is left. A distribution that is not running is not booted for it.
+    /// </summary>
+    private static async Task StopDistributionAsync(CancellationToken cancellationToken)
+    {
+        var wsl = WslPath() ?? "wsl.exe";
+        if (await IsDistributionRunningAsync(wsl, cancellationToken).ConfigureAwait(false))
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(GracefulStopTime);
+            try
+            {
+                var stop = await ProcessRunner.RunAsync(wsl, ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", Script(StopScript)],
+                    cancellationToken: timeout.Token).ConfigureAwait(false);
+                if (!stop.Succeeded)
+                {
+                    Log.Warning($"Stopping dockerd: {stop.Message}");
+                }
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                Log.Warning($"dockerd did not end within {GracefulStopTime.TotalSeconds:0} s: the distribution is terminated");
+            }
+
+            await WaitForDaemonAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(false);
+        }
+
+        var terminate = await ProcessRunner.RunAsync(wsl, ["--terminate", DistributionName], cancellationToken: CancellationToken.None).ConfigureAwait(false);
+        if (!terminate.Succeeded)
+        {
+            Log.Warning($"wsl --terminate {DistributionName}: {terminate.Message}");
+        }
+
+        try
+        {
+            if (_daemon is { HasExited: false } daemon)
+            {
+                daemon.Kill(entireProcessTree: true);
+            }
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or System.ComponentModel.Win32Exception)
+        {
+        }
+
+        _daemon = null;
+    }
+
+    private static async Task WaitForDaemonAsync(TimeSpan timeout)
+    {
+        if (_daemon is not { HasExited: false } daemon)
+        {
+            return;
+        }
+
+        using var wait = new CancellationTokenSource(timeout);
+        try
+        {
+            await daemon.WaitForExitAsync(wait.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+    }
+
+    /// <summary>
+    /// Ends with ThixDock ("Beenden", when the setting says so). The stop runs off the calling thread – the UI thread waits here, and no step of
+    /// the stop may need it – and at most <see cref="ExitStopTime"/>.
+    /// </summary>
     public static void StopOnExit()
     {
         UnpublishPipe();
@@ -528,11 +758,27 @@ public static class ThixEngineService
 
         try
         {
-            StopAsync().Wait(TimeSpan.FromSeconds(10));
+            if (!Task.Run(() => StopAsync()).Wait(ExitStopTime))
+            {
+                Log.Warning($"Stopping the ThixDock engine on exit took longer than {ExitStopTime.TotalSeconds:0} s: ThixDock ends without it");
+            }
         }
         catch (AggregateException exception)
         {
-            Log.Warning($"Stopping the engine on exit: {exception.InnerException?.Message}");
+            Log.Warning($"Stopping the ThixDock engine on exit: {exception.InnerException?.Message}");
+        }
+    }
+
+    /// <summary>
+    /// ThixDock ends for an update (or the setup asked it to end): the engine and its containers keep running. Only the pipe goes with this
+    /// process; the ThixDock that starts next finds the engine running (<see cref="StartWithAppAsync"/>) and serves the pipe again.
+    /// </summary>
+    public static void LeaveRunningOnExit()
+    {
+        UnpublishPipe();
+        if (_state is ThixEngineState.Running or ThixEngineState.Starting)
+        {
+            Log.Info("ThixDock ends for an update: the ThixDock engine keeps running");
         }
     }
 
@@ -580,11 +826,10 @@ public static class ThixEngineService
             return;
         }
 
-        if (await AnswersAsync(CancellationToken.None))
+        // running already: ThixDock ended without stopping it (an update, the setting) – asked without booting a distribution that is not running
+        if (await StillRunningAsync())
         {
-            SetState(ThixEngineState.Running, "Läuft.");
-            PublishPipe();
-            EngineService.Kick();
+            SetRunning();
             return;
         }
 
@@ -622,16 +867,63 @@ public static class ThixEngineService
 
     private static async Task<bool> AnswersAsync(CancellationToken cancellationToken)
     {
+        if (_answersForTests is { } answers)
+        {
+            return answers;
+        }
+
         try
         {
             using var transport = DockerTransports.Create(Endpoint);
             using var client = new DockerClient(transport);
-            return await client.PingAsync(cancellationToken);
+            return await client.PingAsync(cancellationToken).ConfigureAwait(false);
         }
         catch (Exception exception) when (exception is HttpRequestException or IOException or TaskCanceledException or System.Net.Sockets.SocketException)
         {
             return false;
         }
+    }
+
+    /// <summary>
+    /// Whether the engine runs now – asked so that it does not start the engine: on Windows only a running distribution is asked (a connection
+    /// through "wsl -d" would boot a stopped one).
+    /// </summary>
+    private static async Task<bool> StillRunningAsync()
+    {
+        if (OperatingSystem.IsWindows() && !await IsDistributionRunningAsync(WslPath() ?? "wsl.exe", CancellationToken.None).ConfigureAwait(false))
+        {
+            return false;
+        }
+
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        try
+        {
+            return await AnswersAsync(timeout.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return false;
+        }
+    }
+
+    private static async Task<bool> IsDistributionRunningAsync(string wsl, CancellationToken cancellationToken)
+    {
+        var running = await ProcessRunner.RunAsync(wsl, ["--list", "--running", "--quiet"], cancellationToken: cancellationToken).ConfigureAwait(false);
+        return ParseDistributionList(running.Output).Contains(DistributionName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <summary>
+    /// The names of "wsl --list --quiet". The wsl.exe of Windows (before the Store version) writes UTF-16 whatever WSL_UTF8 says: a NUL that
+    /// is left between the letters is no part of a name.
+    /// </summary>
+    internal static IReadOnlyList<string> ParseDistributionList(string output) =>
+        [.. output.Replace("\0", "", StringComparison.Ordinal).Split('\n').Select(line => line.Trim()).Where(line => line.Length > 0)];
+
+    private static void SetRunning()
+    {
+        SetState(ThixEngineState.Running, "Läuft.");
+        PublishPipe();
+        EngineService.Kick();
     }
 
     private static void PublishPipe()
@@ -682,7 +974,7 @@ public static class ThixEngineService
         }
     }
 
-    /// <summary>Tests: the engine as if it were in this state (no real WSL or Colima).</summary>
+    /// <summary>Tests: the engine as if it were in this state (no real WSL or Colima; it does not answer until <see cref="AnswersForTests"/> says so).</summary>
     internal static void UseStateForTests(ThixEngineState? state)
     {
         lock (Gate)
@@ -692,7 +984,17 @@ public static class ThixEngineService
         }
 
         _state = state ?? ThixEngineState.Unsupported;
+        _answersForTests = state is null ? null : false;
+        _daemon = null;
     }
+
+    /// <summary>Tests: whether the engine answers a ping (set after <see cref="UseStateForTests"/>).</summary>
+    internal static bool AnswersForTests
+    {
+        set => _answersForTests = value;
+    }
+
+    private static bool? _answersForTests;
 
     private static string ColimaFolder => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".colima", ColimaProfile);
 
@@ -720,7 +1022,7 @@ public static class ThixEngineService
         // synchronous on purpose (it is asked from the UI thread, at most every 10 seconds): no await that could wait for that thread
         if (ProcessRunner.ForTests is { } fake)
         {
-            return fake(wsl, ["--list", "--quiet"]).Output.Split('\n').Any(line => string.Equals(line.Trim().Trim('\0'), DistributionName, StringComparison.OrdinalIgnoreCase));
+            return ParseDistributionList(fake(wsl, ["--list", "--quiet"]).Output).Contains(DistributionName, StringComparer.OrdinalIgnoreCase);
         }
 
         try
@@ -731,20 +1033,23 @@ public static class ThixEngineService
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
                 CreateNoWindow = true,
-                StandardOutputEncoding = System.Text.Encoding.UTF8,
             };
             startInfo.Environment["WSL_UTF8"] = "1";
             using var process = Process.Start(startInfo)!;
-            var output = process.StandardOutput.ReadToEndAsync();
-            if (!process.WaitForExit(5000))
+            // the bytes as they are (UTF-8 or UTF-16, ProcessRunner.Decode tells), read on the pool: nothing waits for this thread
+            using var bytes = new MemoryStream();
+            var output = Task.Run(() => process.StandardOutput.BaseStream.CopyToAsync(bytes));
+            var error = Task.Run(() => process.StandardError.BaseStream.CopyToAsync(Stream.Null));
+            if (!process.WaitForExit(5000) || !output.Wait(2000))
             {
                 process.Kill(entireProcessTree: true);
                 return false;
             }
 
-            return output.Result.Split('\n').Any(line => string.Equals(line.Trim().Trim('\0'), DistributionName, StringComparison.OrdinalIgnoreCase));
+            error.Wait(1000);
+            return ParseDistributionList(ProcessRunner.Decode(bytes.ToArray())).Contains(DistributionName, StringComparer.OrdinalIgnoreCase);
         }
-        catch (Exception exception) when (exception is IOException or InvalidOperationException or System.ComponentModel.Win32Exception)
+        catch (Exception exception) when (exception is IOException or InvalidOperationException or System.ComponentModel.Win32Exception or AggregateException)
         {
             return false;
         }

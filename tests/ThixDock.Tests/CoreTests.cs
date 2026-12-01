@@ -276,7 +276,8 @@ public sealed class CoreTests : IDisposable
         Assert.Equal(new DockerEndpoint(EndpointKind.Ssh, "host", 22, "me"), DockerEndpoint.Parse("ssh://me@host"));
         Assert.Equal(EndpointKind.Tls, DockerEndpoint.Parse("tcp://host:2376")!.Kind);
         Assert.Equal(["-T", "-o", "BatchMode=yes"], DockerTransports.SshArguments(new DockerEndpoint(EndpointKind.Ssh, "host", 2222, "me", "C:/keys/id")).Take(3));
-        Assert.Contains("me@host", DockerTransports.SshArguments(new DockerEndpoint(EndpointKind.Ssh, "host", 2222, "me")));
+        Assert.Equal(["-p", "2222"], DockerTransports.SshArguments(new DockerEndpoint(EndpointKind.Ssh, "host", 2222, "me")).SkipWhile(part => part != "-p").Take(2));
+        Assert.Equal(["-l", "me", "--", "host", "docker", "system", "dial-stdio"], DockerTransports.SshArguments(new DockerEndpoint(EndpointKind.Ssh, "host", 2222, "me")).TakeLast(7));
         Assert.Equal("/mnt/c/Users/anna/AppData/stacks/blog", ComposeRunner.WslPath(@"C:\Users\anna\AppData\stacks\blog"));
     }
 

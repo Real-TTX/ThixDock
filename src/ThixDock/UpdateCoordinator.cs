@@ -80,5 +80,10 @@ internal static class UpdateCoordinator
         {
             Log.Warning($"Automatic update failed: {exception.Message}");
         }
+        catch (Exception exception)
+        {
+            // a timer callback: nothing may escape, but nothing may pass unnoticed either
+            Log.Error("Automatic update failed", exception);
+        }
     }
 }

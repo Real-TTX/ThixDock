@@ -68,7 +68,7 @@ internal sealed partial class DockerClient
     }
 
     /// <summary>True when the engine's API is 1.42 or newer (or its version cannot be read: then the engine is asked as it is).</summary>
-    private async Task<bool> KnowsAllVolumesFilterAsync(CancellationToken cancellationToken) =>
+    internal async Task<bool> KnowsAllVolumesFilterAsync(CancellationToken cancellationToken) =>
         !Version.TryParse(await ApiVersionAsync(cancellationToken), out var version) || version >= new Version(1, 42);
 
     /// <summary>The API version of the engine (read with its info, otherwise asked once).</summary>

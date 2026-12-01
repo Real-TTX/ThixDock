@@ -9,7 +9,8 @@ A **Docker manager for Windows and macOS** – an alternative to Docker Desktop 
 inspect), **images** (pull with progress, tag, push, delete, search Docker Hub, build from a folder), **volumes**, **networks**, **stacks**
 (compose projects: kept in ThixDock, deployed with `docker compose` where the engine lives), **templates** (saved "run a container" forms),
 **engines** and **registries**. Its own engine, the **ThixDock engine**: Windows = a WSL 2 distribution "ThixDock" from Alpine's mini root
-file system with docker + docker compose (dockerd runs while ThixDock runs, served also on `\\.\pipe\docker_engine` for the docker CLI);
+file system with docker + docker compose (dockerd keeps running through an update of ThixDock, its log is `engine\dockerd.log`; a stop is
+graceful: SIGTERM, then terminate; served also on `\\.\pipe\docker_engine` in message mode for the docker CLI);
 macOS = a Colima machine "thixdock". Besides it every engine of this computer (Docker Desktop, a Docker service, Colima, OrbStack, Rancher,
 Podman, DOCKER_HOST) and saved connections to other computers (SSH via `docker system dial-stdio`, TCP, TCP+TLS). **ThixCloud** (MatCloud, the
 cloud of all Thix apps, sibling repository `../MatCloud`, app id `dock`, the **general sync**, no module of its own) keeps connections, registry
@@ -30,7 +31,9 @@ ThixScribe.
   stacks, connections, registries, templates, the permission checks, the JSON streams, .dockerignore, the Alpine release file), `SyncTests` (two
   computers against `FakeCloud`), `UiTests` (title bar, the container list with toolbar and grouping, buttons, the run form with its errors, the
   details with logs, stats, terminal and inspect, every page light/dark with the keys, the snapshot, version, tray, colours, the copies), the page
-  tests `ImagesPageTests`, `VolumesNetworksPageTests`, `StacksTemplatesPageTests`, `EnginesRegistriesPageTests` and
+  tests `ImagesPageTests`, `VolumesNetworksPageTests`, `StacksTemplatesPageTests`, `EnginesRegistriesPageTests`, the tests of the review fixes
+  (`ClientFixTests`: pipe bridge, process connections, TLS, DOCKER_HOST, pull progress, old engines; `EngineFixTests`; `BusinessFixTests`;
+  `UiFixTests`) and
   `PlatformTests` (setup, autostart, updates); `EngineEndToEndTests` (opt-in, only reading calls) runs the client against a real engine:
   `THIXDOCK_E2E_ENGINE=npipe:////./pipe/docker_engine` (or unix://, tcp://, ssh://). `THIXDOCK_SCREENSHOTS=<folder>` keeps the screenshots. Tests never touch a real engine, WSL,
   the Keychain, the registry or LaunchAgents (`TestData`).
@@ -81,7 +84,8 @@ src/ThixDock          (Avalonia app)
   App / Program        start-up, setup mode, single instance, tray, sync, the engine loop and the ThixDock engine, notifications (TRAY-04: a container
                        that ended with an error nobody asked for)
   MainWindow           MatTitleBar (the engine shown in the middle: state, version, a menu to switch), MatNav: Übersicht, Container, Images, Volumes,
-                       Netzwerke, Stacks, Vorlagen, Engines, Registries, Einstellungen; foot: cloud state, version = About; IEnginePage.Refresh (F5)
+                       Netzwerke, Stacks, Vorlagen, Engines, Registries, Einstellungen; foot: cloud state, version = About; IEnginePage.Refresh (F5) and
+                       IEnginePage.Leave (another page or the tray ends the streams of a page)
   Pages/               OverviewPage, ContainersPage (+ ContainerDetailView: tabs Übersicht | Logs | Statistik | Terminal | Inspect; RunForm +
                        RunSpecEditor: tabs Allgemein | Ports | Umgebung | Volumes | Netzwerk | Erweitert), ImagesPage (+ ImageDetailView: Übersicht |
                        Schichten | Inspect; PullForm, TagForm, BuildForm, HubSearchView), VolumesPage (+ VolumeDetailView: Übersicht | Inspect;
@@ -111,8 +115,9 @@ tests/ThixDock.Tests  CoreTests, SyncTests, UiTests, PlatformTests; FakeCloud = 
 - **Relational rules** (SQLite): PascalCase tables/columns, key `Id` (64 bit), `CreateDate`, `CreateUserId`, `UpdateDate`, `UpdateUserId`,
   `UpdateState` (0 deleted, 1 created, 2 updated); `SyncId` is the GUID in the cloud; tombstones until the cloud has them.
 - **Sync rules:** general sync of MatCloud, app `dock`; collections `connections`, `registries`, `templates`, `stacks`; last writer wins by
-  UpdatedAt. **No secret goes to the cloud:** registry passwords live in SecretService (DPAPI / Keychain) per device; key and certificate files
-  are paths of each device. Never log passwords, tokens, environment values or compose files.
+  UpdatedAt; deletes always leave a tombstone (also while signed out). **No secret goes to the cloud:** registry passwords live in SecretService
+  (DPAPI / Keychain) per device and are bound to their server; key files and certificate folders are paths of each device
+  (`AppSettings.ConnectionFiles`, never in the synced record). Never log passwords, tokens, environment values or compose files.
 - **UI rules:** toolbar above lists (search, filter, sort) – `ListToolbar`; tables with `DataTable` (pagination below when there is more than one
   page); actions below, left-aligned, positive to negative, delete with a gap (`PageLayout.Delete()`); a list page and one create/update page with
   delete; tabs for areas of one item; hide what does not apply (address space of a network driver without one, the fields of another connection

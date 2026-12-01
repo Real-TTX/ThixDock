@@ -103,6 +103,12 @@ public static partial class VolumeService
     public static async Task<PruneResult> PruneAsync(bool allUnused, CancellationToken cancellationToken = default)
     {
         AccessGuard.EnsureWritable();
+        // before Docker 23 (API 1.42) a prune always took every unused volume: "only the anonymous ones" cannot be kept to there
+        if (!allUnused && !await EngineService.UseAsync(client => client.KnowsAllVolumesFilterAsync(cancellationToken), cancellationToken))
+        {
+            throw new BusinessException("Diese Engine ist älter als Docker 23 und kann nicht nur die anonymen Volumes entfernen – sie würde alle ungenutzten löschen. Wähle „Alle ungenutzten“, wenn das gewollt ist.");
+        }
+
         return await EngineService.UseAsync(client => client.PruneVolumesAsync(allUnused, cancellationToken), cancellationToken);
     }
 

@@ -94,7 +94,7 @@ public static partial class StackService
             throw new BusinessException("Diesen Stack gibt es nicht mehr.");
         }
 
-        DockStore.Delete(EntityKind.Stack, id, AppClock.Stamp(), keepTombstone: SyncService.IsConnected);
+        DockStore.Delete(EntityKind.Stack, id, AppClock.Stamp(), keepTombstone: true);
         DataEvents.Raise(EntityKind.Stack, id);
     }
 
@@ -336,10 +336,10 @@ internal static class ComposeRunner
                 var remote = $".thixdock/stacks/{stack.Name}";
                 var ssh = DockerTransports.SshExecutable();
                 var login = DockerTransports.SshArguments(target.Endpoint);
-                login.RemoveRange(login.Count - 4, 4); // without "-- docker system dial-stdio"
+                login.RemoveRange(login.Count - 3, 3); // "… -- host" without "docker system dial-stdio"
                 foreach (var (file, content) in new[] { ("compose.yaml", stack.Compose), (".env", stack.Environment) })
                 {
-                    var copy = await ProcessRunner.RunAsync(ssh, [.. login, "--", "sh", "-c", $"'mkdir -p {remote} && cat > {remote}/{file}'"], standardInput: content,
+                    var copy = await ProcessRunner.RunAsync(ssh, [.. login, "sh", "-c", $"'mkdir -p {remote} && cat > {remote}/{file}'"], standardInput: content,
                         cancellationToken: cancellationToken);
                     if (!copy.Succeeded)
                     {
@@ -347,7 +347,7 @@ internal static class ComposeRunner
                     }
                 }
 
-                return await ProcessRunner.RunAsync(ssh, [.. login, "--", "docker", "compose", "--project-directory", remote, "-f", $"{remote}/compose.yaml", .. up[1..]], onOutput,
+                return await ProcessRunner.RunAsync(ssh, [.. login, "docker", "compose", "--project-directory", remote, "-f", $"{remote}/compose.yaml", .. up[1..]], onOutput,
                     cancellationToken: cancellationToken);
             }
 

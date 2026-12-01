@@ -582,7 +582,7 @@ public static class EngineService
         }
 
         var found = new List<EngineTarget>();
-        if (DockerEndpoint.Parse(Environment.GetEnvironmentVariable("DOCKER_HOST")) is { } fromVariable && fromVariable.Kind != EndpointKind.Ssh)
+        if (DockerEndpoint.FromEnvironment() is { } fromVariable && fromVariable.Kind != EndpointKind.Ssh)
         {
             found.Add(new EngineTarget("local:" + fromVariable.Text, "DOCKER_HOST", fromVariable.Text, EngineSource.Local, fromVariable));
         }

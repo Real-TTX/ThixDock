@@ -42,7 +42,7 @@ public static class TemplateService
             throw new BusinessException("Diese Vorlage gibt es nicht mehr.");
         }
 
-        DockStore.Delete(EntityKind.Template, id, AppClock.Stamp(), keepTombstone: SyncService.IsConnected);
+        DockStore.Delete(EntityKind.Template, id, AppClock.Stamp(), keepTombstone: true);
         DataEvents.Raise(EntityKind.Template, id);
     }
 

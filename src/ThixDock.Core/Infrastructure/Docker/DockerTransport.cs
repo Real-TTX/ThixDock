@@ -151,7 +151,7 @@ internal static class DockerTransports
         EndpointKind.Tcp => new TcpTransport(endpoint.Address, endpoint.Port, null),
         EndpointKind.Tls => new TcpTransport(endpoint.Address, endpoint.Port, endpoint.CertificateFolder),
         EndpointKind.Ssh => new ProcessTransport(SshExecutable(), SshArguments(endpoint)),
-        EndpointKind.Wsl => new ProcessTransport("wsl.exe", ["-d", endpoint.Address, "-u", "root", "--", "docker", "system", "dial-stdio"]),
+        EndpointKind.Wsl => new ProcessTransport("wsl.exe", ["-d", endpoint.Address, "-u", "root", "--exec", "/usr/bin/docker", "system", "dial-stdio"]),
         _ => DemoEngine.Shared,
     };
 
@@ -188,8 +188,13 @@ internal static class DockerTransports
             arguments.AddRange(["-i", endpoint.KeyFile, "-o", "IdentitiesOnly=yes"]);
         }
 
-        arguments.Add(endpoint.UserName.Length > 0 ? $"{endpoint.UserName}@{endpoint.Address}" : endpoint.Address);
-        arguments.AddRange(["--", "docker", "system", "dial-stdio"]);
+        if (endpoint.UserName.Length > 0)
+        {
+            arguments.AddRange(["-l", endpoint.UserName]);
+        }
+
+        // "--" ends ssh's options: neither host nor user can become one (a host "-oProxyCommand=…")
+        arguments.AddRange(["--", endpoint.Address, "docker", "system", "dial-stdio"]);
         return arguments;
     }
 }

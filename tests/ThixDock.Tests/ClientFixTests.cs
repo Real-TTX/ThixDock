@@ -177,7 +177,7 @@ public sealed class ClientFixTests : IDisposable
     {
         var arguments = DockerTransports.SshArguments(new DockerEndpoint(EndpointKind.Ssh, "host", 22, "me"));
         Assert.Contains("LogLevel=ERROR", arguments);
-        Assert.Equal(["--", "docker", "system", "dial-stdio"], arguments.TakeLast(4));
+        Assert.Equal(["-l", "me", "--", "host", "docker", "system", "dial-stdio"], arguments.TakeLast(7));
     }
 
     // ---- TLS -------------------------------------------------------------------------------------------------------

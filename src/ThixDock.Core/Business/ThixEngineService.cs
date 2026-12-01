@@ -589,6 +589,7 @@ public static class ThixEngineService
         process.Exited += (_, _) =>
         {
             Log.Info($"dockerd ended ({process.ExitCode})");
+            UnpublishPipe();
             if (_state is ThixEngineState.Running or ThixEngineState.Starting)
             {
                 SetState(ThixEngineState.Stopped, "Die ThixDock-Engine wurde beendet.");

@@ -534,6 +534,12 @@ public static partial class ContainerService
         {
             // an exec that is not quite started yet does not take a size: the next resize will
         }
+        catch
+        {
+            // cancelled or broken while opening: the connection must not stay open behind nobody's back
+            await terminal.DisposeAsync();
+            throw;
+        }
 
         return terminal;
     }

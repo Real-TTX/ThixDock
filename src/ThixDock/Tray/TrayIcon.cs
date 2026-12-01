@@ -1,0 +1,196 @@
+using Avalonia.Media.Imaging;
+using Avalonia.Platform;
+using MatDesktop;
+using ThixDock.Core.Business;
+using ThixDock.Core.Infrastructure;
+using ThixDock.Core.Models;
+
+namespace ThixDock.Tray;
+
+/// <summary>
+/// The icon in the notification area (Windows) or the menu bar (macOS), with MatDesktop's tray (TRAY-01 … TRAY-04):
+/// the menu in the order of every Mat tray – "ThixDock 1.0.0", the state in words, "ThixDock öffnen", ThixDock's own items (the engine shown,
+/// start or stop the ThixDock engine, the running containers, run a container), "Einstellungen …", "Log-Ordner öffnen",
+/// "Update installieren …" while one waits, "Beenden". The state is the dot of the icon: the engine runs green, connects amber, unreachable red.
+/// Windows: a left click opens the window, the right button the menu; macOS: every click opens the menu.
+/// </summary>
+internal sealed class TrayIcon : IDisposable
+{
+    private const int ContainersInMenu = 8;
+
+    private readonly App _app;
+    private readonly MatTrayMenu _menu;
+    private readonly MatTray _tray;
+    private IReadOnlyList<ContainerInfo> _running = [];
+    private bool _updateAvailable;
+    private bool _refreshPosted;
+
+    public TrayIcon(App app)
+    {
+        _app = app;
+        _menu = new MatTrayMenu(AppInfo.ProductName, AppInfo.Version, () => _app.ExitApplication())
+        {
+            Open = () => _app.ShowMainWindow(),
+            Settings = () => _app.ShowMainWindow(window => window.ShowSettings()),
+            LogFolder = () => Ui.OpenExternal(AppPaths.LogDirectory),
+        };
+        Update();
+        _tray = new MatTray(app, _menu, Mark());
+        _tray.MenuOpening += (_, _) => Update();
+        EngineService.StatusChanged += OnChanged;
+        ThixEngineService.StateChanged += OnEngineStateChanged;
+        EngineEvents.Happened += OnEngineEvent;
+        _ = LoadRunningAsync();
+    }
+
+    /// <summary>The model of the menu (MatTray builds the menu from it).</summary>
+    public MatTrayMenu Menu => _menu;
+
+    /// <summary>The state of the tray from the engine shown.</summary>
+    public static MatState State => EngineService.Status.State switch
+    {
+        EngineState.Running => MatState.Running,
+        EngineState.Connecting or EngineState.Unknown => MatState.Waiting,
+        EngineState.NotSetUp => MatState.NotSetUp,
+        _ => MatState.Stopped,
+    };
+
+    /// <summary>The mark the tray icons are drawn from: the logo on Windows, the template image (black on transparent) on macOS.</summary>
+    public static Bitmap Mark(bool? template = null) =>
+        new(AssetLoader.Open(new Uri((template ?? OperatingSystem.IsMacOS()) ? "avares://ThixDock/Assets/tray-macos.png" : "avares://ThixDock/Assets/logo-64.png")));
+
+    public void SetUpdateAvailable(bool available)
+    {
+        _updateAvailable = available;
+        Refresh();
+    }
+
+    /// <summary>A notification of ThixDock's own (TRAY-04: only for what the user did not cause); a click opens the window.</summary>
+    public void ShowNotification(string title, string text, bool isWarning = false, Action<MainWindow>? navigate = null) =>
+        MatNotification.Show(title, text, isWarning, () => _app.ShowMainWindow(navigate));
+
+    public void Dispose()
+    {
+        EngineService.StatusChanged -= OnChanged;
+        ThixEngineService.StateChanged -= OnEngineStateChanged;
+        EngineEvents.Happened -= OnEngineEvent;
+        _tray.Dispose();
+    }
+
+    private void OnEngineStateChanged(object? sender, ThixEngineState state) => OnChanged(sender, null);
+
+    private void OnEngineEvent(object? sender, EngineEvent engineEvent)
+    {
+        if (engineEvent.Type == "container" && engineEvent.Action is "start" or "die" or "destroy" or "pause" or "unpause")
+        {
+            _ = LoadRunningAsync();
+        }
+    }
+
+    private async Task LoadRunningAsync()
+    {
+        try
+        {
+            var containers = EngineService.Status.IsRunning ? await ContainerService.ListAsync() : [];
+            _running = containers.Where(container => container.IsRunning).OrderBy(container => container.Name, StringComparer.OrdinalIgnoreCase).ToList();
+        }
+        catch (BusinessException)
+        {
+            _running = [];
+        }
+
+        OnChanged(this, null);
+    }
+
+    /// <summary>Something changed: the menu and the icon follow; coalesced.</summary>
+    private void OnChanged(object? sender, object? e)
+    {
+        if (_refreshPosted)
+        {
+            return;
+        }
+
+        _refreshPosted = true;
+        Ui.Post(() =>
+        {
+            _refreshPosted = false;
+            if (sender is not TrayIcon && e is EngineStatus { IsRunning: true })
+            {
+                _ = LoadRunningAsync();
+            }
+
+            Refresh();
+        });
+    }
+
+    private void Refresh()
+    {
+        Update();
+        _tray.Refresh();
+    }
+
+    /// <summary>The model: the state, ThixDock's own items and whether an update waits.</summary>
+    private void Update()
+    {
+        var status = EngineService.Status;
+        var target = status.Target ?? EngineService.Current;
+        _menu.State = State;
+        _menu.TooltipText = target is null ? "Keine Engine" : status.IsRunning && status.Info is { } info
+            ? $"{target.Name}: {info.ContainersRunning} von {info.Containers} Containern laufen"
+            : $"{target.Name}: {status.Message}";
+        _menu.InstallUpdate = _updateAvailable ? () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.UpdatesTab)) : null;
+        _menu.ClearOwn();
+
+        _menu.AddOwn(target is null ? "Engine einrichten …" : $"Engine: {target.Name}", () => _app.ShowMainWindow(window => window.ShowEngines()));
+        if (ThixEngineService.IsInstalled && !AccessPolicy.IsEngineSetupDisabled)
+        {
+            if (ThixEngineService.State is ThixEngineState.Running or ThixEngineState.Starting)
+            {
+                _menu.AddOwn("ThixDock-Engine stoppen", () => _ = RunEngineAsync(stop: true));
+            }
+            else if (ThixEngineService.State is ThixEngineState.Stopped or ThixEngineState.Failed)
+            {
+                _menu.AddOwn("ThixDock-Engine starten", () => _ = RunEngineAsync(stop: false));
+            }
+        }
+
+        if (_running.Count > 0)
+        {
+            _menu.AddOwnSeparator();
+            foreach (var container in _running.Take(ContainersInMenu))
+            {
+                var id = container.Id;
+                _menu.AddOwn(Short(container.Name), () => _app.ShowMainWindow(window => window.ShowContainers(id)));
+            }
+
+            if (_running.Count > ContainersInMenu)
+            {
+                _menu.AddOwn($"… und {_running.Count - ContainersInMenu} weitere", () => _app.ShowMainWindow(window => window.ShowContainers()));
+            }
+        }
+
+        _menu.AddOwnSeparator();
+        _menu.AddOwn("Container ausführen …", () => _app.ShowMainWindow(window => window.ShowRunForm()));
+    }
+
+    private async Task RunEngineAsync(bool stop)
+    {
+        try
+        {
+            if (stop)
+            {
+                await ThixEngineService.StopAsync();
+            }
+            else
+            {
+                await ThixEngineService.StartAsync();
+            }
+        }
+        catch (BusinessException exception)
+        {
+            ShowNotification("ThixDock-Engine", exception.Message, isWarning: true, navigate: window => window.ShowEngines());
+        }
+    }
+
+    private static string Short(string title) => title.Length <= 40 ? title : title[..39] + "…";
+}

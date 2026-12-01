@@ -1,0 +1,145 @@
+<p align="center"><img src="branding/png/thixdock-full.png" alt="ThixDock" width="420"></p>
+
+# ThixDock
+
+Die Oberfläche für Docker – eine Alternative zu Docker Desktop, für Windows und macOS (C#, Avalonia mit MatDesktop). Es bietet:
+
+- **Container** auf einen Blick, nach Compose-Stack gruppiert: starten, stoppen, neu starten, pausieren, löschen
+- **Logs** live, **Statistiken** der letzten Minute und ein **Terminal** im Container
+- **Images** ziehen (mit Fortschritt), taggen, hochladen, im Docker Hub suchen und aus einem Ordner bauen
+- **Volumes**, **Netzwerke** und **Stacks** (Compose-Projekte) anlegen und verwalten
+- **Vorlagen** für Container, die du immer wieder startest
+- eine **eigene Engine**: unter Windows eine WSL-2-Distribution, unter macOS eine virtuelle Maschine (Colima) – ohne Docker Desktop
+- jede Engine dieses Computers (Docker Desktop, Colima, OrbStack, Podman …) und **Server über SSH oder TLS**
+- **Registries** (Docker Hub, GitHub, eigene) mit Konto
+
+Mit der ThixCloud (MatCloud) sind Verbindungen, Registries, Vorlagen und Stacks auf jedem PC und Mac gleich.
+
+![Die Container der Engine, nach Stack gruppiert, mit Status und Ports](docs/images/main-containers-light.png)
+
+## Screenshots
+
+| Übersicht | Ein Container |
+|---|---|
+| ![Engine, Kacheln, Speicherplatz und die letzten Ereignisse](docs/images/main-overview-light.png) | ![Name, Image, Ports, Netzwerke, Volumes und Variablen](docs/images/main-container-light.png) |
+
+| Logs | Statistik |
+|---|---|
+| ![Das Log live, Fehlerausgabe rot](docs/images/main-logs-light.png) | ![CPU, Speicher, Netzwerk und Festplatte der letzten Minute](docs/images/main-stats-light.png) |
+
+| Terminal | Container ausführen |
+|---|---|
+| ![Eine Shell im Container](docs/images/main-terminal-dark.png) | ![Image, Name, Ports, Umgebung, Volumes, Netzwerk](docs/images/main-run-light.png) |
+
+| Images | Engines |
+|---|---|
+| ![Die Images mit Größe und Verwendung](docs/images/main-images-light.png) | ![ThixDock-Engine, die Engines dieses Computers und Verbindungen](docs/images/main-engines-light.png) |
+
+Alle Bilder in [`docs/images`](docs/images) gibt es hell und dunkel. Sie entstehen mit `ThixDock --snapshot` gegen die Demo-Engine (die Stacks „shop“ und „monitoring“).
+
+## Was ThixDock kann
+
+### Engines
+
+- **Die ThixDock-Engine.** Windows: ThixDock legt eine WSL-2-Distribution „ThixDock“ aus dem Mini-Root-Dateisystem von Alpine Linux an (wenige MB, die Prüfsumme wird mit der von Alpine verglichen) und installiert darin docker und docker compose. dockerd läuft, solange ThixDock läuft. Zusätzlich antwortet die Engine unter `\\.\pipe\docker_engine` – `docker ps` im Terminal erreicht sie, solange Docker Desktop nicht läuft. Fehlt WSL, installiert ThixDock es (mit Administratorrechten, danach ein Neustart). macOS: eine Colima-Maschine „thixdock“ (Colima, docker und docker compose kommen aus Homebrew); CPUs, Arbeitsspeicher und Speicherplatz stehen in den Einstellungen.
+- **Die Engines dieses Computers** findet ThixDock selbst: Docker Desktop, einen Docker-Dienst, Colima, OrbStack, Rancher Desktop, Podman und `DOCKER_HOST`.
+- **Verbindungen zu anderen Computern:** über **SSH** (der Server braucht nur docker; Anmeldung mit Schlüssel oder SSH-Agent, ein neuer Rechner wird beim ersten Mal gemerkt, ein geänderter Schlüssel abgelehnt), über **TCP** oder **TCP mit TLS** (ca.pem, cert.pem, key.pem). Eine Verbindung kann „Nur ansehen“ sein: Dann ändert ThixDock dort nichts.
+- Die gewählte Engine steht oben in der Titelleiste, mit Zustand und Version. Ein Klick wechselt sie.
+
+### Container
+
+- Liste mit Suche, Filter (laufend, gestoppt, mit Fehler) und Sortierung, nach Stack gruppiert. Ein gewählter Stack gilt für alle seine Container.
+- Ports als Links: `8080:80` öffnet `http://localhost:8080`.
+- Details mit den Reitern Übersicht, Logs (live, mit Zeiten, Suche), Statistik, Terminal und Inspect. Umbenennen, duplizieren, als Vorlage speichern.
+- **Container ausführen:** Image (wird gezogen, wenn es fehlt), Name, Befehl, Neustart, Ports, Umgebung, Volumes und Ordner, Netzwerk, Einstiegspunkt, Benutzer, Grenzen für Speicher und CPU, Labels. Fehler stehen direkt am Feld.
+- Endet ein Container mit einem Fehler, den niemand ausgelöst hat, meldet ThixDock das.
+
+### Images, Volumes, Netzwerke, Stacks
+
+- Images ziehen, hochladen (mit dem passenden Registry-Konto), taggen, löschen, im Docker Hub suchen, aus einem Ordner mit Dockerfile bauen (`.dockerignore` gilt).
+- Volumes und Netzwerke anlegen, ansehen (wer nutzt sie?) und löschen. Ein Netzwerk fragt nur nach dem, was sein Treiber kennt.
+- Stacks: Compose-Datei und `.env` liegen in ThixDock (und in der Cloud). „Bereitstellen“ ruft `docker compose up` dort auf, wo die Engine läuft. Jeder Compose-Stack der Engine lässt sich starten, stoppen und herunterfahren.
+- Aufräumen: gestoppte Container, ungenutzte Images, Netzwerke, Build-Cache und – nur wenn du es willst – Volumes.
+
+## Installation
+
+Fertige Builds liegen unter [Releases](https://github.com/Real-TTX/ThixDock/releases):
+
+- **Windows:** `ThixDockSetup.exe` installiert ThixDock ohne Administratorrechte für dein Benutzerkonto nach `%LocalAppData%\Programs\ThixDock`. Die Exe ist zugleich ihr eigenes Setup: Starten installiert oder aktualisiert, „Installierte Apps“ deinstalliert.
+- **macOS:** `ThixDock-macOS-arm64.dmg` (Apple Silicon) oder `ThixDock-macOS-x64.dmg` (Intel) öffnen und ThixDock in „Programme“ ziehen.
+
+Das Setup bietet einen Autostart bei der Anmeldung an. ThixDock startet dann unsichtbar im Infobereich beziehungsweise in der Menüleiste und mit ihm die ThixDock-Engine.
+
+Das Fenster zu schließen versteckt es nur. Ganz beenden geht über „Beenden“ im Symbol – das stoppt auch die ThixDock-Engine (abschaltbar).
+
+Ohne Fenster (für Skripte, Intune und Ähnliches):
+
+| Befehl | Wirkung |
+|---|---|
+| `ThixDockSetup.exe --quiet` | installiert mit den Standardoptionen |
+| `ThixDockSetup.exe --update` | installiert oder aktualisiert still |
+| `ThixDock.exe --uninstall [--quiet]` | deinstalliert; deine Daten und die ThixDock-Engine bleiben, wenn du nichts anderes wählst |
+
+### Updates
+
+Jeder Kanal hat ein mitlaufendes Release: `release-channel` für den Branch `main` und `nightly-channel` für `dev`. Darin liegt `thixdock-update.json` mit Version, Build-Nummer und SHA-256 jedes Pakets.
+
+ThixDock prüft kurz nach dem Start und danach alle 6 Stunden. Es lädt eine neue Version im Hintergrund und prüft die Prüfsumme.
+
+Mit „Updates automatisch installieren“ (Full-Auto-Update, Standard) installiert ThixDock ohne Rückfrage – aber nie, während du das Fenster benutzt: Wurde es in den letzten zehn Minuten benutzt, wartet das Update. Unter Einstellungen › Updates geht es auch von Hand. Lokale Builds aktualisieren sich nie selbst. Deine Container laufen beim Update weiter.
+
+Administratoren können per Richtlinie eingreifen. Unter Windows liegt sie in `HKLM\SOFTWARE\Policies\ThixDock` (DWORD 1), unter macOS im Konfigurationsprofil `info.schmoldt.thixdock`:
+
+- `LockConfiguration` sperrt die Einstellungen.
+- `DisableCloud` schaltet die Synchronisierung ab.
+- `DisableUpdates` schaltet die Updates ab.
+- `ReadOnlyEngines` lässt ThixDock nur anzeigen: nichts wird gestartet, gestoppt, angelegt oder gelöscht.
+- `DisableRemoteEngines` erlaubt nur die Engines dieses Computers.
+- `DisableEngineSetup` überlässt die ThixDock-Engine dem Administrator.
+
+## Sync mit der ThixCloud
+
+Die ThixCloud (MatCloud) ist die selbst betriebene Cloud der Thix-Apps. ThixDock nutzt ihre allgemeine Synchronisierung (App `dock`).
+
+**Verbinden:** Einstellungen › Cloud – die Adresse eintragen und im Browser anmelden (ThixDock zeigt einen Code, du bestätigst ihn auf der Seite der Cloud) oder mit Benutzername und Passwort. Das Passwort wird nie gespeichert, nur ein Geräte-Token (DPAPI unter Windows, Schlüsselbund unter macOS). Installiert ThixLauncher ThixDock, übernimmt ThixDock dessen Anmeldung.
+
+**Was abgeglichen wird:** Verbindungen, Registry-Konten, Vorlagen und Stacks. Die zuletzt gemachte Änderung gewinnt, Gelöschtes verschwindet überall. **Passwörter und Zugriffstoken der Registries verlassen das Gerät nie** – auf einem anderen Computer fragt das Konto einmal danach. Schlüssel- und Zertifikatsdateien sind Pfade des jeweiligen Geräts.
+
+## Aufbau
+
+| Projekt | Inhalt |
+|---|---|
+| `src/ThixDock.Core` | Modelle, Business-Layer (statische Klassen: `EngineService`, `ThixEngineService`, `ContainerService`, `ImageService`, `VolumeService`, `NetworkService`, `StackService`, `TemplateService`, `ConnectionService`, `RegistryService`, `AccessGuard`, `SyncService` …), Infrastruktur (der eigene Docker-Client über Named Pipe, Unix-Socket, TCP/TLS, SSH und WSL; `DemoEngine`; `DockStore` mit SQLite …) |
+| `src/ThixDock.Core/MatCloud` | Kopie des Vertrags von MatCloud. Wird hier nie bearbeitet. |
+| `src/ThixDock` | Avalonia-App mit MatDesktop und AvaloniaEdit: Hauptfenster, Seiten, Tabellen, Formulare, Terminal, Dialoge, Setup, Tray, Selbsttest, Snapshots |
+| `src/ThixDock/MatDesktop` | Kopie des Desktop-Toolkits aus MatDesign. Wird hier nie bearbeitet. |
+| `tests/ThixDock.Tests` | Business-Layer und Oberfläche gegen die Demo-Engine, Sync zweier Computer, Setup und Updates |
+| `branding/`, `tools/` | Logo in allen Detailstufen und das Skript, das daraus PNG, ICO und ICNS macht |
+
+## Bauen
+
+```bash
+dotnet build ThixDock.slnx
+dotnet test tests/ThixDock.Tests
+dotnet run --project src/ThixDock
+```
+
+- Eine eigene Instanz mit eigenen Daten bekommst du mit `THIXDOCK_DATA_DIR=<ordner>`, die Demo-Engine in der Liste mit `THIXDOCK_DEMO=1`.
+- Windows-Build wie in der CI: `dotnet publish src/ThixDock -c Release -r win-x64 -o publish`. Danach prüft sich das Programm mit `publish\ThixDock.exe --self-test bericht.txt` selbst.
+- Die Bilder für README und Doku: `dotnet run --project src/ThixDock -- --snapshot docs/images`.
+
+## Versionierung
+
+| Kanal | Branch | Format | Beispiel |
+|---|---|---|---|
+| Release | `main` | `<major>.<minor>.<build>-<builddate>` | `0.1.42-20261201` |
+| Nightly | `dev` | `nightly-<build>-<builddate>` | `nightly-42-20261201` |
+| Local | alles andere | `local-<builddate>` | `local-20261201` |
+
+`major.minor` steht in `Directory.Build.props`. Die Build-Nummer ist die Laufnummer der GitHub-Action `desktop`. Der Update-Check vergleicht sie.
+
+## Hinweise
+
+- macOS: Das DMG ist nur ad-hoc signiert, denn es gibt kein Apple-Developer-Konto. Beim ersten Start mit Rechtsklick auf die App „Öffnen“ wählen.
+- Windows: Setup und Exe sind nicht signiert. SmartScreen kann beim ersten Start nachfragen.
+- Kubernetes und Docker-Extensions bietet ThixDock (noch) nicht.

@@ -1,0 +1,538 @@
+using System.Net.Sockets;
+using ThixDock.Core.Infrastructure;
+using ThixDock.Core.Infrastructure.Docker;
+using ThixDock.Core.Models;
+
+namespace ThixDock.Core.Business;
+
+/// <summary>Where an engine of the list comes from.</summary>
+public enum EngineSource
+{
+    /// <summary>An engine of this computer ThixDock found (Docker Desktop, a Docker service, Colima, OrbStack, Podman, DOCKER_HOST).</summary>
+    Local,
+
+    /// <summary>ThixDock's own engine (Windows: a WSL distribution; macOS: a Colima machine).</summary>
+    ThixEngine,
+
+    /// <summary>A saved connection to another computer.</summary>
+    Connection,
+
+    /// <summary>The engine in memory of the pictures and the tests.</summary>
+    Demo,
+}
+
+/// <summary>What the chosen engine does right now.</summary>
+public enum EngineState
+{
+    Unknown,
+    Connecting,
+    Running,
+    Unreachable,
+
+    /// <summary>The ThixDock engine is not set up yet (or no engine was found at all).</summary>
+    NotSetUp,
+
+    /// <summary>The ThixDock engine is set up but stopped.</summary>
+    Stopped,
+}
+
+/// <summary>An engine of the list: its key (kept in the settings), its name, where it comes from and how to reach it.</summary>
+public sealed record EngineTarget(string Key, string Name, string Description, EngineSource Source, DockerEndpoint Endpoint, Guid? ConnectionId = null, bool IsReadOnly = false)
+{
+    public bool IsRemote => Source == EngineSource.Connection;
+}
+
+/// <summary>The state of the chosen engine with what it said about itself.</summary>
+public sealed record EngineStatus(EngineTarget? Target, EngineState State, string Message, EngineInfo? Info = null)
+{
+    public bool IsRunning => State == EngineState.Running;
+}
+
+/// <summary>
+/// The engines ThixDock can show and the one it shows: the engines of this computer it finds (named pipes on Windows, sockets on macOS, DOCKER_HOST),
+/// the ThixDock engine, and the saved connections. One background loop keeps the chosen one connected: it asks for its info, then listens to its
+/// events (they go to <see cref="EngineEvents"/>, the pages refresh), and when the engine goes away it says so and tries again (at once after
+/// <see cref="Kick"/>). Every call of the business layer to the engine goes through <see cref="UseAsync{T}"/>: it turns the failures into
+/// German messages.
+/// </summary>
+public static class EngineService
+{
+    public const string ThixEngineKey = "thixdock";
+    public const string DemoKey = "demo";
+    public const string DemoVariable = "THIXDOCK_DEMO";
+
+    private static readonly object Gate = new();
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
+    private static EngineStatus _status = new(null, EngineState.Unknown, "Suche Engine …");
+    private static CancellationTokenSource? _stop;
+    private static CancellationTokenSource _kick = new();
+    private static Task? _loop;
+    private static DockerClient? _client;
+    private static string? _clientKey;
+    private static bool _demoOnly;
+    private static bool _demoListed = Environment.GetEnvironmentVariable(DemoVariable) == "1";
+    private static (DateTime Read, List<EngineTarget> Targets) _localCache = (DateTime.MinValue, []);
+
+    /// <summary>Raised when <see cref="Status"/> changes (any thread).</summary>
+    public static event EventHandler<EngineStatus>? StatusChanged;
+
+    public static EngineStatus Status => _status;
+
+    /// <summary>The engines to choose from: this computer's, the ThixDock engine, the saved connections (the demo in tests and pictures).</summary>
+    public static IReadOnlyList<EngineTarget> Targets()
+    {
+        if (_demoOnly)
+        {
+            return [DemoTarget, .. ConnectionTargets()];
+        }
+
+        var targets = new List<EngineTarget>();
+        if (ThixEngineService.IsSupported)
+        {
+            targets.Add(ThixEngineTarget);
+        }
+
+        targets.AddRange(LocalTargets());
+        targets.AddRange(ConnectionTargets());
+        if (_demoListed)
+        {
+            targets.Add(DemoTarget);
+        }
+
+        return targets;
+    }
+
+    /// <summary>The engine shown: the one chosen in the settings when it is still there, else the ThixDock engine when it is set up, else the first local one.</summary>
+    public static EngineTarget? Current
+    {
+        get
+        {
+            var targets = Targets();
+            var chosen = SettingsService.Get().SelectedEngine;
+            return targets.FirstOrDefault(target => target.Key == chosen)
+                   ?? (targets.Any(target => target.Source == EngineSource.ThixEngine) && ThixEngineService.IsInstalled
+                       ? targets.FirstOrDefault(target => target.Source == EngineSource.ThixEngine)
+                       : null)
+                   ?? targets.FirstOrDefault(target => target.Source is EngineSource.Local or EngineSource.Demo)
+                   ?? targets.FirstOrDefault();
+        }
+    }
+
+    public static EngineTarget ThixEngineTarget => new(ThixEngineKey, "ThixDock-Engine",
+        OperatingSystem.IsWindows() ? "Eigene Engine in WSL 2 auf diesem PC" : "Eigene Engine in einer virtuellen Maschine (Colima) auf diesem Mac",
+        EngineSource.ThixEngine, ThixEngineService.Endpoint);
+
+    public static EngineTarget DemoTarget { get; } = new(DemoKey, "Demo", "Eine Engine im Speicher mit Beispielen", EngineSource.Demo, new DockerEndpoint(EndpointKind.Demo, "demo"));
+
+    /// <summary>Shows another engine (remembered in the settings; the loop connects to it at once).</summary>
+    public static void Select(string key)
+    {
+        if (Targets().All(target => target.Key != key))
+        {
+            throw new BusinessException("Diese Engine gibt es nicht mehr.");
+        }
+
+        SettingsService.Remember(settings => settings with { SelectedEngine = key });
+        Kick();
+    }
+
+    /// <summary>Starts the background loop (app start).</summary>
+    public static void Start()
+    {
+        lock (Gate)
+        {
+            if (_loop is { IsCompleted: false })
+            {
+                return;
+            }
+
+            _stop = new CancellationTokenSource();
+            var token = _stop.Token;
+            _loop = Task.Run(() => RunAsync(token), token);
+        }
+    }
+
+    public static void Stop()
+    {
+        lock (Gate)
+        {
+            _stop?.Cancel();
+            _stop = null;
+            _kick.Cancel();
+        }
+
+        try
+        {
+            _loop?.Wait(TimeSpan.FromSeconds(3));
+        }
+        catch (AggregateException)
+        {
+        }
+
+        _loop = null;
+        lock (Gate)
+        {
+            _client?.Dispose();
+            _client = null;
+            _clientKey = null;
+        }
+    }
+
+    /// <summary>Connect again now (another engine chosen, the ThixDock engine started, the network is back).</summary>
+    public static void Kick()
+    {
+        lock (Gate)
+        {
+            _kick.Cancel();
+        }
+    }
+
+    /// <summary>
+    /// Runs a call on the chosen engine. An engine that does not answer becomes "Die Engine … ist nicht erreichbar"; an error of the engine keeps its
+    /// own words; the token of the caller ends the call quietly (OperationCanceledException).
+    /// </summary>
+    internal static async Task<T> UseAsync<T>(Func<DockerClient, Task<T>> call, CancellationToken cancellationToken = default)
+    {
+        var target = Current ?? throw new BusinessException("Es ist keine Docker-Engine eingerichtet. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine.");
+        var client = ClientFor(target);
+        try
+        {
+            return await call(client);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (DockerApiException exception)
+        {
+            throw new BusinessException(DockerMessages.Translate(exception));
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or SocketException or TimeoutException or TaskCanceledException)
+        {
+            Log.Warning($"Engine {target.Key}: {exception.GetType().Name}: {exception.Message}");
+            Kick();
+            throw new BusinessException(UnreachableMessage(target, client.TransportError));
+        }
+    }
+
+    internal static Task UseAsync(Func<DockerClient, Task> call, CancellationToken cancellationToken = default) =>
+        UseAsync(async client =>
+        {
+            await call(client);
+            return true;
+        }, cancellationToken);
+
+    /// <summary>Tries an engine that is not chosen (the test of a connection form): its info, or a BusinessException with the reason.</summary>
+    internal static async Task<EngineInfo> ProbeAsync(DockerEndpoint endpoint, CancellationToken cancellationToken)
+    {
+        using var transport = DockerTransports.Create(endpoint);
+        using var client = new DockerClient(transport);
+        try
+        {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeout.CancelAfter(TimeSpan.FromSeconds(20));
+            return await client.GetInfoAsync(timeout.Token);
+        }
+        catch (DockerApiException exception)
+        {
+            throw new BusinessException(DockerMessages.Translate(exception));
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or SocketException or TimeoutException or TaskCanceledException
+                                              or System.Security.Authentication.AuthenticationException or System.Security.Cryptography.CryptographicException)
+        {
+            var reason = client.TransportError ?? exception.InnerException?.Message ?? exception.Message;
+            throw new BusinessException($"Keine Antwort von {endpoint.Text}: {reason}");
+        }
+    }
+
+    // ---- Tests and pictures ----------------------------------------------------------------------------------------
+
+    /// <summary>Tests, the self test and the pictures: only the demo engine (fresh) and the saved connections; null back to normal.</summary>
+    internal static void UseDemo(bool demoOnly)
+    {
+        Stop();
+        _demoOnly = demoOnly;
+        if (demoOnly)
+        {
+            DemoEngine.Restart();
+        }
+
+        _status = new EngineStatus(null, EngineState.Unknown, "Suche Engine …");
+    }
+
+    /// <summary>The demo in the list of a development build (THIXDOCK_DEMO=1).</summary>
+    public static bool IsDemoListed => _demoListed || _demoOnly;
+
+    /// <summary>One connection round without the loop (tests): the status is set as the loop would set it.</summary>
+    internal static async Task ConnectOnceAsync(CancellationToken cancellationToken = default)
+    {
+        var target = Current;
+        if (target is null)
+        {
+            SetStatus(new EngineStatus(null, EngineState.NotSetUp, "Keine Docker-Engine gefunden."));
+            return;
+        }
+
+        try
+        {
+            var info = await ClientFor(target).GetInfoAsync(cancellationToken);
+            SetStatus(new EngineStatus(target, EngineState.Running, RunningMessage(info), info));
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or DockerApiException or TaskCanceledException)
+        {
+            SetStatus(new EngineStatus(target, EngineState.Unreachable, UnreachableMessage(target, null)));
+        }
+    }
+
+    // ---- The loop ----------------------------------------------------------------------------------------------------
+
+    private static async Task RunAsync(CancellationToken stopToken)
+    {
+        while (!stopToken.IsCancellationRequested)
+        {
+            CancellationToken kickToken;
+            lock (Gate)
+            {
+                if (_kick.IsCancellationRequested)
+                {
+                    _kick.Dispose();
+                    _kick = new CancellationTokenSource();
+                }
+
+                kickToken = _kick.Token;
+            }
+
+            using var round = CancellationTokenSource.CreateLinkedTokenSource(stopToken, kickToken);
+            var target = Current;
+            try
+            {
+                if (target is null)
+                {
+                    SetStatus(new EngineStatus(null, EngineState.NotSetUp, "Keine Docker-Engine gefunden. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine."));
+                    await Task.Delay(TimeSpan.FromSeconds(15), round.Token);
+                    continue;
+                }
+
+                if (target.Source == EngineSource.ThixEngine && !ThixEngineService.IsInstalled)
+                {
+                    SetStatus(new EngineStatus(target, EngineState.NotSetUp, "Die ThixDock-Engine ist noch nicht eingerichtet."));
+                    await Task.Delay(TimeSpan.FromSeconds(15), round.Token);
+                    continue;
+                }
+
+                if (_status.Target?.Key != target.Key || _status.State != EngineState.Running)
+                {
+                    SetStatus(new EngineStatus(target, EngineState.Connecting, $"Verbinde mit {target.Name} …", _status.Target?.Key == target.Key ? _status.Info : null));
+                }
+
+                var client = ClientFor(target);
+                var info = await client.GetInfoAsync(round.Token);
+                SetStatus(new EngineStatus(target, EngineState.Running, RunningMessage(info), info));
+                await client.WatchEventsAsync(engineEvent =>
+                {
+                    EngineEvents.Raise(engineEvent);
+                    if (engineEvent.Type == "container" && engineEvent.Action is "start" or "die" or "destroy" or "create" or "pause" or "unpause")
+                    {
+                        RefreshInfoSoon(client, target, round.Token);
+                    }
+                }, round.Token);
+
+                // the stream of events ended: the engine went away
+                throw new IOException("The engine closed the event stream.");
+            }
+            catch (OperationCanceledException) when (stopToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (OperationCanceledException) when (kickToken.IsCancellationRequested)
+            {
+                // another engine or a new attempt: next round at once
+            }
+            catch (Exception exception) when (exception is HttpRequestException or IOException or SocketException or TimeoutException or TaskCanceledException
+                                                  or DockerApiException or System.Security.Authentication.AuthenticationException or BusinessException)
+            {
+                var error = target is null ? null : ClientFor(target).TransportError;
+                Log.Warning($"Engine {target?.Key}: {exception.GetType().Name}: {exception.Message}");
+                var state = target?.Source == EngineSource.ThixEngine && !ThixEngineService.IsRunning ? EngineState.Stopped : EngineState.Unreachable;
+                SetStatus(new EngineStatus(target, state, state == EngineState.Stopped ? "Die ThixDock-Engine ist gestoppt." : UnreachableMessage(target!, error)));
+                try
+                {
+                    await Task.Delay(RetryDelay, round.Token);
+                }
+                catch (OperationCanceledException) when (!stopToken.IsCancellationRequested)
+                {
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+            }
+        }
+    }
+
+    private static int _infoPending;
+
+    /// <summary>The numbers of the title bar follow the events (at most once a second).</summary>
+    private static void RefreshInfoSoon(DockerClient client, EngineTarget target, CancellationToken cancellationToken)
+    {
+        if (Interlocked.Exchange(ref _infoPending, 1) == 1)
+        {
+            return;
+        }
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(1000, cancellationToken);
+                Interlocked.Exchange(ref _infoPending, 0);
+                var info = await client.GetInfoAsync(cancellationToken);
+                if (_status.Target?.Key == target.Key && _status.State == EngineState.Running)
+                {
+                    SetStatus(new EngineStatus(target, EngineState.Running, RunningMessage(info), info));
+                }
+            }
+            catch (Exception exception) when (exception is HttpRequestException or IOException or OperationCanceledException or DockerApiException)
+            {
+                Interlocked.Exchange(ref _infoPending, 0);
+            }
+        }, CancellationToken.None);
+    }
+
+    private static string RunningMessage(EngineInfo info) =>
+        $"Docker {info.ServerVersion} · {info.ContainersRunning} von {info.Containers} Containern laufen";
+
+    private static string UnreachableMessage(EngineTarget target, string? transportError)
+    {
+        if (target.Source == EngineSource.ThixEngine)
+        {
+            return ThixEngineService.IsRunning ? "Die ThixDock-Engine startet …" : "Die ThixDock-Engine ist gestoppt.";
+        }
+
+        var reason = string.IsNullOrWhiteSpace(transportError) ? "" : $" ({transportError.Split('\n')[0].Trim()})";
+        return $"Die Engine „{target.Name}“ ist nicht erreichbar{reason}.";
+    }
+
+    private static void SetStatus(EngineStatus status)
+    {
+        if (status == _status)
+        {
+            return;
+        }
+
+        _status = status;
+        StatusChanged?.Invoke(null, status);
+    }
+
+    /// <summary>The client of a target (one per engine, kept while it is the chosen one).</summary>
+    internal static DockerClient ClientFor(EngineTarget target)
+    {
+        lock (Gate)
+        {
+            var key = target.Key + "|" + target.Endpoint;
+            if (_client is not null && _clientKey == key)
+            {
+                return _client;
+            }
+
+            _client?.Dispose();
+            _client = new DockerClient(DockerTransports.Create(target.Endpoint));
+            _clientKey = key;
+            return _client;
+        }
+    }
+
+    // ---- The engines of this computer ----------------------------------------------------------------------------------
+
+    private static IEnumerable<EngineTarget> ConnectionTargets()
+    {
+        if (AccessPolicy.AreRemoteEnginesDisabled)
+        {
+            return [];
+        }
+
+        return DockStore.Load<EngineConnection>().Select(connection => new EngineTarget(
+            "connection:" + connection.Id.ToString("N"),
+            connection.Name,
+            $"{ConnectionService.KindName(connection.Kind)} · {connection.Host}",
+            EngineSource.Connection,
+            ConnectionService.EndpointOf(connection),
+            connection.Id,
+            connection.IsReadOnly));
+    }
+
+    /// <summary>The engines this computer has (looked for at most every 5 seconds).</summary>
+    private static List<EngineTarget> LocalTargets()
+    {
+        lock (Gate)
+        {
+            if (DateTime.UtcNow - _localCache.Read < TimeSpan.FromSeconds(5))
+            {
+                return _localCache.Targets;
+            }
+        }
+
+        var found = new List<EngineTarget>();
+        if (DockerEndpoint.Parse(Environment.GetEnvironmentVariable("DOCKER_HOST")) is { } fromVariable && fromVariable.Kind != EndpointKind.Ssh)
+        {
+            found.Add(new EngineTarget("local:" + fromVariable.Text, "DOCKER_HOST", fromVariable.Text, EngineSource.Local, fromVariable));
+        }
+
+        if (OperatingSystem.IsWindows())
+        {
+            var pipes = PipeNames();
+            if (pipes.Contains("docker_engine"))
+            {
+                var name = pipes.Contains("dockerDesktopLinuxEngine") ? "Docker Desktop" : "Docker-Engine";
+                found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, "docker_engine"), name, "Named Pipe docker_engine auf diesem PC"));
+            }
+
+            foreach (var podman in pipes.Where(pipe => pipe.StartsWith("podman-machine", StringComparison.OrdinalIgnoreCase)))
+            {
+                found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, podman), "Podman", $"Named Pipe {podman} auf diesem PC"));
+            }
+        }
+        else
+        {
+            var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            (string Path, string Name)[] sockets =
+            [
+                (Path.Combine(home, ".docker", "run", "docker.sock"), "Docker Desktop"),
+                (Path.Combine(home, ".orbstack", "run", "docker.sock"), "OrbStack"),
+                (Path.Combine(home, ".colima", "default", "docker.sock"), "Colima"),
+                (Path.Combine(home, ".rd", "docker.sock"), "Rancher Desktop"),
+                (Path.Combine(home, ".local", "share", "containers", "podman", "machine", "podman.sock"), "Podman"),
+                ("/var/run/docker.sock", "Docker-Engine"),
+            ];
+            foreach (var (path, name) in sockets)
+            {
+                if (File.Exists(path) && path != ThixEngineService.Endpoint.Address && found.All(target => target.Endpoint.Address != path))
+                {
+                    found.Add(Local(new DockerEndpoint(EndpointKind.UnixSocket, path), name, path.Replace(home, "~", StringComparison.Ordinal)));
+                }
+            }
+        }
+
+        lock (Gate)
+        {
+            _localCache = (DateTime.UtcNow, found);
+        }
+
+        return found;
+    }
+
+    private static EngineTarget Local(DockerEndpoint endpoint, string name, string description) =>
+        new("local:" + endpoint.Text, name, description, EngineSource.Local, endpoint);
+
+    private static HashSet<string> PipeNames()
+    {
+        try
+        {
+            return Directory.EnumerateFiles(@"\\.\pipe\").Select(Path.GetFileName).OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            return [];
+        }
+    }
+}

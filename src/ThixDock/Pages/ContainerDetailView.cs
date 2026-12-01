@@ -1,0 +1,717 @@
+using System.Text;
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using MatDesktop;
+using ThixDock.Controls;
+using ThixDock.Core.Business;
+using ThixDock.Core.Models;
+using ThixDock.Dialogs;
+
+namespace ThixDock.Pages;
+
+/// <summary>
+/// One container (its update page: the name can be changed): the header with its state, the tabs Übersicht (name, image, ports as links, networks,
+/// volumes, variables), Logs (live, with times, follow, search with Strg+F), Statistik (CPU, memory, network, disk of the last minute), Terminal
+/// (a shell in the container) and Inspect (Docker's JSON); the buttons Speichern, Starten/Stoppen, Neu starten, Pausieren, Duplizieren, Als Vorlage
+/// speichern, Zurück … Löschen. Only the tab that shows streams from the engine.
+/// </summary>
+public sealed class ContainerDetailView : UserControl
+{
+    public const string OverviewTab = "overview";
+    public const string LogsTab = "logs";
+    public const string StatsTab = "stats";
+    public const string TerminalTab = "terminal";
+    public const string InspectTab = "inspect";
+
+    private readonly TextBlock _title = new();
+    private readonly TextBlock _subtitle = new();
+    private readonly StatePill _state = new();
+    private readonly InfoBar _message = new();
+    private readonly TabControl _tabs = new();
+    private readonly TabItem _overviewTab;
+    private readonly TabItem _logsTab;
+    private readonly TabItem _statsTab;
+    private readonly TabItem _terminalTab;
+    private readonly TabItem _inspectTab;
+    private readonly TextBox _name = new();
+    private readonly MatFacts _facts = new();
+    private readonly StackPanel _ports = new() { Spacing = 4 };
+    private readonly StackPanel _networks = new() { Spacing = 4 };
+    private readonly StackPanel _mounts = new() { Spacing = 4 };
+    private readonly StackPanel _environment = new() { Spacing = 2 };
+    private readonly LogView _logs = new("Logs");
+    private readonly CheckBox _logTimes = new() { Content = "Zeiten zeigen" };
+    private readonly CheckBox _logFollow = new() { Content = "Mitlaufen", IsChecked = true };
+    private readonly LineChart _cpu = new() { Label = "CPU", ColorIndex = 0, Minimum = 100 };
+    private readonly LineChart _memory = new() { Label = "Arbeitsspeicher", ColorIndex = 6 };
+    private readonly LineChart _network = new() { Label = "Netzwerk (empfangen + gesendet pro Sekunde)", ColorIndex = 2 };
+    private readonly LineChart _disk = new() { Label = "Festplatte (gelesen + geschrieben pro Sekunde)", ColorIndex = 1 };
+    private readonly TextBlock _statsNote = new() { TextWrapping = TextWrapping.Wrap };
+    private readonly TerminalView _terminal = new() { MinHeight = 320 };
+    private readonly TextBox _terminalCommand = new() { Watermark = "Shell (bash oder sh)", Width = 260 };
+    private readonly Button _connectButton = PageLayout.Primary("terminal", "Verbinden");
+    private readonly Button _disconnectButton = PageLayout.Button("x", "Trennen");
+    private readonly LogView _inspect = new("Inspect");
+    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
+    private readonly Button _startStopButton = PageLayout.Button("play", "Starten");
+    private readonly Button _restartButton = PageLayout.Button("refresh", "Neu starten");
+    private readonly Button _pauseButton = PageLayout.Button("pause", "Pausieren");
+    private readonly Button _duplicateButton = PageLayout.Button("copy", "Duplizieren");
+    private readonly Button _templateButton = PageLayout.Button("template", "Als Vorlage speichern");
+    private readonly Button _deleteButton = PageLayout.Delete();
+    private ContainerDetails? _details;
+    private string? _id;
+    private CancellationTokenSource? _stream;
+    private ContainerTerminal? _session;
+    private ContainerStats? _lastStats;
+
+    public ContainerDetailView()
+    {
+        this.Use(BackgroundProperty, "Mat.Surface");
+        AutomationProperties.SetName(_name, "Name");
+        _overviewTab = PageLayout.Tab("Übersicht", BuildOverview());
+        _logsTab = PageLayout.Tab("Logs", BuildLogs(), scroll: false);
+        _statsTab = PageLayout.Tab("Statistik", BuildStats());
+        _terminalTab = PageLayout.Tab("Terminal", BuildTerminal(), scroll: false);
+        _inspectTab = PageLayout.Tab("Inspect", _inspect.With(view => view.Margin = new Thickness(0, 12, 0, 0)), scroll: false);
+        _tabs.ItemsSource = new[] { _overviewTab, _logsTab, _statsTab, _terminalTab, _inspectTab };
+        _tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.Source == _tabs)
+            {
+                StartStreams();
+            }
+        };
+
+        _saveButton.Click += async (_, _) => await RenameAsync();
+        _saveButton.IsDefault = true;
+        _startStopButton.Click += async (_, _) =>
+        {
+            if (_details?.Info is { } info)
+            {
+                await ActAsync(info.IsRunning || info.State == ContainerState.Paused ? ids => ContainerService.StopAsync(ids) : ids => ContainerService.StartAsync(ids),
+                    info.IsRunning ? "gestoppt" : "gestartet");
+            }
+        };
+        _restartButton.Click += async (_, _) => await ActAsync(ids => ContainerService.RestartAsync(ids), "neu gestartet");
+        _pauseButton.Click += async (_, _) =>
+        {
+            if (_details?.Info.State == ContainerState.Paused)
+            {
+                await ActAsync(ids => ContainerService.UnpauseAsync(ids), "fortgesetzt");
+            }
+            else
+            {
+                await ActAsync(ids => ContainerService.PauseAsync(ids), "pausiert");
+            }
+        };
+        _duplicateButton.Click += (_, _) =>
+        {
+            if (_details is { } details)
+            {
+                RunRequested?.Invoke(this, ContainerService.SpecOf(details));
+            }
+        };
+        _templateButton.Click += (_, _) =>
+        {
+            if (_details is { } details && Ui.WindowOf(this) is MainWindow window)
+            {
+                window.ShowNewTemplate(ContainerService.SpecOf(details), details.Info.Name);
+            }
+        };
+        var back = PageLayout.Back();
+        back.Click += (_, _) => Closed?.Invoke(this, EventArgs.Empty);
+        _deleteButton.Click += async (_, _) => await DeleteAsync();
+
+        var actions = new ActionBar { Children = { _saveButton, _startStopButton, _restartButton, _pauseButton, _duplicateButton, _templateButton, back, _deleteButton } };
+        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle, _state), _message, _tabs, actions);
+        EngineEvents.Happened += (_, engineEvent) =>
+        {
+            if (engineEvent.Type == "container" && _id is { } id && (engineEvent.Id == id || engineEvent.Id.StartsWith(id, StringComparison.Ordinal))
+                && engineEvent.Action is "start" or "die" or "pause" or "unpause" or "rename" or "restart" or "destroy")
+            {
+                Ui.Post(() => _ = LoadAsync(keepTab: true));
+            }
+        };
+    }
+
+    /// <summary>"Zurück" or the container was deleted.</summary>
+    public event EventHandler? Closed;
+
+    /// <summary>"Duplizieren": the run form with this container's spec.</summary>
+    public event EventHandler<RunSpec>? RunRequested;
+
+    public TabControl Tabs => _tabs;
+
+    public InfoBar Message => _message;
+
+    public TextBox NameBox => _name;
+
+    public MatFacts Facts => _facts;
+
+    public LogView Logs => _logs;
+
+    public TerminalView Terminal => _terminal;
+
+    public LogView Inspect => _inspect;
+
+    public LineChart CpuChart => _cpu;
+
+    public ContainerDetails? Details => _details;
+
+    public void Load(string id)
+    {
+        Leave();
+        _id = id;
+        _details = null;
+        _title.Text = "Container";
+        _subtitle.Text = "";
+        _message.Hide();
+        _logs.Clear();
+        _terminal.Buffer.Feed("\u001b[2J\u001b[H");
+        _tabs.SelectedItem = _overviewTab;
+        _ = LoadAsync(keepTab: false);
+    }
+
+    public void Refresh() => _ = LoadAsync(keepTab: true);
+
+    /// <summary>Shows a tab ("logs", "terminal" …).</summary>
+    public void ShowTab(string tab) => _tabs.SelectedItem = tab switch
+    {
+        LogsTab => _logsTab,
+        StatsTab => _statsTab,
+        TerminalTab => _terminalTab,
+        InspectTab => _inspectTab,
+        _ => _overviewTab,
+    };
+
+    /// <summary>The page is left: the streams end, the terminal closes.</summary>
+    public void Leave()
+    {
+        _stream?.Cancel();
+        _stream = null;
+        _ = CloseTerminalAsync();
+    }
+
+    private async Task LoadAsync(bool keepTab)
+    {
+        if (_id is not { } id)
+        {
+            return;
+        }
+
+        try
+        {
+            var details = await ContainerService.GetAsync(id);
+            if (_id != id)
+            {
+                return;
+            }
+
+            var restart = _details is null || details.Info.State != _details.Info.State;
+            _details = details;
+            Show(details);
+            if (restart || !keepTab)
+            {
+                StartStreams();
+            }
+        }
+        catch (BusinessException exception)
+        {
+            _message.Show(exception.Message, InfoSeverity.Warning);
+            _saveButton.IsEnabled = _startStopButton.IsEnabled = _restartButton.IsEnabled = _pauseButton.IsEnabled = _deleteButton.IsEnabled = false;
+        }
+    }
+
+    private void Show(ContainerDetails details)
+    {
+        var info = details.Info;
+        _title.Text = info.Name;
+        _subtitle.Text = info.Stack.Length > 0 ? $"{info.Image} · Stack {info.Stack}, Dienst {info.Service}" : info.Image;
+        var (word, token) = StatePill.Words(info);
+        _state.Show(word, token);
+        if (!_name.IsFocused)
+        {
+            _name.Text = info.Name;
+        }
+
+        var facts = new List<MatFact>
+        {
+            new("ID", info.ShortId, IsMono: true),
+            new("Image", info.Image),
+            new("Status", info.Status),
+            new("Erstellt", Ui.FormatDateTime(info.Created)),
+        };
+        if (details.StartedAt is { } started)
+        {
+            facts.Add(new MatFact(info.IsRunning ? "Läuft seit" : "Zuletzt gestartet", Ui.FormatDateTime(started)));
+        }
+
+        if (!info.IsRunning && details.FinishedAt is { } finished)
+        {
+            facts.Add(new MatFact("Beendet", $"{Ui.FormatDateTime(finished)} (Code {details.ExitCode}{(details.OomKilled ? ", Speicher voll" : "")})"));
+        }
+
+        if (details.Error.Length > 0)
+        {
+            facts.Add(new MatFact("Fehler", details.Error));
+        }
+
+        facts.Add(new MatFact("Befehl", info.Command.Length > 0 ? info.Command : "–", IsMono: true));
+        if (details.Entrypoint.Length > 0)
+        {
+            facts.Add(new MatFact("Einstiegspunkt", details.Entrypoint, IsMono: true));
+        }
+
+        facts.Add(new MatFact("Neu starten", Texts.RestartOf(details.Restart) + (details.RestartCount > 0 ? $" ({details.RestartCount}× bisher)" : "")));
+        if (details.MemoryLimit > 0 || details.Cpus > 0)
+        {
+            facts.Add(new MatFact("Grenzen", string.Join(" · ", new[]
+            {
+                details.MemoryLimit > 0 ? $"{Ui.FormatSize(details.MemoryLimit)} Speicher" : "",
+                details.Cpus > 0 ? $"{details.Cpus:0.##} CPUs" : "",
+            }.Where(part => part.Length > 0))));
+        }
+
+        _facts.Facts = facts;
+
+        _ports.Children.Clear();
+        var host = SettingsService.Get().BrowserHost;
+        foreach (var port in info.Ports)
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+            line.Children.Add(new TextBlock { Text = port.HostPort > 0 ? $"{(port.HostIp is "" or "0.0.0.0" or "::" ? "" : port.HostIp + ":")}{port.HostPort} → {port.ContainerPort}/{port.Protocol}" : $"{port.ContainerPort}/{port.Protocol} (nicht veröffentlicht)", FontFamily = MatTheme.MonoFont(), VerticalAlignment = VerticalAlignment.Center });
+            if (port.Address(host) is { } address && info.IsRunning)
+            {
+                var open = new Button { Content = new IconLabel { Icon = "external", Text = address } }.Themed("MatButton.Link");
+                open.Click += (_, _) => Ui.OpenExternal(address);
+                line.Children.Add(open);
+            }
+
+            _ports.Children.Add(line);
+        }
+
+        if (info.Ports.Count == 0)
+        {
+            _ports.Children.Add(new TextBlock { Text = "Keine Ports veröffentlicht." }.Themed("MatText.Muted"));
+        }
+
+        _networks.Children.Clear();
+        foreach (var network in details.Networks)
+        {
+            _networks.Children.Add(new TextBlock { Text = network.IpAddress.Length > 0 ? $"{network.Name} · {network.IpAddress}" : network.Name });
+        }
+
+        _mounts.Children.Clear();
+        foreach (var mount in details.Mounts)
+        {
+            var source = mount.Type == "volume" ? $"Volume {mount.Name}" : mount.Source;
+            _mounts.Children.Add(new TextBlock { Text = $"{source} → {mount.Destination}{(mount.ReadOnly ? " (nur lesen)" : "")}", TextWrapping = TextWrapping.Wrap });
+        }
+
+        if (details.Mounts.Count == 0)
+        {
+            _mounts.Children.Add(new TextBlock { Text = "Keine Volumes." }.Themed("MatText.Muted"));
+        }
+
+        _environment.Children.Clear();
+        foreach (var variable in details.Environment)
+        {
+            _environment.Children.Add(new SelectableTextBlock { Text = $"{variable.Name}={variable.Value}", FontFamily = MatTheme.MonoFont(), FontSize = MatTokens.Type.FsSm, TextWrapping = TextWrapping.Wrap });
+        }
+
+        _inspect.SetText(details.Json);
+        var canChange = AccessGuard.CanChange;
+        var stoppable = info.IsRunning || info.State == ContainerState.Paused;
+        _startStopButton.Content = new IconLabel { Icon = stoppable ? "stop" : "play", Text = stoppable ? "Stoppen" : "Starten" };
+        _pauseButton.Content = new IconLabel { Icon = info.State == ContainerState.Paused ? "play" : "pause", Text = info.State == ContainerState.Paused ? "Fortsetzen" : "Pausieren" };
+        _saveButton.IsEnabled = _startStopButton.IsEnabled = _restartButton.IsEnabled = _deleteButton.IsEnabled = canChange;
+        _pauseButton.IsEnabled = canChange && info.State is ContainerState.Running or ContainerState.Paused;
+        _connectButton.IsEnabled = canChange && info.IsRunning;
+        _name.IsEnabled = canChange;
+    }
+
+    private Control BuildOverview()
+    {
+        var nameField = FormFields.Field("Name", _name, nameof(RunSpec.Name), "Ein neuer Name wird mit „Speichern“ übernommen.");
+        return new StackPanel
+        {
+            MaxWidth = 900,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 12, 0, 0),
+            Spacing = 14,
+            Children =
+            {
+                new StackPanel { MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left, Children = { nameField } },
+                _facts,
+                Section("Ports", "external", _ports),
+                Section("Netzwerke", "network", _networks),
+                Section("Volumes", "hard-drive", _mounts),
+                Section("Umgebungsvariablen", "list", _environment),
+            },
+        };
+    }
+
+    private static Border Section(string title, string icon, Control content)
+    {
+        var header = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 8) };
+        header.Children.Add(new MatIcon { Icon = icon, Size = 15 }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted"));
+        header.Children.Add(new TextBlock { Text = title }.Themed("MatText.SectionTitle"));
+        return new Border { Child = new StackPanel { Children = { header, content } } }.Themed("MatCard");
+    }
+
+    private Control BuildLogs()
+    {
+        _logTimes.IsCheckedChanged += (_, _) =>
+        {
+            _logs.ShowTimes = _logTimes.IsChecked == true;
+            StartStreams();
+        };
+        _logFollow.IsCheckedChanged += (_, _) => _logs.Follow = _logFollow.IsChecked == true;
+        var copy = PageLayout.Button("copy", "Kopieren");
+        copy.Click += async (_, _) => await Ui.CopyTextAsync(this, _logs.Text);
+        var clear = PageLayout.Button("x", "Leeren");
+        clear.Click += (_, _) => _logs.Clear();
+        var search = PageLayout.Button("search", "Suchen");
+        ToolTip.SetTip(search, $"{Ui.CommandKey.Name}+F");
+        search.Click += (_, _) =>
+        {
+            _logs.Editor.Focus();
+            AvaloniaEdit.Search.SearchPanel.Install(_logs.Editor).Open();
+        };
+        var bar = new WrapPanel { Margin = new Thickness(0, 12, 0, 10), Orientation = Orientation.Horizontal };
+        foreach (var control in new Control[] { search, _logTimes, _logFollow, copy, clear })
+        {
+            control.Margin = new Thickness(0, 0, 12, 0);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            bar.Children.Add(control);
+        }
+
+        var dock = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Top);
+        dock.Children.Add(bar);
+        dock.Children.Add(_logs);
+        return dock;
+    }
+
+    private Control BuildStats()
+    {
+        _statsNote.Themed("MatText.Muted");
+        _memory.Format = value => Ui.FormatSize((long)value);
+        _network.Format = value => Ui.FormatSize((long)value) + "/s";
+        _disk.Format = value => Ui.FormatSize((long)value) + "/s";
+        _cpu.Format = value => value.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) + " %";
+        var grid = new TilePanel { MinTileWidth = 380, Spacing = 14 };
+        foreach (var chart in new[] { _cpu, _memory, _network, _disk })
+        {
+            grid.Children.Add(new Border { Child = chart, Padding = new Thickness(14, 12) }.Themed("MatCard"));
+        }
+
+        return new StackPanel { Margin = new Thickness(0, 12, 0, 0), Spacing = 12, Children = { _statsNote, grid } };
+    }
+
+    private Control BuildTerminal()
+    {
+        AutomationProperties.SetName(_terminalCommand, "Befehl");
+        _connectButton.Click += async (_, _) => await OpenTerminalAsync();
+        _disconnectButton.Click += async (_, _) => await CloseTerminalAsync();
+        _disconnectButton.IsEnabled = false;
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 12, 0, 10), Children = { _terminalCommand, _connectButton, _disconnectButton } };
+        var frame = new Border { Child = _terminal, Padding = new Thickness(8), ClipToBounds = true }.Themed("MatCard");
+        _terminal.Input += bytes =>
+        {
+            if (_session is { } session)
+            {
+                _ = WriteAsync(session, bytes);
+            }
+        };
+        _terminal.GridChanged += (columns, rows) =>
+        {
+            if (_session is { } session)
+            {
+                _ = ResizeAsync(session, columns, rows);
+            }
+        };
+        var dock = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Top);
+        dock.Children.Add(bar);
+        dock.Children.Add(frame);
+        return dock;
+    }
+
+    /// <summary>Streams what the tab shown needs: the log (follows a running container), the stats (of a running one).</summary>
+    private void StartStreams()
+    {
+        _stream?.Cancel();
+        _stream = null;
+        if (_id is not { } id || _details is not { } details)
+        {
+            return;
+        }
+
+        var stream = _stream = new CancellationTokenSource();
+        if (_tabs.SelectedItem == _logsTab)
+        {
+            _logs.Clear();
+            _logs.ShowTimes = _logTimes.IsChecked == true;
+            _ = StreamLogsAsync(id, details.Info.IsRunning, stream.Token);
+        }
+        else if (_tabs.SelectedItem == _statsTab)
+        {
+            foreach (var chart in new[] { _cpu, _memory, _network, _disk })
+            {
+                chart.Clear();
+            }
+
+            _lastStats = null;
+            _statsNote.Text = details.Info.IsRunning ? "Werte der letzten Minute, jede Sekunde neu." : "Der Container läuft nicht – Statistiken gibt es nur von laufenden Containern.";
+            if (details.Info.IsRunning)
+            {
+                _ = StreamStatsAsync(id, stream.Token);
+            }
+        }
+        else if (_tabs.SelectedItem == _terminalTab && _session is null && details.Info.IsRunning && AccessGuard.CanChange)
+        {
+            _ = OpenTerminalAsync();
+        }
+    }
+
+    private async Task StreamLogsAsync(string id, bool follow, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ContainerService.ReadLogsAsync(id, follow, lines => Dispatcher.UIThread.Post(() =>
+            {
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    _logs.Append(lines);
+                }
+            }), cancellationToken: cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (BusinessException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            Ui.Post(() => _message.Show(exception.Message, InfoSeverity.Warning));
+        }
+    }
+
+    private async Task StreamStatsAsync(string id, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await ContainerService.WatchStatsAsync(id, stats => Dispatcher.UIThread.Post(() =>
+            {
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    AddStats(stats);
+                }
+            }), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (BusinessException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            Ui.Post(() => _statsNote.Text = exception.Message);
+        }
+    }
+
+    /// <summary>Ends the streams and empties the charts (the pictures fill them with a minute of their own).</summary>
+    internal void ClearStats()
+    {
+        _stream?.Cancel();
+        _stream = null;
+        foreach (var chart in new[] { _cpu, _memory, _network, _disk })
+        {
+            chart.Clear();
+        }
+
+        _lastStats = null;
+    }
+
+    /// <summary>A measurement into the charts (network and disk as rates since the last one).</summary>
+    internal void AddStats(ContainerStats stats)
+    {
+        _cpu.Add(stats.CpuPercent);
+        _memory.Minimum = Math.Max(1, stats.MemoryLimit > 0 ? Math.Min(stats.MemoryLimit, stats.MemoryUsage * 2) : stats.MemoryUsage);
+        _memory.Add(stats.MemoryUsage);
+        if (_lastStats is { } last)
+        {
+            var seconds = Math.Max(0.5, (stats.Read - last.Read).TotalSeconds);
+            _network.Add(Math.Max(0, stats.NetworkReceived + stats.NetworkSent - last.NetworkReceived - last.NetworkSent) / seconds);
+            _disk.Add(Math.Max(0, stats.BlockRead + stats.BlockWritten - last.BlockRead - last.BlockWritten) / seconds);
+        }
+
+        _lastStats = stats;
+        _statsNote.Text = $"{stats.Processes} Prozesse · {Ui.FormatSize(stats.MemoryUsage)} von {Ui.FormatSize(stats.MemoryLimit)} Speicher ({stats.MemoryPercent:0.#} %) · " +
+                          $"Netzwerk gesamt ↓ {Ui.FormatSize(stats.NetworkReceived)} ↑ {Ui.FormatSize(stats.NetworkSent)}";
+    }
+
+    private async Task OpenTerminalAsync()
+    {
+        if (_id is not { } id || _session is not null)
+        {
+            return;
+        }
+
+        _connectButton.IsEnabled = false;
+        _terminal.Buffer.Feed("\u001b[2J\u001b[H");
+        try
+        {
+            var session = await ContainerService.OpenTerminalAsync(id, _terminalCommand.Text ?? "", Math.Max(20, _terminal.Columns), Math.Max(5, _terminal.Rows));
+            _session = session;
+            _disconnectButton.IsEnabled = true;
+            _terminal.Focus();
+            _ = PumpAsync(session);
+        }
+        catch (BusinessException exception)
+        {
+            _message.Show(exception.Message, InfoSeverity.Error);
+            _connectButton.IsEnabled = _details?.Info.IsRunning == true;
+        }
+    }
+
+    /// <summary>What the program in the container prints goes to the terminal until it ends.</summary>
+    private async Task PumpAsync(ContainerTerminal session)
+    {
+        var buffer = new byte[16384];
+        try
+        {
+            int read;
+            while ((read = await session.Stream.ReadAsync(buffer)) > 0)
+            {
+                _terminal.Receive(buffer[..read]);
+            }
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException or OperationCanceledException)
+        {
+        }
+
+        Ui.Post(() =>
+        {
+            if (_session == session)
+            {
+                _session = null;
+                _terminal.Receive(Encoding.UTF8.GetBytes("\r\n\u001b[2m[Verbindung beendet]\u001b[0m\r\n"));
+                _disconnectButton.IsEnabled = false;
+                _connectButton.IsEnabled = _details?.Info.IsRunning == true && AccessGuard.CanChange;
+            }
+        });
+        await session.DisposeAsync();
+    }
+
+    private static async Task WriteAsync(ContainerTerminal session, byte[] bytes)
+    {
+        try
+        {
+            await session.Stream.WriteAsync(bytes);
+            await session.Stream.FlushAsync();
+        }
+        catch (Exception exception) when (exception is IOException or ObjectDisposedException)
+        {
+        }
+    }
+
+    private static async Task ResizeAsync(ContainerTerminal session, int columns, int rows)
+    {
+        try
+        {
+            await session.ResizeAsync(columns, rows);
+        }
+        catch (BusinessException)
+        {
+        }
+    }
+
+    private async Task CloseTerminalAsync()
+    {
+        if (_session is not { } session)
+        {
+            return;
+        }
+
+        _session = null;
+        await session.DisposeAsync();
+        _disconnectButton.IsEnabled = false;
+        _connectButton.IsEnabled = _details?.Info.IsRunning == true && AccessGuard.CanChange;
+    }
+
+    private async Task RenameAsync()
+    {
+        if (_details is not { } details)
+        {
+            return;
+        }
+
+        var name = (_name.Text ?? "").Trim();
+        FormErrors.ShowError(this, null, "");
+        if (name == details.Info.Name)
+        {
+            _message.Show("Nichts geändert.", InfoSeverity.Info);
+            return;
+        }
+
+        try
+        {
+            await ContainerService.RenameAsync(details.Info.Id, name);
+            _message.Show($"Der Container heißt jetzt „{name}“.", InfoSeverity.Success);
+            await LoadAsync(keepTab: true);
+        }
+        catch (BusinessException exception)
+        {
+            PageLayout.ShowError(this, _tabs, _message, exception);
+        }
+    }
+
+    private async Task ActAsync(Func<IReadOnlyList<string>, Task> action, string done)
+    {
+        if (_details is not { } details)
+        {
+            return;
+        }
+
+        try
+        {
+            await action([details.Info.Id]);
+            _message.Show($"„{details.Info.Name}“ wurde {done}.", InfoSeverity.Success);
+        }
+        catch (BusinessException exception)
+        {
+            _message.Show(exception.Message, InfoSeverity.Error);
+        }
+
+        await LoadAsync(keepTab: true);
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_details is not { } details)
+        {
+            return;
+        }
+
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Container löschen?",
+                $"„{details.Info.Name}“ wird gelöscht{(details.Info.IsRunning ? " – er wird vorher gestoppt" : "")}. Volumes mit Namen bleiben erhalten, ebenso das Image.",
+                "Löschen", isDestructive: true))
+        {
+            return;
+        }
+
+        try
+        {
+            Leave();
+            await ContainerService.RemoveAsync([details.Info.Id]);
+            Closed?.Invoke(this, EventArgs.Empty);
+        }
+        catch (BusinessException exception)
+        {
+            _message.Show(exception.Message, InfoSeverity.Error);
+        }
+    }
+}

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 256 256">
+  <!-- ThixDock favicon / small icon (16-32 px): full-bleed petrol tile, three plain containers (the top one amber), the quay; no ribs, no crane. -->
+  <rect x="0" y="0" width="256" height="256" rx="60" fill="#0F7F9B"/>
+  <rect x="74" y="44" width="108" height="64" rx="10" fill="#FFC857"/>
+  <rect x="20" y="120" width="104" height="64" rx="10" fill="#FFFFFF"/>
+  <rect x="132" y="120" width="104" height="64" rx="10" fill="#FFFFFF"/>
+  <rect x="14" y="196" width="228" height="22" rx="11" fill="#0B3442"/>
+</svg>

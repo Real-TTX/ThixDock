@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!--
+    ThixDock app icon, full detail (48 px and larger): three shipping containers on a quay at the water, the top one still hanging on the
+    hook of a crane - a harbour that takes containers in and sends them out. A petrol tile, white containers and one in amber.
+    Geometry on a 256 grid; tools/render-icons.js renders the PNG, ICO and ICNS files from it.
+  -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#2FC4D8"/>
+      <stop offset="1" stop-color="#0E7490"/>
+    </linearGradient>
+    <linearGradient id="box" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E3F6F9"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#tile)"/>
+  <!-- the crane's cable and hook -->
+  <path d="M128 34V62" stroke="#0B3442" stroke-width="5" stroke-linecap="round"/>
+  <path d="M110 74L128 62L146 74" fill="none" stroke="#0B3442" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- the top container, lifted -->
+  <rect x="88" y="74" width="80" height="44" rx="7" fill="#FFC857"/>
+  <g stroke="#C98A12" stroke-width="4" stroke-linecap="round">
+    <path d="M104 84v24M118 84v24M132 84v24M146 84v24"/>
+  </g>
+  <rect x="156" y="84" width="4" height="24" rx="2" fill="#C98A12"/>
+  <!-- the two on the quay -->
+  <rect x="44" y="128" width="80" height="44" rx="7" fill="url(#box)"/>
+  <rect x="132" y="128" width="80" height="44" rx="7" fill="url(#box)"/>
+  <g stroke="#8CCFDB" stroke-width="4" stroke-linecap="round">
+    <path d="M60 138v24M74 138v24M88 138v24M102 138v24"/>
+    <path d="M148 138v24M162 138v24M176 138v24M190 138v24"/>
+  </g>
+  <!-- the quay and the water -->
+  <rect x="34" y="176" width="188" height="10" rx="5" fill="#0B3442"/>
+  <path d="M40 204c11-8 22-8 33 0s22 8 33 0 22-8 33 0 22 8 33 0 22-8 33 0" fill="none" stroke="#FFFFFF" stroke-opacity="0.55" stroke-width="6" stroke-linecap="round"/>
+</svg>

@@ -1,0 +1,99 @@
+namespace ThixDock.Core.Models;
+
+public enum ThemeChoice
+{
+    System = 0,
+    Light = 1,
+    Dark = 2,
+}
+
+/// <summary>The settings of this computer (settings.json). Only <see cref="Business.SettingsService"/> writes them.</summary>
+public sealed record AppSettings
+{
+    public static readonly IReadOnlyList<int> LogTailChoices = [100, 500, 1000, 5000, 0];
+    public static readonly IReadOnlyList<int> StopTimeoutChoices = [5, 10, 30, 60];
+
+    public ThemeChoice Theme { get; init; } = ThemeChoice.System;
+
+    // ---- Engine ---------------------------------------------------------------------------------------------------
+
+    /// <summary>The engine ThixDock shows (the key of an EngineTarget; empty: the first one that answers).</summary>
+    public string SelectedEngine { get; init; } = "";
+
+    /// <summary>The ThixDock engine starts with ThixDock (when it is set up).</summary>
+    public bool StartEngineWithApp { get; init; } = true;
+
+    /// <summary>The ThixDock engine stops when ThixDock ends ("Beenden").</summary>
+    public bool StopEngineOnExit { get; init; } = true;
+
+    /// <summary>Windows: the ThixDock engine answers on \\.\pipe\docker_engine (the docker program in a terminal reaches it) while that pipe is free.</summary>
+    public bool PublishEnginePipe { get; init; } = true;
+
+    /// <summary>macOS: CPUs of the ThixDock engine's virtual machine.</summary>
+    public int EngineCpus { get; init; } = 4;
+
+    /// <summary>macOS: memory of the ThixDock engine's virtual machine in GiB.</summary>
+    public int EngineMemoryGb { get; init; } = 8;
+
+    /// <summary>macOS: disk of the ThixDock engine's virtual machine in GiB.</summary>
+    public int EngineDiskGb { get; init; } = 100;
+
+    // ---- Containers -----------------------------------------------------------------------------------------------
+
+    /// <summary>How many lines of a log are read first (0: all).</summary>
+    public int LogTail { get; init; } = 500;
+
+    /// <summary>Seconds a container gets to stop before Docker kills it.</summary>
+    public int StopTimeoutSeconds { get; init; } = 10;
+
+    /// <summary>A notification when a container ends with an error that nobody stopped (TRAY-04).</summary>
+    public bool NotifyContainerFailures { get; init; } = true;
+
+    /// <summary>The address a published port opens in the browser (the computer of a remote engine has its own).</summary>
+    public string BrowserHost { get; init; } = "localhost";
+
+    // ---- Updates --------------------------------------------------------------------------------------------------
+
+    public bool CheckForUpdates { get; init; } = true;
+
+    /// <summary>Full auto update: install new versions without asking (on by default, the setup offers it).</summary>
+    public bool InstallUpdatesAutomatically { get; init; } = true;
+
+    // ---- Remembered -----------------------------------------------------------------------------------------------
+
+    /// <summary>Size of the main window (device-independent pixels).</summary>
+    public double WindowWidth { get; init; } = 1360;
+
+    public double WindowHeight { get; init; } = 860;
+
+    /// <summary>The menu at the left of the main window is folded to its icons.</summary>
+    public bool IsSidebarCollapsed { get; init; }
+
+    /// <summary>The secrets of this device (registry passwords), protected for this user (Windows DPAPI; macOS: the Keychain, here empty).</summary>
+    public IReadOnlyDictionary<string, string> ProtectedSecrets { get; init; } = new Dictionary<string, string>();
+
+    public CloudSettings Cloud { get; init; } = new();
+}
+
+/// <summary>The connection to MatCloud. The device token is stored protected (DPAPI / Keychain), not in here.</summary>
+public sealed record CloudSettings
+{
+    /// <summary>The address of the cloud, e.g. https://cloud.example.com. Empty = not connected.</summary>
+    public string ServerUrl { get; init; } = "";
+
+    public string UserName { get; init; } = "";
+
+    public string DisplayName { get; init; } = "";
+
+    public string DeviceName { get; init; } = "";
+
+    public long DeviceId { get; init; }
+
+    /// <summary>The highest revision of the account this computer has applied.</summary>
+    public long LastRevision { get; init; }
+
+    /// <summary>The device token, protected for this user (Windows DPAPI); on macOS it lives in the Keychain.</summary>
+    public string ProtectedToken { get; init; } = "";
+
+    public bool IsConnected => ServerUrl.Length > 0 && DeviceId > 0;
+}

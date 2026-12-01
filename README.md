@@ -31,9 +31,17 @@ Mit der ThixCloud (MatCloud) sind Verbindungen, Registries, Vorlagen und Stacks 
 |---|---|
 | ![Eine Shell im Container](docs/images/main-terminal-dark.png) | ![Image, Name, Ports, Umgebung, Volumes, Netzwerk](docs/images/main-run-light.png) |
 
-| Images | Engines |
+| Images | Schichten eines Images |
 |---|---|
-| ![Die Images mit Größe und Verwendung](docs/images/main-images-light.png) | ![ThixDock-Engine, die Engines dieses Computers und Verbindungen](docs/images/main-engines-light.png) |
+| ![Die Images mit Größe und Verwendung](docs/images/main-images-light.png) | ![Die Schichten von postgres:16-alpine](docs/images/main-image-layers-light.png) |
+
+| Engines | Eine Verbindung |
+|---|---|
+| ![ThixDock-Engine, die Engines dieses Computers und Verbindungen](docs/images/main-engines-light.png) | ![Eine SSH-Verbindung zu einem Server](docs/images/main-connection-light.png) |
+
+| Stacks | Ein Netzwerk |
+|---|---|
+| ![Compose-Stacks: gespeichert und in der Engine](docs/images/main-stacks-light.png) | ![Die Container im Netzwerk shop_default](docs/images/main-network-dark.png) |
 
 Alle Bilder in [`docs/images`](docs/images) gibt es hell und dunkel. Sie entstehen mit `ThixDock --snapshot` gegen die Demo-Engine (die Stacks „shop“ und „monitoring“).
 

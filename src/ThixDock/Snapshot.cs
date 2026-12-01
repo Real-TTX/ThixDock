@@ -43,8 +43,9 @@ internal static class Snapshot
     private static readonly string[] ThemedPictures =
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
-        "main-overview", "main-containers", "main-container", "main-logs", "main-stats", "main-terminal", "main-run", "main-images", "main-volumes",
-        "main-networks", "main-stacks", "main-templates", "main-engines", "main-registries", "main-settings", "main-engine-settings", "main-cloud",
+        "main-overview", "main-containers", "main-container", "main-logs", "main-stats", "main-terminal", "main-run", "main-images", "main-image", "main-image-layers",
+        "main-pull", "main-volumes", "main-volume", "main-networks", "main-network", "main-stacks", "main-stack", "main-templates", "main-template",
+        "main-engines", "main-connection", "main-registries", "main-registry", "main-settings", "main-engine-settings", "main-cloud",
         "main-cloud-code", "main-about", "main-folded", "toast",
     ];
 
@@ -247,6 +248,48 @@ internal static class Snapshot
             Settle(window, waitLonger: true);
             Save(window, folder, $"main-{name}-{theme}.png", report);
         }
+
+        // one of each kind opened: its details or its form
+        var postgres = Task.Run(() => ImageService.ListAsync()).GetAwaiter().GetResult().First(image => image.Tags.Contains("postgres:16-alpine")).Id;
+        var connection = ConnectionService.List().First(candidate => candidate.Name == "Webserver").Id;
+        var registry = RegistryService.List().First(candidate => candidate.Server == "ghcr.io").Id;
+        foreach (var (name, show) in new (string, Action)[]
+                 {
+                     ("image", () => window.ShowImages(postgres)),
+                     ("image-layers", () => window.ImagesPage.Details.ShowTab(Pages.ImageDetailView.LayersTab)),
+                     ("pull", () => window.ImagesPage.ShowPull("redis:7.4-alpine")),
+                     ("volume", () => window.ShowVolumes("shop_db-data")),
+                     ("network", () =>
+                     {
+                         window.ShowNetworks(Task.Run(() => NetworkService.ListAsync()).GetAwaiter().GetResult().First(network => network.Name == "shop_default").Id);
+                         window.NetworksPage.Details.ShowTab(Pages.NetworkDetailView.ContainersTab);
+                     }),
+                     ("stack", () => window.ShowStacks("blog")),
+                     ("template", () => window.ShowNewTemplate(SampleData.RunSpec, "Statische Website (Kopie)")),
+                     ("connection", () =>
+                     {
+                         window.ShowEngines();
+                         window.EnginesPage.ShowConnection(connection);
+                     }),
+                     ("registry", () =>
+                     {
+                         window.ShowRegistries();
+                         window.RegistriesPage.ShowAccount(registry);
+                     }),
+                 })
+        {
+            show();
+            Settle(window, waitLonger: true);
+            Save(window, folder, $"main-{name}-{theme}.png", report);
+        }
+
+        window.ImagesPage.ShowList();
+        window.VolumesPage.ShowList();
+        window.NetworksPage.ShowList();
+        window.StacksPage.ShowList();
+        window.TemplatesPage.ShowList();
+        window.EnginesPage.ShowList();
+        window.RegistriesPage.ShowList();
 
         window.ShowSettings(Pages.SettingsPage.GeneralTab);
         Settle(window);

@@ -6,7 +6,8 @@ namespace ThixDock.Controls;
 /// <summary>
 /// The row of buttons below a list or form: left-aligned, in one line, from positive to negative.
 /// A button with <c>controls:ActionBar.Separated="True"</c> (delete) gets a clear gap before it.
-/// In a narrow window the buttons continue on the next line (order unchanged).
+/// When the words do not fit in one line, the buttons that are not primary show only their icon, from the right, just as many as needed (their
+/// words become the tooltip and the name for screen readers) – the row stays one line (UI rule). Only when even that does not fit, the buttons continue on the next line (order unchanged).
 /// </summary>
 public sealed class ActionBar : Panel
 {
@@ -39,11 +40,17 @@ public sealed class ActionBar : Panel
 
     public static void SetSeparated(Control element, bool value) => element.SetValue(SeparatedProperty, value);
 
+    private readonly Dictionary<Button, (double Full, double Icon)> _widths = [];
+
+    /// <summary>How many buttons show only their icon right now (tests).</summary>
+    public int CompactCount { get; private set; }
+
     protected override Size MeasureOverride(Size availableSize)
     {
-        foreach (var child in VisibleChildren())
+        MeasureChildren();
+        if (!double.IsInfinity(availableSize.Width))
         {
-            child.Measure(Size.Infinity);
+            FitInOneLine(availableSize.Width);
         }
 
         var lines = Layout(availableSize.Width);
@@ -65,6 +72,84 @@ public sealed class ActionBar : Panel
         }
 
         return finalSize;
+    }
+
+    private void MeasureChildren()
+    {
+        foreach (var child in VisibleChildren())
+        {
+            child.Measure(Size.Infinity);
+        }
+    }
+
+    /// <summary>
+    /// The buttons that are not primary lose their words from the right, one by one, until the row fits – with the widths each button had with and
+    /// without words (remembered, so the choice is the same at every pass and nothing flips back and forth).
+    /// </summary>
+    private void FitInOneLine(double available)
+    {
+        var primary = Application.Current?.TryGetResource("MatButton.Primary", null, out var theme) == true ? theme : null;
+        var children = VisibleChildren().ToList();
+        var candidates = new List<(Button Button, IconLabel Label)>();
+        foreach (var child in children)
+        {
+            if (child is Button { Content: IconLabel label } button && !(primary is not null && ReferenceEquals(button.Theme, primary)))
+            {
+                var known = _widths.GetValueOrDefault(button, (0, 44));
+                _widths[button] = label.IsTextVisible ? (button.DesiredSize.Width, known.Item2) : (known.Item1, button.DesiredSize.Width);
+                candidates.Add((button, label));
+            }
+        }
+
+        double WidthOf(Control child, bool compact) => child is Button button && _widths.TryGetValue(button, out var widths) && widths.Full > 0
+            ? compact ? widths.Icon : widths.Full
+            : child.DesiredSize.Width;
+
+        var compactSet = new HashSet<Button>();
+        double Total()
+        {
+            double total = 0;
+            for (var index = 0; index < children.Count; index++)
+            {
+                var child = children[index];
+                total += (index == 0 ? 0 : GetSeparated(child) ? Separation : Spacing) + WidthOf(child, child is Button button && compactSet.Contains(button));
+            }
+
+            return total;
+        }
+
+        for (var index = candidates.Count - 1; index >= 0 && Total() > available; index--)
+        {
+            compactSet.Add(candidates[index].Button);
+        }
+
+        var changed = false;
+        foreach (var (button, label) in candidates)
+        {
+            var showText = !compactSet.Contains(button);
+            if (label.IsTextVisible != showText)
+            {
+                label.IsTextVisible = showText;
+                changed = true;
+            }
+
+            if (!showText && ToolTip.GetTip(button) is null)
+            {
+                ToolTip.SetTip(button, label.Text);
+                Avalonia.Automation.AutomationProperties.SetName(button, label.Text);
+            }
+        }
+
+        CompactCount = compactSet.Count;
+        if (changed)
+        {
+            MeasureChildren();
+            foreach (var (button, label) in candidates)
+            {
+                var known = _widths[button];
+                _widths[button] = label.IsTextVisible ? (button.DesiredSize.Width, known.Icon) : (known.Full, button.DesiredSize.Width);
+            }
+        }
     }
 
     private List<Line> Layout(double availableWidth)

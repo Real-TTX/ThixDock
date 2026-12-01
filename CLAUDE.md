@@ -29,15 +29,16 @@ ThixScribe.
   "monitoring", single containers, images, volumes, networks, logs, stats, a tiny shell): `CoreTests` (containers, run, images, volumes, networks,
   stacks, connections, registries, templates, the permission checks, the JSON streams, .dockerignore, the Alpine release file), `SyncTests` (two
   computers against `FakeCloud`), `UiTests` (title bar, the container list with toolbar and grouping, buttons, the run form with its errors, the
-  details with logs, stats, terminal and inspect, every page light/dark with the keys, the snapshot, version, tray, colours, the copies) and
+  details with logs, stats, terminal and inspect, every page light/dark with the keys, the snapshot, version, tray, colours, the copies), the page
+  tests `ImagesPageTests`, `VolumesNetworksPageTests`, `StacksTemplatesPageTests`, `EnginesRegistriesPageTests` and
   `PlatformTests` (setup, autostart, updates); `EngineEndToEndTests` (opt-in, only reading calls) runs the client against a real engine:
   `THIXDOCK_E2E_ENGINE=npipe:////./pipe/docker_engine` (or unix://, tcp://, ssh://). `THIXDOCK_SCREENSHOTS=<folder>` keeps the screenshots. Tests never touch a real engine, WSL,
   the Keychain, the registry or LaunchAgents (`TestData`).
 - `THIXDOCK_DEMO=1` lists the demo engine in a development run (pictures, trying the UI without Docker).
 - **Snapshots:** `dotnet run --project src/ThixDock -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) against
   the demo engine with `SampleData` (connections, registries, templates, the stack "blog") and pinned clock 30.11.2026 14:32, version 1.0.0,
-  computer ANNA-PC: `setup-*`, `main-{overview,containers,container,logs,stats,terminal,run,images,volumes,networks,stacks,templates,engines,
-  registries,settings,engine-settings,cloud,cloud-code,about,folded}`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs`
+  computer ANNA-PC: `setup-*`, `main-{overview,containers,container,logs,stats,terminal,run,images,image,image-layers,pull,volumes,volume,
+  networks,network,stacks,stack,templates,template,engines,connection,registries,registry,settings,engine-settings,cloud,cloud-code,about,folded}`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs`
   (and `FileNames`) – and look at the pictures.
 - `ThixDock.exe --self-test <report>` checks the published (trimmed) program: JSON, SQLite, the Docker client against the demo engine (run,
   logs, stats, terminal), the token store, COM shortcut, every window. CI runs it after every Windows publish.
@@ -82,11 +83,15 @@ src/ThixDock          (Avalonia app)
   MainWindow           MatTitleBar (the engine shown in the middle: state, version, a menu to switch), MatNav: Übersicht, Container, Images, Volumes,
                        Netzwerke, Stacks, Vorlagen, Engines, Registries, Einstellungen; foot: cloud state, version = About; IEnginePage.Refresh (F5)
   Pages/               OverviewPage, ContainersPage (+ ContainerDetailView: tabs Übersicht | Logs | Statistik | Terminal | Inspect; RunForm +
-                       RunSpecEditor: tabs Allgemein | Ports | Umgebung | Volumes | Netzwerk | Erweitert), ImagesPage, VolumesPage, NetworksPage,
-                       StacksPage, TemplatesPage, EnginesPage, RegistriesPage, SettingsPage (Allgemein | Engine | Container | Cloud | Updates |
+                       RunSpecEditor: tabs Allgemein | Ports | Umgebung | Volumes | Netzwerk | Erweitert), ImagesPage (+ ImageDetailView: Übersicht |
+                       Schichten | Inspect; PullForm, TagForm, BuildForm, HubSearchView), VolumesPage (+ VolumeDetailView: Übersicht | Inspect;
+                       VolumeForm: Allgemein | Optionen | Labels; VolumePruneDialog), NetworksPage (+ NetworkDetailView: Übersicht | Container |
+                       Inspect; NetworkForm: Allgemein | Adressen | Labels), StacksPage (+ StackForm: Allgemein | Compose | Umgebung | Container |
+                       Ausgabe), TemplatesPage (+ TemplateForm: Vorlage + the tabs of RunSpecEditor), EnginesPage (+ ThixEngineCard, ConnectionForm:
+                       Allgemein | Zugang), RegistriesPage (+ RegistryForm), SettingsPage (Allgemein | Engine | Container | Cloud | Updates |
                        Erweitert), AboutPage
   Controls/            ListToolbar (search, filter, sort, extras), DataTable (+ TableColumn, TableGroup, Pager; cells Text/TwoLines/Badge),
-                       PageLayout (List, Form, Header, Tab, buttons, ShowError) + FormFields, RowsEditor (+ Editors: KeyValues, Ports, Mounts),
+                       PageLayout (List, Form, Header, Tab, buttons, ShowError) + FormFields, ActionBar (one line: buttons lose their words from the right when needed), RowsEditor (+ Editors: KeyValues, Ports, Mounts),
                        StatePill, LogView (AvaloniaEdit), LineChart, TerminalView + TerminalKeys (ThixGate's), SegmentedBar, StatTile, TilePanel,
                        BarChart, ChartPaint, DataColors, ActionBar, IconLabel, InfoBar, FormErrors
   Tray/ Setup/ Dialogs/  TrayIcon (the engine, start/stop the ThixDock engine, running containers, run a container), ThixDockSetup, ConfirmDialog,

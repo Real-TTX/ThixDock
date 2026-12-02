@@ -146,6 +146,9 @@ public sealed class StacksPage : UserControl, IEnginePage
         }
     }
 
+    /// <summary>The window shows another page or went to the tray: the log of the stack shown ends until the page is shown again.</summary>
+    public void Leave() => _form.Suspend();
+
     public void ShowList()
     {
         _form.Leave();

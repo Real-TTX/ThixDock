@@ -155,8 +155,8 @@ public sealed record ContainerStats
     public double MemoryPercent => MemoryLimit > 0 ? 100.0 * MemoryUsage / MemoryLimit : 0;
 }
 
-/// <summary>One line of a container's log.</summary>
-public sealed record LogLine(DateTimeOffset? Time, string Text, bool IsError);
+/// <summary>One line of a container's log; <see cref="Source"/> names where it comes from in a merged log (the service of a stack), else empty.</summary>
+public sealed record LogLine(DateTimeOffset? Time, string Text, bool IsError, string Source = "");
 
 /// <summary>An image in the list (docker images).</summary>
 public sealed record ImageInfo

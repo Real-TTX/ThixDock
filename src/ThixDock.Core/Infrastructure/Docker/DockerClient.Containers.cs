@@ -197,10 +197,17 @@ internal sealed partial class DockerClient
     /// <summary>
     /// docker logs: the last <paramref name="tail"/> lines (0: all), then – with <paramref name="follow"/> – every new one until the token ends it.
     /// Without a terminal (Tty) Docker frames stdout and stderr (8 bytes: stream, 0, 0, 0, length); with one it sends the plain text.
+    /// With <paramref name="since"/> only the lines from that moment on (a container that starts again: what it writes now).
     /// </summary>
-    public async Task ReadLogsAsync(string id, int tail, bool tty, bool follow, Action<IReadOnlyList<LogLine>> onLines, CancellationToken cancellationToken)
+    public async Task ReadLogsAsync(string id, int tail, bool tty, bool follow, Action<IReadOnlyList<LogLine>> onLines, CancellationToken cancellationToken,
+        DateTimeOffset? since = null)
     {
         var path = $"containers/{Escape(id)}/logs?stdout=true&stderr=true&timestamps=true&follow={(follow ? "true" : "false")}&tail={(tail > 0 ? tail.ToString(CultureInfo.InvariantCulture) : "all")}";
+        if (since is { } from)
+        {
+            path += $"&since={UnixTime(from)}";
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, path);
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
@@ -232,6 +239,14 @@ internal sealed partial class DockerClient
         }
 
         Deliver(splitter.Flush(), onLines);
+    }
+
+    /// <summary>A moment as the Engine API takes it in "since": seconds since 1970 with nine digits of fraction ("1764513120.250000000").</summary>
+    internal static string UnixTime(DateTimeOffset time)
+    {
+        var ticks = time.UtcTicks - DateTimeOffset.UnixEpoch.UtcTicks;
+        var seconds = Math.DivRem(ticks, TimeSpan.TicksPerSecond, out var rest);
+        return $"{seconds.ToString(CultureInfo.InvariantCulture)}.{(rest * 100).ToString("D9", CultureInfo.InvariantCulture)}";
     }
 
     private static void Deliver(List<LogLine> lines, Action<IReadOnlyList<LogLine>> onLines)

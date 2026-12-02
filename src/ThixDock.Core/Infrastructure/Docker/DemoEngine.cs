@@ -25,6 +25,9 @@ internal sealed partial class DemoEngine : IDockerTransport
     private readonly List<Channel<string>> _eventListeners = [];
     private readonly Dictionary<string, string> _execs = [];
     private int _counter = 100;
+    private int _statsRequests;
+    private int _statsRunning;
+    private int _mostStatsAtOnce;
 
     public DemoEngine()
     {
@@ -256,6 +259,11 @@ internal sealed partial class DemoEngine : IDockerTransport
         var post = method == HttpMethod.Post;
         var delete = method == HttpMethod.Delete;
         await Task.Yield();
+        if (get && parts is ["containers", _, "stats"] && query["stream"] == "false")
+        {
+            await MeasureAsync(cancellationToken);
+        }
+
         lock (_gate)
         {
             switch (parts)
@@ -282,7 +290,7 @@ internal sealed partial class DemoEngine : IDockerTransport
                 case ["containers", var id, "json"] when get:
                     return Find(id) is { } inspected ? Json(inspected.Inspect(this)) : NoSuchContainer(id);
                 case ["containers", var id, "logs"] when get:
-                    return Find(id) is { } logged ? StreamOf(new MemoryStream(Logs(logged, query["tail"])), "application/vnd.docker.multiplexed-stream") : NoSuchContainer(id);
+                    return Find(id) is { } logged ? StreamOf(new MemoryStream(Logs(logged, query["tail"], query["since"])), "application/vnd.docker.multiplexed-stream") : NoSuchContainer(id);
                 case ["containers", var id, "stats"] when get:
                     return Find(id) is { } measured
                         ? query["stream"] == "false" ? Json(Stats(measured, 0)) : StreamOf(StatsStream(measured, cancellationToken))
@@ -660,9 +668,15 @@ internal sealed partial class DemoEngine : IDockerTransport
     }
 
     /// <summary>The log of a container: what such a program would write, ending at "now" (multiplexed frames, stdout and a little stderr).</summary>
-    private static byte[] Logs(DemoContainer container, string? tail)
+    private static byte[] Logs(DemoContainer container, string? tail, string? since = null)
     {
         var lines = DemoLog(container);
+        if (double.TryParse(since, NumberStyles.Float, CultureInfo.InvariantCulture, out var seconds))
+        {
+            var from = DateTimeOffset.UnixEpoch.AddTicks((long)(seconds * TimeSpan.TicksPerSecond));
+            lines = lines.Where(line => line.Time >= from).ToList();
+        }
+
         if (int.TryParse(tail, out var count) && count > 0 && count < lines.Count)
         {
             lines = lines[^count..];
@@ -721,7 +735,9 @@ internal sealed partial class DemoEngine : IDockerTransport
         {
             for (var index = 0; index < 30; index++)
             {
-                lines.Add((end.AddMinutes(-(30 - index) * 7), $"level=info msg=\"{container.Name}: request handled\" duration={(index % 7 + 2) * 3}ms", false));
+                // coloured like most programs write their level (ANSI SGR): green info, a yellow warning now and then
+                var level = index % 9 == 4 ? "\u001b[1;33mwarn\u001b[0m" : "\u001b[32minfo\u001b[0m";
+                lines.Add((end.AddMinutes(-(30 - index) * 7), $"level={level} msg=\"{container.Name}: request handled\" duration={(index % 7 + 2) * 3}ms", false));
             }
         }
 
@@ -750,6 +766,37 @@ internal sealed partial class DemoEngine : IDockerTransport
             },
             ["pids_stats"] = new JsonObject { ["current"] = running ? seed % 20 + 1 : 0 },
         };
+    }
+
+    /// <summary>How long one measurement (stats?stream=false) takes – a real engine needs one or two seconds (tests).</summary>
+    public TimeSpan StatsDelay { get; set; }
+
+    /// <summary>How many measurements were asked for (tests).</summary>
+    public int StatsRequests => _statsRequests;
+
+    /// <summary>The most measurements that ran at the same time (tests).</summary>
+    public int MostStatsAtOnce => _mostStatsAtOnce;
+
+    private async Task MeasureAsync(CancellationToken cancellationToken)
+    {
+        Interlocked.Increment(ref _statsRequests);
+        var running = Interlocked.Increment(ref _statsRunning);
+        int most;
+        while (running > (most = Volatile.Read(ref _mostStatsAtOnce)) && Interlocked.CompareExchange(ref _mostStatsAtOnce, running, most) != most)
+        {
+        }
+
+        try
+        {
+            if (StatsDelay > TimeSpan.Zero)
+            {
+                await Task.Delay(StatsDelay, cancellationToken);
+            }
+        }
+        finally
+        {
+            Interlocked.Decrement(ref _statsRunning);
+        }
     }
 
     private static Stream StatsStream(DemoContainer container, CancellationToken cancellationToken)

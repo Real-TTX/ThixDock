@@ -518,12 +518,16 @@ public static partial class ContainerService
 
     // ---- Logs, stats, terminal -------------------------------------------------------------------------------------------
 
-    /// <summary>The log of a container: the last lines of the settings (0: all), with <paramref name="follow"/> every new one until the token ends it.</summary>
-    public static async Task ReadLogsAsync(string id, bool follow, Action<IReadOnlyList<LogLine>> onLines, int? tail = null, CancellationToken cancellationToken = default)
+    /// <summary>
+    /// The log of a container: the last lines of the settings (0: all), with <paramref name="follow"/> every new one until the token ends it (or
+    /// the container stops). With <paramref name="since"/> only what it wrote from that moment on.
+    /// </summary>
+    public static async Task ReadLogsAsync(string id, bool follow, Action<IReadOnlyList<LogLine>> onLines, int? tail = null, CancellationToken cancellationToken = default,
+        DateTimeOffset? since = null)
     {
         var details = await GetAsync(id, cancellationToken);
         var lines = tail ?? SettingsService.Get().LogTail;
-        await EngineService.UseAsync(client => client.ReadLogsAsync(id, lines, details.Tty, follow, onLines, cancellationToken), cancellationToken);
+        await EngineService.UseAsync(client => client.ReadLogsAsync(id, lines, details.Tty, follow, onLines, cancellationToken, since), cancellationToken);
     }
 
     /// <summary>docker stats of one container until the token ends it.</summary>
@@ -533,6 +537,53 @@ public static partial class ContainerService
     /// <summary>One measurement (the list's CPU and memory).</summary>
     public static Task<ContainerStats> GetStatsAsync(string id, CancellationToken cancellationToken = default) =>
         EngineService.UseAsync(client => client.GetStatsAsync(id, cancellationToken), cancellationToken);
+
+    /// <summary>How many measurements of <see cref="MeasureAsync"/> run at the same time (a real engine needs one or two seconds for each).</summary>
+    public const int MaxMeasurementsAtOnce = 4;
+
+    /// <summary>
+    /// One measurement of each container of <paramref name="ids"/> (the running ones of the list): at most <see cref="MaxMeasurementsAtOnce"/> at a
+    /// time, in the order given (the rows shown first); each goes to <paramref name="onStats"/> as soon as it is there. A container that stopped or
+    /// went meanwhile is left out; an engine that does not answer ends the round with its message.
+    /// </summary>
+    public static async Task MeasureAsync(IReadOnlyList<string> ids, Action<string, ContainerStats> onStats, CancellationToken cancellationToken = default)
+    {
+        var queue = new Queue<string>(ids.Distinct());
+        var failures = 0;
+        BusinessException? last = null;
+
+        async Task WorkAsync()
+        {
+            while (true)
+            {
+                string? id;
+                lock (queue)
+                {
+                    if (!queue.TryDequeue(out id))
+                    {
+                        return;
+                    }
+                }
+
+                try
+                {
+                    onStats(id, await GetStatsAsync(id, cancellationToken));
+                }
+                catch (BusinessException exception)
+                {
+                    Interlocked.Increment(ref failures);
+                    last = exception;
+                }
+            }
+        }
+
+        var count = queue.Count;
+        await Task.WhenAll(Enumerable.Range(0, Math.Min(MaxMeasurementsAtOnce, count)).Select(_ => WorkAsync()));
+        if (count > 0 && failures == count && last is not null)
+        {
+            throw last;
+        }
+    }
 
     /// <summary>The shells tried for the terminal, in this order (bash first: it has the nicer line editing).</summary>
     public static IReadOnlyList<string> Shells { get; } = ["/bin/bash", "/bin/sh", "/bin/ash"];

@@ -28,4 +28,7 @@ public static class DataPalette
     public const string LabelOnDarkFill = "#ffffff";
 
     public static PaletteColor Get(int index) => Colors[Math.Clamp(index, 0, Colors.Count - 1)];
+
+    /// <summary>How many colours the palette has (things beyond it start over).</summary>
+    public static int Count => Colors.Count;
 }

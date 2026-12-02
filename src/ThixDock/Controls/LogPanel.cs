@@ -1,0 +1,73 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+
+namespace ThixDock.Controls;
+
+/// <summary>
+/// A log with its bar (one code base for every live log: a container's, a stack's): Suchen (Strg+F), Zeiten zeigen, Mitlaufen, Kopieren (the plain
+/// text), Leeren – above the <see cref="LogView"/>. Showing the times reads the log again: <see cref="TimesChanged"/> tells the page.
+/// </summary>
+public sealed class LogPanel : DockPanel
+{
+    private readonly LogView _view;
+    private readonly CheckBox _times = new() { Content = "Zeiten zeigen" };
+    private readonly CheckBox _follow = new() { Content = "Mitlaufen", IsChecked = true };
+    private readonly Button _copy = PageLayout.Button("copy", "Kopieren");
+    private readonly Button _clear = PageLayout.Button("x", "Leeren");
+    private readonly Button _search = PageLayout.Button("search", "Suchen");
+
+    public LogPanel(string name)
+    {
+        _view = new LogView(name);
+        _times.IsCheckedChanged += (_, _) =>
+        {
+            _view.ShowTimes = ShowTimes;
+            TimesChanged?.Invoke(this, EventArgs.Empty);
+        };
+        _follow.IsCheckedChanged += (_, _) => _view.Follow = _follow.IsChecked == true;
+        _copy.Click += async (_, _) => await Ui.CopyTextAsync(this, _view.Text);
+        _clear.Click += (_, _) => _view.Clear();
+        ToolTip.SetTip(_search, $"{Ui.CommandKey.Name}+F");
+        _search.Click += (_, _) =>
+        {
+            _view.Editor.Focus();
+            AvaloniaEdit.Search.SearchPanel.Install(_view.Editor).Open();
+        };
+
+        var bar = new WrapPanel { Margin = new Thickness(0, 12, 0, 10), Orientation = Orientation.Horizontal };
+        foreach (var control in new Control[] { _search, _times, _follow, _copy, _clear })
+        {
+            control.Margin = new Thickness(0, 0, 12, 0);
+            control.VerticalAlignment = VerticalAlignment.Center;
+            bar.Children.Add(control);
+        }
+
+        SetDock(bar, Dock.Top);
+        Children.Add(bar);
+        Children.Add(_view);
+    }
+
+    /// <summary>"Zeiten zeigen" was switched: the page reads the log again (with or without the times).</summary>
+    public event EventHandler? TimesChanged;
+
+    public LogView View => _view;
+
+    public CheckBox TimesBox => _times;
+
+    public CheckBox FollowBox => _follow;
+
+    public Button CopyButton => _copy;
+
+    public Button ClearButton => _clear;
+
+    /// <summary>Whether the times stand in front of the lines.</summary>
+    public bool ShowTimes => _times.IsChecked == true;
+
+    /// <summary>Empties the log for a new reading, with the times as the box says.</summary>
+    public void Restart()
+    {
+        _view.Clear();
+        _view.ShowTimes = ShowTimes;
+    }
+}

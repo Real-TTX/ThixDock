@@ -47,9 +47,7 @@ public sealed class ContainerDetailView : UserControl
     private readonly StackPanel _networks = new() { Spacing = 4 };
     private readonly StackPanel _mounts = new() { Spacing = 4 };
     private readonly StackPanel _environment = new() { Spacing = 2 };
-    private readonly LogView _logs = new("Logs");
-    private readonly CheckBox _logTimes = new() { Content = "Zeiten zeigen" };
-    private readonly CheckBox _logFollow = new() { Content = "Mitlaufen", IsChecked = true };
+    private readonly LogPanel _logPanel = new("Logs");
     private readonly LineChart _cpu = new() { Label = "CPU", ColorIndex = 0, Minimum = 100 };
     private readonly LineChart _memory = new() { Label = "Arbeitsspeicher", ColorIndex = 6 };
     private readonly LineChart _network = new() { Label = "Netzwerk (empfangen + gesendet pro Sekunde)", ColorIndex = 2 };
@@ -81,7 +79,8 @@ public sealed class ContainerDetailView : UserControl
         this.Use(BackgroundProperty, "Mat.Surface");
         AutomationProperties.SetName(_name, "Name");
         _overviewTab = PageLayout.Tab("Übersicht", BuildOverview());
-        _logsTab = PageLayout.Tab("Logs", BuildLogs(), scroll: false);
+        _logPanel.TimesChanged += (_, _) => StartStreams();
+        _logsTab = PageLayout.Tab("Logs", _logPanel, scroll: false);
         _statsTab = PageLayout.Tab("Statistik", BuildStats());
         _terminalTab = PageLayout.Tab("Terminal", BuildTerminal(), scroll: false);
         _filesTab = PageLayout.Tab("Dateien", _files, scroll: false);
@@ -166,7 +165,9 @@ public sealed class ContainerDetailView : UserControl
 
     public MatFacts Facts => _facts;
 
-    public LogView Logs => _logs;
+    public LogView Logs => _logPanel.View;
+
+    public LogPanel LogPanel => _logPanel;
 
     public TerminalView Terminal => _terminal;
 
@@ -202,7 +203,7 @@ public sealed class ContainerDetailView : UserControl
         _title.Text = "Container";
         _subtitle.Text = "";
         _message.Hide();
-        _logs.Clear();
+        _logPanel.View.Clear();
         _terminal.Buffer.Feed("\u001b[2J\u001b[H");
         _tabs.SelectedItem = _overviewTab;
         _ = LoadAsync(keepTab: false);
@@ -472,40 +473,6 @@ public sealed class ContainerDetailView : UserControl
         return new Border { Child = new StackPanel { Children = { header, content } } }.Themed("MatCard");
     }
 
-    private Control BuildLogs()
-    {
-        _logTimes.IsCheckedChanged += (_, _) =>
-        {
-            _logs.ShowTimes = _logTimes.IsChecked == true;
-            StartStreams();
-        };
-        _logFollow.IsCheckedChanged += (_, _) => _logs.Follow = _logFollow.IsChecked == true;
-        var copy = PageLayout.Button("copy", "Kopieren");
-        copy.Click += async (_, _) => await Ui.CopyTextAsync(this, _logs.Text);
-        var clear = PageLayout.Button("x", "Leeren");
-        clear.Click += (_, _) => _logs.Clear();
-        var search = PageLayout.Button("search", "Suchen");
-        ToolTip.SetTip(search, $"{Ui.CommandKey.Name}+F");
-        search.Click += (_, _) =>
-        {
-            _logs.Editor.Focus();
-            AvaloniaEdit.Search.SearchPanel.Install(_logs.Editor).Open();
-        };
-        var bar = new WrapPanel { Margin = new Thickness(0, 12, 0, 10), Orientation = Orientation.Horizontal };
-        foreach (var control in new Control[] { search, _logTimes, _logFollow, copy, clear })
-        {
-            control.Margin = new Thickness(0, 0, 12, 0);
-            control.VerticalAlignment = VerticalAlignment.Center;
-            bar.Children.Add(control);
-        }
-
-        var dock = new DockPanel();
-        DockPanel.SetDock(bar, Dock.Top);
-        dock.Children.Add(bar);
-        dock.Children.Add(_logs);
-        return dock;
-    }
-
     private Control BuildStats()
     {
         _statsNote.Themed("MatText.Muted");
@@ -572,8 +539,7 @@ public sealed class ContainerDetailView : UserControl
         var stream = _stream = new CancellationTokenSource();
         if (_tabs.SelectedItem == _logsTab)
         {
-            _logs.Clear();
-            _logs.ShowTimes = _logTimes.IsChecked == true;
+            _logPanel.Restart();
             _ = StreamLogsAsync(id, details.Info.IsRunning, stream.Token);
         }
         else if (_tabs.SelectedItem == _statsTab)
@@ -615,7 +581,7 @@ public sealed class ContainerDetailView : UserControl
             {
                 if (!cancellationToken.IsCancellationRequested)
                 {
-                    _logs.Append(lines);
+                    _logPanel.View.Append(lines);
                 }
             }), cancellationToken: cancellationToken);
         }

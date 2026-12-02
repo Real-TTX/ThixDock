@@ -3,21 +3,31 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Styling;
 using AvaloniaEdit;
 using AvaloniaEdit.Document;
 using AvaloniaEdit.Rendering;
 using MatDesktop;
 using ThixDock.Core.Models;
+using ThixDock.Core.Terminal;
 
 namespace ThixDock.Controls;
 
 /// <summary>
-/// A long, growing text to read (the log of a container, the output of a pull, a build or compose, the JSON of an inspect): AvaloniaEdit shows only
-/// what is on the screen, so 100 000 lines stay quick. Lines of the error output are red; with <see cref="Follow"/> it stays at the end while
-/// lines come in. At most <see cref="MaxLines"/> are kept (the oldest go). Read-only, selectable, Strg+F searches.
+/// A long, growing text to read (the log of a container or a whole stack, the output of a pull, a build or compose, the JSON of an inspect):
+/// AvaloniaEdit shows only what is on the screen, so 100 000 lines stay quick. Lines of the error output are red; the colours and bold text
+/// programs write with escape sequences (ANSI SGR) show as colours of the terminal palette made readable on the theme's background, and the
+/// sequences themselves never reach the text (a copy gives plain text). A merged log puts the source of every line in front of it ("web | …"),
+/// each source in its colour of the data palette. With <see cref="Follow"/> it stays at the end while lines come in. At most
+/// <see cref="MaxLines"/> are kept (the oldest go). Read-only, selectable, Strg+F searches.
 /// </summary>
 public sealed class LogView : Border
 {
+    private const string SourceSeparator = " | ";
+
+    private static readonly Dictionary<(int Color, bool Bold, bool Dark), IBrush> AnsiBrushes = [];
+
     private readonly TextEditor _editor = new()
     {
         IsReadOnly = true,
@@ -29,7 +39,10 @@ public sealed class LogView : Border
     };
 
     private readonly HashSet<int> _errorLines = [];
-    private readonly ErrorColorizer _colorizer;
+    private readonly Dictionary<int, LineMarks> _marks = [];
+    private readonly Dictionary<string, int> _sourceColors = new(StringComparer.Ordinal);
+    private readonly LineColorizer _colorizer;
+    private int _sourceWidth;
     private int _lines;
 
     public LogView(string name)
@@ -43,7 +56,7 @@ public sealed class LogView : Border
         _editor.Background = null;
         _editor.Options.EnableHyperlinks = true;
         _editor.Options.AllowScrollBelowDocument = false;
-        _colorizer = new ErrorColorizer(this);
+        _colorizer = new LineColorizer(this);
         _editor.TextArea.TextView.LineTransformers.Add(_colorizer);
         AutomationProperties.SetName(_editor, name);
         Child = _editor;
@@ -59,6 +72,7 @@ public sealed class LogView : Border
     /// <summary>Show the time of a line in front of it.</summary>
     public bool ShowTimes { get; set; }
 
+    /// <summary>The text shown – plain, without escape sequences.</summary>
     public string Text => _editor.Text;
 
     public int LineCount => _lines;
@@ -66,10 +80,31 @@ public sealed class LogView : Border
     /// <summary>Whether line <paramref name="number"/> (from 1) of the document is coloured as error output (tests).</summary>
     internal bool IsErrorLine(int number) => _errorLines.Contains(number);
 
+    /// <summary>The coloured pieces of line <paramref name="number"/> (from 1; offsets within the line, tests).</summary>
+    internal IReadOnlyList<AnsiRun> RunsOf(int number) => _marks.TryGetValue(number, out var marks) ? marks.Runs : [];
+
+    /// <summary>The palette index of a source of a merged log, or null when it has none yet (tests).</summary>
+    internal int? SourceColorOf(string source) => _sourceColors.TryGetValue(source, out var index) ? index : null;
+
+    /// <summary>
+    /// The sources of a merged log in a fixed order: each gets its colour of the data palette (in this order) and the names are padded to the
+    /// longest, so the lines start in one column. A source that is not named here gets the next colour when its first line comes.
+    /// </summary>
+    public void UseSources(IEnumerable<string> sources)
+    {
+        _sourceColors.Clear();
+        _sourceWidth = 0;
+        foreach (var source in sources.Where(source => source.Length > 0).Distinct())
+        {
+            AddSource(source);
+        }
+    }
+
     public void Clear()
     {
         _editor.Document.Text = "";
         _errorLines.Clear();
+        _marks.Clear();
         _lines = 0;
     }
 
@@ -77,7 +112,7 @@ public sealed class LogView : Border
     public void SetText(string text)
     {
         Clear();
-        _editor.Document.Text = text;
+        _editor.Document.Text = AnsiText.Strip(text);
         _lines = _editor.Document.LineCount;
         _editor.ScrollToHome();
     }
@@ -94,7 +129,9 @@ public sealed class LogView : Border
         var first = _lines == 0;
         foreach (var line in lines)
         {
-            foreach (var part in Parts(line.Text))
+            // a colour set in one piece of an entry goes on in the next (an entry with \n inside); every entry starts plain
+            var style = AnsiStyle.Default;
+            foreach (var (dropped, raw) in Parts(line.Text))
             {
                 if (!first)
                 {
@@ -102,9 +139,23 @@ public sealed class LogView : Border
                 }
 
                 first = false;
+                _lines++;
                 if (line.IsError)
                 {
-                    _errorLines.Add(_lines + 1);
+                    _errorLines.Add(_lines);
+                }
+
+                var start = text.Length;
+                var sourceLength = 0;
+                if (line.Source.Length > 0)
+                {
+                    if (!_sourceColors.ContainsKey(line.Source))
+                    {
+                        AddSource(line.Source);
+                    }
+
+                    sourceLength = _sourceWidth;
+                    text.Append(line.Source.PadRight(_sourceWidth)).Append(SourceSeparator);
                 }
 
                 if (ShowTimes && line.Time is { } time)
@@ -112,8 +163,20 @@ public sealed class LogView : Border
                     text.Append(time.ToLocalTime().ToString("dd.MM. HH:mm:ss  "));
                 }
 
-                text.Append(part);
-                _lines++;
+                if (dropped.Length > 0)
+                {
+                    style = AnsiText.Parse(dropped, style).End;
+                }
+
+                var parsed = AnsiText.Parse(raw, style);
+                style = parsed.End;
+                var offset = text.Length - start;
+                text.Append(parsed.Text);
+                if (sourceLength > 0 || parsed.Runs.Count > 0)
+                {
+                    var runs = offset == 0 ? parsed.Runs : parsed.Runs.Select(run => run with { Start = run.Start + offset }).ToList();
+                    _marks[_lines] = new LineMarks(line.Source, sourceLength, runs);
+                }
             }
         }
 
@@ -131,20 +194,29 @@ public sealed class LogView : Border
     /// <summary>
     /// The lines of the document one entry becomes, so that every line counted is one line of the editor (which breaks at \r as well): a progress
     /// line rewritten with \r ("10%\r50%\r100%") shows what a terminal would show at its end ("100%"); a \n inside an entry starts a new line.
+    /// <c>Dropped</c> is what the \r overwrote: its escape sequences still set the colour of the rest.
     /// </summary>
-    internal static IEnumerable<string> Parts(string text)
+    internal static IEnumerable<(string Dropped, string Line)> Parts(string text)
     {
         foreach (var piece in text.Split('\n'))
         {
             var line = piece.TrimEnd('\r');
+            var dropped = "";
             var carriageReturn = line.LastIndexOf('\r');
             if (carriageReturn >= 0)
             {
+                dropped = line[..carriageReturn];
                 line = line[(carriageReturn + 1)..];
             }
 
-            yield return line.Replace("\t", "    ", StringComparison.Ordinal);
+            yield return (dropped, line.Replace("\t", "    ", StringComparison.Ordinal));
         }
+    }
+
+    private void AddSource(string source)
+    {
+        _sourceColors[source] = _sourceColors.Count % DataPalette.Count;
+        _sourceWidth = Math.Max(_sourceWidth, source.Length);
     }
 
     private void Trim()
@@ -160,24 +232,93 @@ public sealed class LogView : Border
         var shifted = _errorLines.Where(line => line > drop).Select(line => line - drop).ToList();
         _errorLines.Clear();
         _errorLines.UnionWith(shifted);
+        var kept = _marks.Where(entry => entry.Key > drop).ToList();
+        _marks.Clear();
+        foreach (var (line, marks) in kept)
+        {
+            _marks[line - drop] = marks;
+        }
+
         _lines = MaxLines;
     }
 
-    /// <summary>Colours the lines of the error output in the danger colour of the theme.</summary>
-    private sealed class ErrorColorizer(LogView owner) : DocumentColorizingTransformer
+    /// <summary>The brush of a colour of the terminal palette (bold shows the bright one), readable on the background of the theme.</summary>
+    private static IBrush AnsiBrush(int color, bool bold, bool dark)
+    {
+        if (!AnsiBrushes.TryGetValue((color, bold, dark), out var brush))
+        {
+            var rgb = AnsiText.Readable(TerminalPalette.Rgb(color, isForeground: true, bold), dark);
+            brush = new ImmutableSolidColorBrush(new Color(255, (byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb));
+            AnsiBrushes[(color, bold, dark)] = brush;
+        }
+
+        return brush;
+    }
+
+    /// <summary>What a line has besides its text: the source in front of it (padded to <c>SourceLength</c>) and its coloured pieces.</summary>
+    private sealed record LineMarks(string Source, int SourceLength, IReadOnlyList<AnsiRun> Runs);
+
+    /// <summary>
+    /// Colours a line: the error output in the danger colour of the theme, the pieces of its escape sequences in their colours (bold in bold), the
+    /// source in front in its colour of the data palette. Only the lines on the screen are coloured.
+    /// </summary>
+    private sealed class LineColorizer(LogView owner) : DocumentColorizingTransformer
     {
         protected override void ColorizeLine(DocumentLine line)
         {
-            if (!owner._errorLines.Contains(line.LineNumber) || line.Length == 0)
+            if (line.Length == 0)
             {
                 return;
             }
 
-            var brush = owner.TryFindResource("Mat.DangerText", owner.ActualThemeVariant, out var value) && value is IBrush found ? found : null;
-            if (brush is not null)
+            if (owner._errorLines.Contains(line.LineNumber)
+                && owner.TryFindResource("Mat.DangerText", owner.ActualThemeVariant, out var value) && value is IBrush danger)
             {
-                ChangeLinePart(line.Offset, line.EndOffset, element => element.TextRunProperties.SetForegroundBrush(brush));
+                ChangeLinePart(line.Offset, line.EndOffset, element => element.TextRunProperties.SetForegroundBrush(danger));
+            }
+
+            if (!owner._marks.TryGetValue(line.LineNumber, out var marks))
+            {
+                return;
+            }
+
+            var dark = owner.ActualThemeVariant == ThemeVariant.Dark;
+            if (marks.SourceLength > 0 && owner._sourceColors.TryGetValue(marks.Source, out var index))
+            {
+                var sourceBrush = DataColors.Brush(index, dark);
+                ChangeLinePart(line.Offset, Math.Min(line.EndOffset, line.Offset + marks.SourceLength), element =>
+                {
+                    element.TextRunProperties.SetForegroundBrush(sourceBrush);
+                    element.TextRunProperties.SetTypeface(Bold(element.TextRunProperties.Typeface));
+                });
+            }
+
+            foreach (var run in marks.Runs)
+            {
+                var start = line.Offset + run.Start;
+                var end = Math.Min(line.EndOffset, start + run.Length);
+                if (start >= end)
+                {
+                    continue;
+                }
+
+                var style = run.Style;
+                var brush = style.Color == AnsiText.DefaultColor ? null : AnsiBrush(style.Color, style.Bold, dark);
+                ChangeLinePart(start, end, element =>
+                {
+                    if (brush is not null)
+                    {
+                        element.TextRunProperties.SetForegroundBrush(brush);
+                    }
+
+                    if (style.Bold)
+                    {
+                        element.TextRunProperties.SetTypeface(Bold(element.TextRunProperties.Typeface));
+                    }
+                });
             }
         }
+
+        private static Typeface Bold(Typeface typeface) => new(typeface.FontFamily, typeface.Style, FontWeight.Bold, typeface.Stretch);
     }
 }

@@ -13,7 +13,9 @@ namespace ThixDock.Pages;
 
 /// <summary>
 /// The create/update page of a stack: the tabs Allgemein (name, description), Compose (the compose.yaml in AvaloniaEdit), Umgebung (the .env),
-/// Container (an existing stack's containers in the engine) and Ausgabe (what "docker compose up" prints, shown with the first deploy); the
+/// Container (an existing stack's containers in the engine), Logs (the logs of all its containers merged by time, each line with its service in
+/// the service's colour – only for a stack with containers, read only while the tab shows) and Ausgabe (what "docker compose up" prints, shown
+/// with the first deploy); the
 /// buttons Speichern, Speichern und bereitstellen, Zurück … Löschen. A stack the engine runs that ThixDock does not keep opens here too: saving
 /// keeps it. The business layer checks everything; an error shows at its field (on its tab).
 /// </summary>
@@ -39,7 +41,9 @@ public sealed class StackForm : UserControl
     private readonly TabItem _composeTab;
     private readonly TabItem _environmentTab;
     private readonly TabItem _containersTab;
+    private readonly TabItem _logsTab;
     private readonly TabItem _outputTab;
+    private readonly LogPanel _logPanel = new("Logs des Stacks");
     private readonly TextBox _name = FormFields.TextBox("z. B. blog");
     private readonly TextBox _description = FormFields.TextBox("Wofür der Stack da ist");
     private readonly TextEditor _compose = new()
@@ -73,6 +77,9 @@ public sealed class StackForm : UserControl
     private string? _stackName;
     private CancellationTokenSource? _deploying;
     private CancellationTokenSource? _loading;
+    private CancellationTokenSource? _logStream;
+    private string? _logEngine;
+    private bool _suspended;
 
     public StackForm()
     {
@@ -118,8 +125,17 @@ public sealed class StackForm : UserControl
             Hint("In der Compose-Datei steht ${NAME} für eine Variable dieser Datei .env (sie liegt neben der Compose-Datei). Zeilen mit # sind Kommentare."),
             FormFields.Field("Variablen (.env)", _environment, nameof(StackInput.Environment), "NAME=Wert pro Zeile")));
         _containersTab = PageLayout.Tab("Container", _containers.With(table => table.Margin = new Thickness(0, 12, 0, 0)), scroll: false);
+        _logPanel.TimesChanged += (_, _) => StartLogs();
+        _logsTab = PageLayout.Tab("Logs", _logPanel, scroll: false);
         _outputTab = PageLayout.Tab("Ausgabe", BuildOutput(), scroll: false);
-        _tabs.ItemsSource = new[] { _generalTab, _composeTab, _environmentTab, _containersTab, _outputTab };
+        _tabs.ItemsSource = new[] { _generalTab, _composeTab, _environmentTab, _containersTab, _logsTab, _outputTab };
+        _tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.Source == _tabs)
+            {
+                StartLogs();
+            }
+        };
 
         _saveButton.IsDefault = true;
         _saveButton.Click += (_, _) =>
@@ -164,6 +180,14 @@ public sealed class StackForm : UserControl
 
     public LogView Output => _output;
 
+    /// <summary>The merged log of the stack's containers (tab Logs, only for a stack with containers).</summary>
+    public LogPanel Logs => _logPanel;
+
+    public TabItem LogsTab => _logsTab;
+
+    /// <summary>Whether the merged log is read right now (tests).</summary>
+    internal bool IsStreamingLogs => _logStream is not null;
+
     public Button SaveButton => _saveButton;
 
     public Button SaveDeployButton => _saveDeployButton;
@@ -189,6 +213,9 @@ public sealed class StackForm : UserControl
         FormErrors.ShowError(this, null, "");
         _output.Clear();
         _outputTab.IsVisible = false;
+        _logPanel.View.Clear();
+        _logPanel.View.UseSources([]);
+        _logsTab.IsVisible = false;
         _note.IsVisible = false;
         _containers.Items = [];
         _state.IsVisible = false;
@@ -226,20 +253,39 @@ public sealed class StackForm : UserControl
         }
     }
 
-    /// <summary>Shows the containers again (the engine changed).</summary>
+    /// <summary>
+    /// Shows the containers again (the engine changed, the page is shown again); after <see cref="Suspend"/>, or when another engine was chosen,
+    /// the log tab reads again.
+    /// </summary>
     public void Refresh()
     {
+        var resume = _suspended || (_logStream is not null && _logEngine != EngineService.Current?.Key);
+        _suspended = false;
         if (_stackName is not null && !IsDeploying)
         {
             _ = LoadContainersAsync();
         }
+
+        if (resume)
+        {
+            StartLogs();
+        }
     }
 
-    /// <summary>The page is left: a running deploy is cancelled.</summary>
+    /// <summary>The page is left: a running deploy is cancelled, the log ends.</summary>
     public void Leave()
     {
         _deploying?.Cancel();
         _loading?.Cancel();
+        StopLogs();
+        _suspended = false;
+    }
+
+    /// <summary>The window shows another page or went to the tray: the log ends until <see cref="Refresh"/> (a deploy goes on).</summary>
+    public void Suspend()
+    {
+        StopLogs();
+        _suspended = true;
     }
 
     /// <summary>Creates or updates the kept stack; null when the business layer refused it (the error shows at its field).</summary>
@@ -336,6 +382,7 @@ public sealed class StackForm : UserControl
             var containers = overview?.Containers ?? [];
             _containers.Items = containers.OrderBy(container => container.Service, StringComparer.OrdinalIgnoreCase).ThenBy(container => container.Name, StringComparer.OrdinalIgnoreCase).ToList<object>();
             _containersTab.Header = containers.Count > 0 ? $"Container ({containers.Count})" : "Container";
+            ShowLogsTab(containers);
             if (overview is not null)
             {
                 var (word, token) = StacksPage.ContainerWords(overview);
@@ -352,6 +399,67 @@ public sealed class StackForm : UserControl
             {
                 _message.Show(exception.Message, InfoSeverity.Warning);
             }
+        }
+    }
+
+    /// <summary>
+    /// The tab Logs only for a stack with containers in the engine; its services keep their colours in a fixed order (by name). A stack whose
+    /// containers went shows the tab no more.
+    /// </summary>
+    private void ShowLogsTab(IReadOnlyList<ContainerInfo> containers)
+    {
+        var sources = containers.Select(container => StackService.SourceOf(container, containers)).Order(StringComparer.OrdinalIgnoreCase).ToList();
+        if (_logStream is null)
+        {
+            _logPanel.View.UseSources(sources);
+        }
+
+        _logsTab.IsVisible = containers.Count > 0;
+        if (containers.Count == 0 && _tabs.SelectedItem == _logsTab)
+        {
+            _tabs.SelectedItem = _generalTab;
+        }
+    }
+
+    /// <summary>Reads the merged log of the stack while its tab is shown (one reading at a time; the times as the box says).</summary>
+    private void StartLogs()
+    {
+        StopLogs();
+        if (_suspended || _stackName is not { } name || _tabs.SelectedItem != _logsTab || !_logsTab.IsVisible)
+        {
+            return;
+        }
+
+        var stream = _logStream = new CancellationTokenSource();
+        _logEngine = EngineService.Current?.Key;
+        _logPanel.Restart();
+        _ = ReadLogsAsync(name, stream.Token);
+    }
+
+    private void StopLogs()
+    {
+        _logStream?.Cancel();
+        _logStream = null;
+    }
+
+    private async Task ReadLogsAsync(string name, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await StackService.ReadLogsAsync(name, follow: true, lines => Ui.Post(() =>
+            {
+                if (!cancellationToken.IsCancellationRequested)
+                {
+                    _logPanel.View.Append(lines);
+                }
+            }), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (BusinessException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            Ui.Post(() => _message.Show(exception.Message, InfoSeverity.Warning));
         }
     }
 

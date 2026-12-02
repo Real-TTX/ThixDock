@@ -16,12 +16,14 @@ namespace ThixDock.Pages;
 /// (Container ausführen, Öffnen, Starten, Stoppen, Beenden erzwingen, Neu starten, Pausieren, Terminal … Löschen – with the anonymous volumes when
 /// asked –, Aufräumen), the details of one container
 /// (<see cref="ContainerDetailView"/>) and the form "Container ausführen" (<see cref="RunForm"/>). A selected stack row acts on all its
-/// containers. The list follows the events of the engine.
+/// containers. The list follows the events of the engine. While it is shown in a visible window, the running containers are measured in the
+/// background (CPU, Speicher; one round at a time, at most four measurements at once) and the totals stand next to the count.
 /// </summary>
 public sealed class ContainersPage : UserControl, IEnginePage
 {
     private static readonly string[] Filters = ["Alle Container", "Laufend", "Gestoppt", "Mit Fehler"];
-    private static readonly string[] Sorts = ["Nach Name", "Nach Status", "Nach Image", "Zuletzt erstellt"];
+    private static readonly string[] Sorts = ["Nach Name", "Nach Status", "Nach Image", "Zuletzt erstellt", "Nach CPU", "Nach Speicher"];
+    private static readonly System.Globalization.CultureInfo German = System.Globalization.CultureInfo.GetCultureInfo("de-DE");
 
     private readonly ListToolbar _toolbar = new("Container suchen", Filters, Sorts);
     private readonly CheckBox _grouped = new() { Content = "Nach Stack gruppieren", IsChecked = true };
@@ -41,9 +43,16 @@ public sealed class ContainersPage : UserControl, IEnginePage
     private readonly ContainerDetailView _details;
     private readonly RunForm _runForm;
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly DispatcherTimer _statsTimer = new() { Interval = TimeSpan.FromSeconds(5) };
+    private readonly Dictionary<string, ContainerStats> _stats = [];
+    private readonly Dictionary<string, TextBlock> _cpuCells = [];
+    private readonly Dictionary<string, TextBlock> _memoryCells = [];
     private List<ContainerInfo> _containers = [];
     private CancellationTokenSource? _loading;
+    private CancellationTokenSource? _measuring;
     private string? _detailsEngine;
+    private bool _shown;
+    private int _shownCount;
 
     public ContainersPage()
     {
@@ -54,6 +63,8 @@ public sealed class ContainersPage : UserControl, IEnginePage
             new TableColumn("Image", new GridLength(3, GridUnitType.Star), row => row is ContainerRow container ? DataTable.Text(container.Info.ImageName, muted: true) : new Panel()),
             new TableColumn("Status", new GridLength(2, GridUnitType.Star), row => row is ContainerRow container ? StatePill.Of(container.Info) : new Panel()),
             new TableColumn("Ports", new GridLength(2, GridUnitType.Star), row => row is ContainerRow container ? PortLinks(container.Info) : new Panel()),
+            new TableColumn("CPU", new GridLength(72), row => row is ContainerRow container ? StatCell(container.Info, _cpuCells) : new Panel(), HorizontalAlignment.Right),
+            new TableColumn("Speicher", new GridLength(88), row => row is ContainerRow container ? StatCell(container.Info, _memoryCells) : new Panel(), HorizontalAlignment.Right),
             new TableColumn("Erstellt", new GridLength(120), row => row is ContainerRow container ? DataTable.Text(Texts.Ago(container.Info.Created), muted: true) : new Panel()),
         ], "Container")
         {
@@ -98,6 +109,19 @@ public sealed class ContainersPage : UserControl, IEnginePage
             _refreshTimer.Stop();
             await LoadAsync();
         };
+        _statsTimer.Tick += async (_, _) =>
+        {
+            _statsTimer.Stop();
+            if (ShouldMeasure())
+            {
+                await MeasureAsync();
+            }
+            else if (IsListShown)
+            {
+                // minimized: no round, but look again later
+                _statsTimer.Start();
+            }
+        };
         EngineEvents.Happened += (_, engineEvent) =>
         {
             if (engineEvent.Type == "container")
@@ -138,8 +162,25 @@ public sealed class ContainersPage : UserControl, IEnginePage
     /// <summary>The containers loaded last (tests).</summary>
     public IReadOnlyList<ContainerInfo> Containers => _containers;
 
+    /// <summary>The CPU and memory of the running containers (the last measurement of each; tests).</summary>
+    public IReadOnlyDictionary<string, ContainerStats> Stats => _stats;
+
+    /// <summary>The line under the table: how many containers, how many run, their CPU and memory together.</summary>
+    public string CountText => _count.Text ?? "";
+
+    /// <summary>How long after one round of measurements the next begins.</summary>
+    public TimeSpan StatsInterval
+    {
+        get => _statsTimer.Interval;
+        set => _statsTimer.Interval = value;
+    }
+
+    /// <summary>Whether a round of measurements runs right now (tests).</summary>
+    internal bool IsMeasuring => _measuring is not null;
+
     public void Refresh()
     {
+        _shown = true;
         if (Content == _listView)
         {
             _ = LoadAsync();
@@ -155,8 +196,13 @@ public sealed class ContainersPage : UserControl, IEnginePage
         }
     }
 
-    /// <summary>The window shows another page or went to the tray: the details stop streaming until the page is shown again.</summary>
-    public void Leave() => _details.Suspend();
+    /// <summary>The window shows another page or went to the tray: the details stop streaming and the list measuring until the page is shown again.</summary>
+    public void Leave()
+    {
+        _shown = false;
+        StopMeasuring();
+        _details.Suspend();
+    }
 
     public void ShowList()
     {
@@ -167,6 +213,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
 
     public void ShowDetails(string id)
     {
+        StopMeasuring();
         Content = _details;
         _detailsEngine = EngineService.Current?.Key;
         _details.Load(id);
@@ -175,6 +222,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
     /// <summary>The form "Container ausführen" (filled from <paramref name="spec"/> when given).</summary>
     public void ShowRun(RunSpec? spec = null)
     {
+        StopMeasuring();
         _details.Leave();
         Content = _runForm;
         _runForm.Load(spec);
@@ -206,7 +254,15 @@ public sealed class ContainersPage : UserControl, IEnginePage
             _message.Show(exception.Message, InfoSeverity.Warning);
         }
 
+        // a container that stopped (or one of another engine) has no numbers any more
+        var running = _containers.Where(container => container.IsRunning).Select(container => container.Id).ToHashSet();
+        foreach (var id in _stats.Keys.Where(id => !running.Contains(id)).ToList())
+        {
+            _stats.Remove(id);
+        }
+
         Show();
+        StartMeasuring();
     }
 
     private void ScheduleRefresh()
@@ -236,6 +292,8 @@ public sealed class ContainersPage : UserControl, IEnginePage
             1 => shown.OrderBy(container => container.State).ThenBy(container => container.Name, StringComparer.OrdinalIgnoreCase),
             2 => shown.OrderBy(container => container.ImageName, StringComparer.OrdinalIgnoreCase).ThenBy(container => container.Name, StringComparer.OrdinalIgnoreCase),
             3 => shown.OrderByDescending(container => container.Created),
+            4 => shown.OrderByDescending(container => _stats.GetValueOrDefault(container.Id)?.CpuPercent ?? -1).ThenBy(container => container.Name, StringComparer.OrdinalIgnoreCase),
+            5 => shown.OrderByDescending(container => _stats.GetValueOrDefault(container.Id)?.MemoryUsage ?? -1).ThenBy(container => container.Name, StringComparer.OrdinalIgnoreCase),
             _ => shown.OrderBy(container => container.Name, StringComparer.OrdinalIgnoreCase),
         };
 
@@ -265,12 +323,157 @@ public sealed class ContainersPage : UserControl, IEnginePage
             rows.AddRange(list.Select(container => new ContainerRow(container, InStack: false)));
         }
 
+        // the rows are built anew: their cells for CPU and memory register again
+        _cpuCells.Clear();
+        _memoryCells.Clear();
         _table.Items = rows;
-        var runningCount = _containers.Count(container => container.IsRunning);
-        _count.Text = list.Count == _containers.Count
-            ? $"{Texts.Count(_containers.Count, "Container", "Container")} · {runningCount} laufen"
-            : $"{list.Count} von {_containers.Count} Containern";
+        _shownCount = list.Count;
+        UpdateCount();
         UpdateActions();
+    }
+
+    /// <summary>"62 Container · 62 laufen · 12,5 % CPU · 3,4 GB" (the numbers of the running containers measured so far).</summary>
+    private void UpdateCount()
+    {
+        var runningCount = _containers.Count(container => container.IsRunning);
+        var text = _shownCount == _containers.Count
+            ? $"{Texts.Count(_containers.Count, "Container", "Container")} · {runningCount} laufen"
+            : $"{_shownCount} von {_containers.Count} Containern";
+        if (_stats.Count > 0)
+        {
+            var cpu = _stats.Values.Sum(stats => stats.CpuPercent);
+            var memory = _stats.Values.Sum(stats => stats.MemoryUsage);
+            text += $" · {cpu.ToString("0.#", German)} % CPU · {Ui.FormatSize(memory)}";
+        }
+
+        _count.Text = text;
+    }
+
+    // ---- CPU and memory ----------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The cell of CPU or memory: a dash for a container that does not run (it is never measured), the last measurement for a running one –
+    /// empty until the first arrives; the cell registers itself so a measurement fills it without building the rows again.
+    /// </summary>
+    private TextBlock StatCell(ContainerInfo container, Dictionary<string, TextBlock> cells)
+    {
+        if (!container.IsRunning)
+        {
+            return DataTable.Text("–", muted: true);
+        }
+
+        var cell = DataTable.Text("", muted: true);
+        cells[container.Id] = cell;
+        if (_stats.TryGetValue(container.Id, out var stats))
+        {
+            cell.Text = cells == _cpuCells ? CpuText(stats) : MemoryText(stats);
+        }
+
+        return cell;
+    }
+
+    private static string CpuText(ContainerStats stats) => $"{stats.CpuPercent.ToString("0.0", German)} %";
+
+    private static string MemoryText(ContainerStats stats) => Ui.FormatSize(stats.MemoryUsage);
+
+    /// <summary>
+    /// Measures in the background while the list shows in a visible window: one round at a time (a round of 60 containers takes a real engine
+    /// half a minute), the next <see cref="StatsInterval"/> after it ends.
+    /// </summary>
+    private void StartMeasuring()
+    {
+        if (_measuring is not null || _statsTimer.IsEnabled)
+        {
+            return;
+        }
+
+        if (ShouldMeasure())
+        {
+            _ = MeasureAsync();
+        }
+        else if (IsListShown)
+        {
+            _statsTimer.Start();
+        }
+    }
+
+    private void StopMeasuring()
+    {
+        _statsTimer.Stop();
+        _measuring?.Cancel();
+        _measuring = null;
+    }
+
+    /// <summary>The list is what the window shows, and the window is on the screen.</summary>
+    private bool ShouldMeasure() =>
+        IsListShown && IsEffectivelyVisible && Ui.WindowOf(this) is { IsVisible: true, WindowState: not WindowState.Minimized };
+
+    /// <summary>The page is the one shown and shows its list (not the details or the run form).</summary>
+    private bool IsListShown => _shown && Content == _listView;
+
+    /// <summary>One round: every running container once – the rows of the page shown first –, each cell filled when its measurement is there.</summary>
+    private async Task MeasureAsync()
+    {
+        if (_measuring is not null || !ShouldMeasure())
+        {
+            return;
+        }
+
+        var shown = _table.PageItems.OfType<ContainerRow>().Select(row => row.Info);
+        var ids = shown.Concat(_containers).Where(container => container.IsRunning).Select(container => container.Id).Distinct().ToList();
+        var measuring = _measuring = new CancellationTokenSource();
+        try
+        {
+            await ContainerService.MeasureAsync(ids, (id, stats) => Ui.Post(() =>
+            {
+                if (!measuring.IsCancellationRequested)
+                {
+                    ShowStats(id, stats);
+                }
+            }), measuring.Token);
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (BusinessException)
+        {
+            // the engine does not answer: the list shows that when it loads; the next round tries again
+        }
+        finally
+        {
+            if (_measuring == measuring)
+            {
+                _measuring = null;
+            }
+
+            measuring.Dispose();
+        }
+
+        if (!measuring.IsCancellationRequested && IsListShown)
+        {
+            _statsTimer.Start();
+        }
+    }
+
+    private void ShowStats(string id, ContainerStats stats)
+    {
+        if (!_containers.Any(container => container.Id == id && container.IsRunning))
+        {
+            return;
+        }
+
+        _stats[id] = stats;
+        if (_cpuCells.TryGetValue(id, out var cpu))
+        {
+            cpu.Text = CpuText(stats);
+        }
+
+        if (_memoryCells.TryGetValue(id, out var memory))
+        {
+            memory.Text = MemoryText(stats);
+        }
+
+        UpdateCount();
     }
 
     private Control BuildList()

@@ -589,17 +589,8 @@ public static class EngineService
 
         if (OperatingSystem.IsWindows())
         {
-            var pipes = PipeNames();
-            if (pipes.Contains("docker_engine"))
-            {
-                var name = pipes.Contains("dockerDesktopLinuxEngine") ? "Docker Desktop" : "Docker-Engine";
-                found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, "docker_engine"), name, "Named Pipe docker_engine auf diesem PC"));
-            }
-
-            foreach (var podman in pipes.Where(pipe => pipe.StartsWith("podman-machine", StringComparison.OrdinalIgnoreCase)))
-            {
-                found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, podman), "Podman", $"Named Pipe {podman} auf diesem PC"));
-            }
+            found.AddRange(PipeTargets(PipeNames(), ThixEngineService.PublishedPipe)
+                .Where(pipe => found.All(target => target.Endpoint != pipe.Endpoint)));
         }
         else
         {
@@ -629,6 +620,41 @@ public static class EngineService
 
         return found;
     }
+
+    /// <summary>
+    /// Windows: the engines behind the named pipes of this PC. Docker Desktop is reached through its own pipe
+    /// (dockerDesktopLinuxEngine, the endpoint of Docker's context "desktop-linux"), never through docker_engine: that one is
+    /// Docker Desktop's again (the same engine twice) or ThixDock's own (EngineBridge publishes the ThixDock engine there while
+    /// the pipe is free – then it is the ThixDock engine, not an engine of its own; and a Docker Desktop started later still
+    /// shows as Docker Desktop). docker_engine is listed only when neither serves it: a Docker service of its own.
+    /// </summary>
+    internal static List<EngineTarget> PipeTargets(IReadOnlySet<string> pipes, string? publishedByThixDock)
+    {
+        var found = new List<EngineTarget>();
+        var desktop = pipes.Contains(DockerDesktopPipe);
+        if (desktop)
+        {
+            found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, DockerDesktopPipe), "Docker Desktop", "Docker Desktop auf diesem PC"));
+        }
+
+        if (!desktop && pipes.Contains(DefaultPipe) && !string.Equals(publishedByThixDock, DefaultPipe, StringComparison.OrdinalIgnoreCase))
+        {
+            found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, DefaultPipe), "Docker-Engine", $"Named Pipe {DefaultPipe} auf diesem PC"));
+        }
+
+        foreach (var podman in pipes.Where(pipe => pipe.StartsWith("podman-machine", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase))
+        {
+            found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, podman), "Podman", $"Named Pipe {podman} auf diesem PC"));
+        }
+
+        return found;
+    }
+
+    /// <summary>The pipe the docker program looks for without a context (Docker Desktop's, a Docker service's, or ThixDock's EngineBridge).</summary>
+    private const string DefaultPipe = "docker_engine";
+
+    /// <summary>Docker Desktop's own pipe of its Linux engine.</summary>
+    private const string DockerDesktopPipe = "dockerDesktopLinuxEngine";
 
     private static EngineTarget Local(DockerEndpoint endpoint, string name, string description) =>
         new("local:" + endpoint.Text, name, description, EngineSource.Local, endpoint);

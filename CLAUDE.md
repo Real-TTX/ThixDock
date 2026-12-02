@@ -12,7 +12,8 @@ inspect), **images** (pull with progress, tag, push, delete, search Docker Hub, 
 file system with docker + docker compose (dockerd keeps running through an update of ThixDock, its log is `engine\dockerd.log`; a stop is
 graceful: SIGTERM, then terminate; served also on `\\.\pipe\docker_engine` in message mode for the docker CLI);
 macOS = a Colima machine "thixdock". Besides it every engine of this computer (Docker Desktop, a Docker service, Colima, OrbStack, Rancher,
-Podman, DOCKER_HOST) and saved connections to other computers (SSH via `docker system dial-stdio`, TCP, TCP+TLS). **ThixCloud** (MatCloud, the
+Podman, DOCKER_HOST; on Windows `EngineService.PipeTargets`: Docker Desktop through its own pipe `dockerDesktopLinuxEngine`, `docker_engine`
+only when neither Docker Desktop nor the ThixDock engine serves it) and saved connections to other computers (SSH via `docker system dial-stdio`, TCP, TCP+TLS). **ThixCloud** (MatCloud, the
 cloud of all Thix apps, sibling repository `../MatCloud`, app id `dock`, the **general sync**, no module of its own) keeps connections, registry
 accounts (never a password), templates and stacks the same on every device. UI language German; code, comments and identifiers English.
 

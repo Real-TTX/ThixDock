@@ -44,7 +44,8 @@ internal static class Snapshot
     [
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-overview", "main-containers", "main-container", "main-logs", "main-stats", "main-terminal", "main-run", "main-images", "main-image", "main-image-layers",
-        "main-pull", "main-volumes", "main-volume", "main-networks", "main-network", "main-stacks", "main-stack", "main-templates", "main-template",
+        "main-files", "main-pull", "main-build", "main-hub-search", "main-volumes", "main-volume", "main-volume-data", "main-volume-new", "main-networks", "main-network",
+        "main-network-new", "main-stacks", "main-stack", "main-stack-logs", "main-templates", "main-template",
         "main-engines", "main-connection", "main-local-engine", "main-registries", "main-registry", "main-settings", "main-engine-settings", "main-cloud",
         "main-cloud-code", "main-about", "main-folded", "toast",
     ];
@@ -103,6 +104,18 @@ internal static class Snapshot
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+        }
+
+        // the sample folders of the pictures (outside the data folder: their path is in a picture)
+        foreach (var sample in SampleFolders)
+        {
+            try
+            {
+                Directory.Delete(sample, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
         }
 
         return exitCode;
@@ -208,6 +221,7 @@ internal static class Snapshot
 
         window.ShowContainers();
         Settle(window, waitLonger: true);
+        Settle(window, waitLonger: true); // CPU and memory of the running containers come in the background
         Save(window, folder, $"main-containers-{theme}.png", report);
 
         // the API of the shop: its details, its log, a minute of its stats, a shell in it
@@ -232,6 +246,11 @@ internal static class Snapshot
         details.ShowTab(Pages.ContainerDetailView.TerminalTab);
         Settle(window, waitLonger: true);
         Save(window, folder, $"main-terminal-{theme}.png", report);
+        details.ShowTab(Pages.ContainerDetailView.FilesTab);
+        Settle(window, waitLonger: true);
+        _ = details.Files.NavigateAsync("/etc");
+        Settle(window, waitLonger: true);
+        Save(window, folder, $"main-files-{theme}.png", report);
         details.Leave();
 
         window.ShowRunForm(SampleData.RunSpec);
@@ -275,6 +294,48 @@ internal static class Snapshot
                      {
                          window.ShowEngines();
                          window.EnginesPage.ShowAddLocalEngine();
+                     }),
+                     ("volume-data", () =>
+                     {
+                         window.ShowVolumes("shop_db-data");
+                         window.VolumesPage.Details.ShowTab(Pages.VolumeDetailView.DataTab);
+                     }),
+                     ("volume-new", () =>
+                     {
+                         window.ShowVolumes();
+                         window.VolumesPage.ShowNew();
+                     }),
+                     ("network-new", () =>
+                     {
+                         window.ShowNetworks();
+                         window.NetworksPage.ShowNew();
+                     }),
+                     ("stack-logs", () =>
+                     {
+                         window.ShowStacks("shop");
+                         Settle(window, waitLonger: true); // the tab Logs shows once the stack is read
+                         window.StacksPage.Form.Tabs.SelectedItem = window.StacksPage.Form.LogsTab;
+                         for (var round = 0; round < 3; round++)
+                         {
+                             Settle(window, waitLonger: true); // the merged log of the stack streams in
+                         }
+                     }),
+                     ("hub-search", () =>
+                     {
+                         window.ShowImages();
+                         window.ImagesPage.ShowHubSearch();
+                         window.ImagesPage.HubSearch.TermBox.Text = "postgres";
+                         window.ImagesPage.HubSearch.SearchButton.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                     }),
+                     ("build", () =>
+                     {
+                         window.ShowImages();
+                         window.ImagesPage.ShowBuild();
+                         var form = window.ImagesPage.BuildForm;
+                         form.FolderBox.Text = SampleBuildFolder();
+                         form.TagBox.Text = "shop-web:2.0";
+                         form.TargetBox.SelectedIndex = form.TargetBox.ItemCount - 1;
+                         form.PlatformBox.SelectedIndex = 1;
                      }),
                      ("registry", () =>
                      {
@@ -360,6 +421,24 @@ internal static class Snapshot
     }
 
     /// <summary>Lets the dispatcher, the layout and the render timer run; longer for the background image decoding and animations.</summary>
+    /// <summary>
+    /// A folder with a multi-stage Dockerfile for the picture of the build form. Its path is in the picture, so it lies in a folder of every
+    /// user (Windows: PublicDocuments, macOS: /Users/Shared) – never one that names the user drawing the pictures; it goes again at the end.
+    /// </summary>
+    private static readonly List<string> SampleFolders = [];
+
+    private static string SampleBuildFolder()
+    {
+        var shared = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments) : "/Users/Shared";
+        var folder = Path.Combine(Directory.Exists(shared) ? shared : Path.GetTempPath(), "shop-web");
+        SampleFolders.Add(folder);
+        Directory.CreateDirectory(folder);
+        File.WriteAllText(Path.Combine(folder, "Dockerfile"),
+            "FROM node:22-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN --mount=type=cache,target=/root/.npm npm ci\nCOPY . .\nRUN npm run build\n\n" +
+            "FROM nginx:1.27-alpine AS web\nCOPY --from=build /app/dist /usr/share/nginx/html\n");
+        return folder;
+    }
+
     private static void Settle(TopLevel topLevel, bool waitLonger = false)
     {
         for (var round = 0; round < (waitLonger ? 40 : 8); round++)

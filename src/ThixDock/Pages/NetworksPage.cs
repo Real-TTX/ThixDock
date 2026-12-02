@@ -11,9 +11,9 @@ namespace ThixDock.Pages;
 
 /// <summary>
 /// "Netzwerke": the networks of the engine shown – the toolbar above the table (search, own / Docker's, sort), the actions below (Neues Netzwerk,
-/// Öffnen … Löschen, Aufräumen), the details of one network (<see cref="NetworkDetailView"/>) and the form "Neues Netzwerk"
-/// (<see cref="NetworkForm"/>). Docker's own networks (bridge, host, none) carry a badge and cannot be deleted. The list follows the events of
-/// the engine (networks, and containers for who is in them).
+/// Öffnen … Löschen, Aufräumen) and the one page of a network, new or existing (<see cref="NetworkDetailView"/>). Docker's own networks
+/// (bridge, host, none) carry a badge and cannot be deleted. The list follows the events of the engine (networks, and containers for who is in
+/// them).
 /// </summary>
 public sealed class NetworksPage : UserControl, IEnginePage
 {
@@ -29,7 +29,6 @@ public sealed class NetworksPage : UserControl, IEnginePage
     private readonly Button _pruneButton = PageLayout.Button("broom", "Aufräumen …");
     private readonly Control _listView;
     private readonly NetworkDetailView _details;
-    private readonly NetworkForm _form;
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private List<NetworkInfo> _networks = [];
     private CancellationTokenSource? _loading;
@@ -54,15 +53,6 @@ public sealed class NetworksPage : UserControl, IEnginePage
 
         _details = new NetworkDetailView();
         _details.Closed += (_, _) => ShowList();
-        _form = new NetworkForm();
-        _form.Closed += (_, id) =>
-        {
-            ShowList();
-            if (id is not null)
-            {
-                ShowDetails(id);
-            }
-        };
 
         _toolbar.Changed += (_, _) => Show();
         _listView = BuildList();
@@ -90,8 +80,6 @@ public sealed class NetworksPage : UserControl, IEnginePage
     public InfoBar Message => _message;
 
     public NetworkDetailView Details => _details;
-
-    public NetworkForm Form => _form;
 
     public Button OpenButton => _openButton;
 
@@ -127,12 +115,11 @@ public sealed class NetworksPage : UserControl, IEnginePage
         _details.Load(networkId);
     }
 
-    /// <summary>The form "Neues Netzwerk".</summary>
+    /// <summary>The page of a network, empty for a new one ("Neues Netzwerk").</summary>
     public void ShowNew()
     {
-        _details.Leave();
-        Content = _form;
-        _form.Load();
+        Content = _details;
+        _details.LoadNew();
     }
 
     /// <summary>Loads the networks of the engine (an older load still running is dropped).</summary>

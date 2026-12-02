@@ -12,11 +12,12 @@ using ThixDock.Dialogs;
 namespace ThixDock.Pages;
 
 /// <summary>
-/// One network (its update page; a network cannot be changed, only who is in it): the header, the tabs Übersicht (driver, address space,
-/// switches, labels), Container (the containers in it: open, disconnect, connect another) and Inspect (Docker's JSON); the buttons Zurück … Löschen.
-/// Docker's own networks cannot be deleted; host and none take no other containers.
+/// The page of one network (UI rule: one page per item): a new one (<see cref="LoadNew"/>, in NetworkDetailView.New.cs) or an existing one –
+/// a network cannot be changed, only who is in it: the header, the tabs Übersicht (driver, address space, switches, labels), Container (the
+/// containers in it: open, disconnect, connect another) and Inspect (Docker's JSON); the buttons Zurück … Löschen. Docker's own networks
+/// (bridge, host, none) cannot be deleted, so they show no Löschen; host and none take no other containers.
 /// </summary>
-public sealed class NetworkDetailView : UserControl
+public sealed partial class NetworkDetailView : UserControl
 {
     public const string OverviewTab = "overview";
     public const string ContainersTab = "containers";
@@ -80,7 +81,7 @@ public sealed class NetworkDetailView : UserControl
         var back = PageLayout.Back();
         back.Click += (_, _) => Closed?.Invoke(this, EventArgs.Empty);
         _deleteButton.Click += async (_, _) => await DeleteAsync();
-        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle, _badge), _message, _tabs, new ActionBar { Children = { back, _deleteButton } });
+        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle, _badge), _message, _tabs, new ActionBar { Children = { _createButton, back, _deleteButton } });
 
         _refreshTimer.Tick += (_, _) =>
         {
@@ -94,6 +95,7 @@ public sealed class NetworkDetailView : UserControl
                 Ui.Post(ScheduleRefresh);
             }
         };
+        BuildNewNetwork();
     }
 
     /// <summary>"Zurück" or the network was deleted.</summary>
@@ -131,6 +133,7 @@ public sealed class NetworkDetailView : UserControl
         _facts.Facts = [];
         _containers.Items = [];
         _inspect.Clear();
+        ShowMode(isNew: false);
         _tabs.SelectedItem = _overviewTab;
         _ = LoadAsync();
     }
@@ -244,8 +247,9 @@ public sealed class NetworkDetailView : UserControl
         var takesContainers = network.Name is not ("host" or "none");
         _connectBox.IsVisible = _connectButton.IsVisible = _disconnectButton.IsVisible = takesContainers;
         _inspect.SetText(details.Json);
-        _deleteButton.IsEnabled = AccessGuard.CanChange && !network.IsBuiltIn;
-        ToolTip.SetTip(_deleteButton, network.IsBuiltIn ? "bridge, host und none gehören zu Docker und lassen sich nicht löschen." : null);
+        // Docker's own networks can never be deleted: no Löschen at all (the badge says why), not a red button that never works
+        _deleteButton.IsVisible = !network.IsBuiltIn;
+        _deleteButton.IsEnabled = AccessGuard.CanChange;
         UpdateContainerActions();
     }
 

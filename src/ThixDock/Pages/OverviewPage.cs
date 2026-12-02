@@ -374,7 +374,7 @@ public sealed class OverviewPage : UserControl, IEnginePage
         var run = PageLayout.Primary("plus", "Container ausführen");
         run.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowRunForm();
         var pull = PageLayout.Button("download", "Image ziehen …");
-        pull.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowImages();
+        pull.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowPullForm();
 
         ShowEvents();
         return new StackPanel

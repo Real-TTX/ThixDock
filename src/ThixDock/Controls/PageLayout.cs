@@ -208,4 +208,8 @@ public static class FormFields
 
     /// <summary>A switch with its words beside it.</summary>
     public static CheckBox Check(string text) => new() { Content = text, Margin = new Thickness(0, 2, 0, 8) };
+
+    /// <summary>A muted paragraph above the fields of a tab (what they are for).</summary>
+    public static TextBlock Hint(string text) =>
+        new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) }.Themed("MatText.Muted");
 }

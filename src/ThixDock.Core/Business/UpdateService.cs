@@ -74,6 +74,16 @@ public static class UpdateService
     public static bool CanUpdate => !AppInfo.IsLocalBuild && !AccessPolicy.AreUpdatesDisabled &&
                                     (OperatingSystem.IsWindows() || (OperatingSystem.IsMacOS() && MacAppBundle.Current is not null));
 
+    /// <summary>
+    /// Whether the full auto update is in effect: it rides on the automatic checks, so while "Automatisch nach Updates suchen" is off nothing
+    /// installs by itself, whatever <see cref="AppSettings.InstallUpdatesAutomatically"/> holds (the stored choice is kept for when the checks
+    /// come back).
+    /// </summary>
+    public static bool InstallsAutomatically(AppSettings settings) => settings.CheckForUpdates && settings.InstallUpdatesAutomatically;
+
+    /// <inheritdoc cref="InstallsAutomatically(AppSettings)"/>
+    public static bool InstallsAutomatically() => InstallsAutomatically(SettingsService.Get());
+
     public static async Task<UpdateCheckResult> CheckAsync(CancellationToken cancellationToken = default)
     {
         AccessPolicy.EnsureUpdatesAllowed();

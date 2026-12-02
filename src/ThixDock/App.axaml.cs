@@ -146,7 +146,7 @@ public partial class App : Application
         UpdateCoordinator.Checked += (_, result) =>
         {
             _trayIcon?.SetUpdateAvailable(result.IsUpdateAvailable);
-            if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && !SettingsService.Get().InstallUpdatesAutomatically)
+            if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && !UpdateService.InstallsAutomatically())
             {
                 _trayIcon?.ShowNotification("Update verfügbar", $"ThixDock {manifest.Version} kann installiert werden (Einstellungen › Updates).");
             }

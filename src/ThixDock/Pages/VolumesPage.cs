@@ -11,8 +11,8 @@ namespace ThixDock.Pages;
 
 /// <summary>
 /// "Volumes": the volumes of the engine shown – the toolbar above the table (search, in use / unused / anonymous, sort, "Größen messen"), the
-/// actions below (Neues Volume, Öffnen … Löschen, Aufräumen), the details of one volume (<see cref="VolumeDetailView"/>) and the form
-/// "Neues Volume" (<see cref="VolumeForm"/>). The list follows the events of the engine (volumes, and containers for what uses them).
+/// actions below (Neues Volume, Öffnen … Löschen, Aufräumen) and the one page of a volume, new or existing (<see cref="VolumeDetailView"/>).
+/// The list follows the events of the engine (volumes, and containers for what uses them).
 /// </summary>
 public sealed class VolumesPage : UserControl, IEnginePage
 {
@@ -29,7 +29,6 @@ public sealed class VolumesPage : UserControl, IEnginePage
     private readonly Button _pruneButton = PageLayout.Button("broom", "Aufräumen …");
     private readonly Control _listView;
     private readonly VolumeDetailView _details;
-    private readonly VolumeForm _form;
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private List<VolumeInfo> _volumes = [];
     private CancellationTokenSource? _loading;
@@ -55,15 +54,6 @@ public sealed class VolumesPage : UserControl, IEnginePage
 
         _details = new VolumeDetailView();
         _details.Closed += (_, _) => ShowList();
-        _form = new VolumeForm();
-        _form.Closed += (_, name) =>
-        {
-            ShowList();
-            if (name is not null)
-            {
-                ShowDetails(name);
-            }
-        };
 
         _toolbar.AddExtra(_sizes);
         _sizes.IsCheckedChanged += (_, _) => _ = LoadAsync();
@@ -95,8 +85,6 @@ public sealed class VolumesPage : UserControl, IEnginePage
     public InfoBar Message => _message;
 
     public VolumeDetailView Details => _details;
-
-    public VolumeForm Form => _form;
 
     public Button OpenButton => _openButton;
 
@@ -131,11 +119,11 @@ public sealed class VolumesPage : UserControl, IEnginePage
         _details.Load(volumeName);
     }
 
-    /// <summary>The form "Neues Volume".</summary>
+    /// <summary>The page of a volume, empty for a new one ("Neues Volume").</summary>
     public void ShowNew()
     {
-        Content = _form;
-        _form.Load();
+        Content = _details;
+        _details.LoadNew();
     }
 
     /// <summary>Loads the volumes of the engine (with their sizes when "Größen messen" is on; an older load still running is dropped).</summary>

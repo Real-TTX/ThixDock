@@ -25,6 +25,12 @@ public partial class SettingsPage : UserControl
     public const string EngineTab = "engine";
     public const string ContainersTab = "containers";
 
+    private const string AutoInstallDescription =
+        "Full-Auto-Update: neue Versionen werden ohne Rückfrage installiert, ThixDock startet danach neu im Hintergrund.";
+
+    private const string AutoInstallNeedsChecksDescription =
+        "Nur zusammen mit „Automatisch nach Updates suchen“: ohne die Suche findet ThixDock keine neue Version und installiert nichts von selbst.";
+
     private bool _isLoading;
     private UpdateManifest? _availableUpdate;
     private CancellationTokenSource? _browserSignIn;
@@ -125,7 +131,9 @@ public partial class SettingsPage : UserControl
             }
 
             CheckUpdatesSwitch.IsChecked = settings.CheckForUpdates;
-            AutoInstallSwitch.IsChecked = settings.InstallUpdatesAutomatically;
+            // the full auto update rides on the checks: without them it shows off (and says why), the stored choice stays for later
+            AutoInstallSwitch.IsChecked = UpdateService.InstallsAutomatically(settings);
+            AutoInstallRow.Description = settings.CheckForUpdates ? AutoInstallDescription : AutoInstallNeedsChecksDescription;
             InstalledVersionText.Text = MatVersion.Value(AppInfo.Version, AppInfo.Channel);
             ChannelText.Text = AppInfo.Channel switch
             {
@@ -135,7 +143,8 @@ public partial class SettingsPage : UserControl
             };
             LastCheckText.Text = UpdateService.LastCheck is { } last ? Ui.FormatDateTime(last) : "–";
             CheckUpdateButton.IsEnabled = UpdateService.CanUpdate;
-            CheckUpdatesSwitch.IsEnabled = AutoInstallSwitch.IsEnabled = UpdateService.CanUpdate && !locked;
+            CheckUpdatesSwitch.IsEnabled = UpdateService.CanUpdate && !locked;
+            AutoInstallSwitch.IsEnabled = UpdateService.CanUpdate && !locked && settings.CheckForUpdates;
 
             DataFolderRow.Description = AppPaths.DataDirectory;
             LogFolderRow.Description = AppPaths.LogDirectory;

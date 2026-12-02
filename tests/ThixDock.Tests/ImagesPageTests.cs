@@ -148,8 +148,8 @@ public sealed class ImagesPageTests
         Settle(window);
         search.TermBox.Text = "n";
         _ = search.SearchAsync();
-        WaitUntil(window, () => FieldError(search, "Term") is not null);
-        Assert.StartsWith("Bitte mindestens zwei Zeichen", FieldError(search, "Term"), StringComparison.Ordinal);
+        WaitUntil(window, () => search.Message.Text?.Length > 0);
+        Assert.StartsWith("Bitte mindestens zwei Zeichen", search.Message.Text, StringComparison.Ordinal);
 
         search.TermBox.Text = "nginx";
         _ = search.SearchAsync();

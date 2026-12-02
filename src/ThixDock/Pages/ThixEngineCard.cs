@@ -13,7 +13,8 @@ namespace ThixDock.Pages;
 /// <summary>
 /// The card "ThixDock-Engine" on top of the engines page: its state (dot and word), what it is on this system (Windows: a WSL 2 distribution,
 /// macOS: a Colima machine), whether the computer can carry it, its disk and pipe, and the buttons of its state – Einrichten (the steps in a log
-/// inside the card, Abbrechen ends it), WSL installieren …, Starten, Stoppen, Protokoll öffnen … Entfernen. Hidden where the engine does not exist;
+/// inside the card), WSL installieren …, Starten, Stoppen, Protokoll öffnen, Abbrechen (ends a running set-up or start) … Entfernen – positive to
+/// negative, Entfernen with its gap. Hidden where the engine does not exist;
 /// setting up and removing are off when the policy says so.
 /// </summary>
 public sealed class ThixEngineCard : Border
@@ -90,7 +91,7 @@ public sealed class ThixEngineCard : Border
                 _policyNote,
                 new ActionBar
                 {
-                    Children = { _setUpButton, _installWslButton, _prerequisiteLinkButton, _startButton, _stopButton, _cancelButton, _logButton, _removeButton },
+                    Children = { _setUpButton, _installWslButton, _prerequisiteLinkButton, _startButton, _stopButton, _logButton, _cancelButton, _removeButton },
                 },
             },
         };

@@ -13,11 +13,12 @@ using ThixDock.Dialogs;
 namespace ThixDock.Pages;
 
 /// <summary>
-/// One volume (its update page; a volume cannot be changed, so it shows its facts): the header with its state, the tabs Übersicht (name, driver,
-/// mount point, created, size, stack, options, labels and the containers that use it, as links) and Inspect (Docker's JSON); the buttons
-/// "In neuem Container nutzen", Zurück … Löschen.
+/// The page of one volume (UI rule: one page per item): a new one (<see cref="LoadNew"/>, in VolumeDetailView.New.cs) or an existing one – a
+/// volume cannot be changed, so it shows its facts: the header with its state, the tabs Übersicht (name, driver, mount point, created, size,
+/// stack, options, labels and the containers that use it, as links) and Inspect (Docker's JSON); the buttons "In neuem Container nutzen",
+/// Zurück … Löschen.
 /// </summary>
-public sealed class VolumeDetailView : UserControl
+public sealed partial class VolumeDetailView : UserControl
 {
     private readonly TextBlock _title = new();
     private readonly TextBlock _subtitle = new();
@@ -53,7 +54,7 @@ public sealed class VolumeDetailView : UserControl
         var back = PageLayout.Back();
         back.Click += (_, _) => Closed?.Invoke(this, EventArgs.Empty);
         _deleteButton.Click += async (_, _) => await DeleteAsync();
-        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle, _state), _message, _tabs, new ActionBar { Children = { _runButton, back, _deleteButton } });
+        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle, _state), _message, _tabs, new ActionBar { Children = { _createButton, _runButton, back, _deleteButton } });
 
         _refreshTimer.Tick += (_, _) =>
         {
@@ -67,6 +68,7 @@ public sealed class VolumeDetailView : UserControl
                 Ui.Post(ScheduleRefresh);
             }
         };
+        BuildNewVolume();
     }
 
     /// <summary>"Zurück" or the volume was deleted.</summary>
@@ -100,6 +102,7 @@ public sealed class VolumeDetailView : UserControl
         _inspect.Clear();
         _facts.Facts = [];
         _users.Children.Clear();
+        ShowMode(isNew: false);
         _tabs.SelectedIndex = 0;
         _ = LoadAsync();
     }

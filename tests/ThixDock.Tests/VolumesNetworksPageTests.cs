@@ -59,12 +59,12 @@ public sealed class VolumesNetworksPageTests
         window.ShowVolumes();
         var page = window.VolumesPage;
         page.ShowNew();
-        var form = page.Form;
+        var form = page.Details;
         Settle(window);
         form.NameBox.Text = "-kaputt";
-        form.Tabs.SelectedIndex = 2;
+        form.Tabs.SelectedItem = form.NewTabs[2];
         Click(form.CreateButton);
-        WaitUntil(window, () => form.Tabs.SelectedIndex == 0 && FieldError(form, "Name") is not null);
+        WaitUntil(window, () => form.Tabs.SelectedItem == form.NewTabs[0] && FieldError(form, "Name") is not null);
         Assert.StartsWith("Ein Volume-Name beginnt", FieldError(form, "Name"), StringComparison.Ordinal);
 
         form.NameBox.Text = "backup-daten";
@@ -145,7 +145,7 @@ public sealed class VolumesNetworksPageTests
         window.ShowNetworks();
         var page = window.NetworksPage;
         page.ShowNew();
-        var form = page.Form;
+        var form = page.Details;
         Settle(window);
         Assert.False(form.ParentField.IsVisible);
         Assert.True(form.AddressTab.IsVisible);
@@ -191,7 +191,7 @@ public sealed class VolumesNetworksPageTests
 
         window.ShowNetworks("bridge");
         WaitUntil(window, () => details.Details?.Network.Name == "bridge");
-        Assert.False(details.DeleteButton.IsEnabled);
+        Assert.False(details.DeleteButton.IsVisible);
         window.Close();
     }
 

@@ -11,12 +11,20 @@ using ThixDock.Core.Models;
 namespace ThixDock.Pages;
 
 /// <summary>
-/// "Im Docker Hub suchen": a search term and "Suchen" above the results (name, description, stars, official), the buttons Ziehen (with the
-/// progress below the table), Ausführen and Zurück. The engine searches (docker search), so it also works where only the engine reaches the Hub.
+/// "Im Docker Hub suchen": the toolbar above the results (the search term – Enter or "Suchen" asks the Hub –, the filter Alle / Nur offizielle,
+/// the sort), the results (name, description, stars, official), the buttons Ziehen (with the progress below the table), Ausführen and Zurück.
+/// The engine searches (docker search), so it also works where only the engine reaches the Hub. Filter and sort work on the results already
+/// loaded; typing alone does not ask the Hub.
 /// </summary>
 public sealed class HubSearchView : UserControl
 {
-    private readonly TextBox _term = new() { Watermark = "z. B. postgres, nginx, grafana/grafana", Theme = Ui.Theme("MatSearchBox") };
+    /// <summary>The filters of the toolbar: everything, or only the images Docker keeps itself.</summary>
+    public static readonly string[] Filters = ["Alle", "Nur offizielle"];
+
+    /// <summary>The sorts of the toolbar: official first, then by stars (the Hub's own order), by stars, by name.</summary>
+    public static readonly string[] Sorts = ["Offizielle zuerst", "Nach Sternen", "Nach Name"];
+
+    private readonly ListToolbar _toolbar = new("z. B. postgres, nginx, grafana/grafana", Filters, Sorts);
     private readonly Button _searchButton = PageLayout.Button("search", "Suchen");
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
@@ -27,13 +35,14 @@ public sealed class HubSearchView : UserControl
     private readonly Button _runButton = PageLayout.Button("play", "Ausführen");
     private CancellationTokenSource? _working;
     private CancellationTokenSource? _searching;
+    private IReadOnlyList<HubImage> _results = [];
 
     public HubSearchView()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
         _progress.Themed("MatProgress");
         _progressText.Themed("MatText.Muted");
-        AutomationProperties.SetName(_term, "Suchbegriff");
+        AutomationProperties.SetName(_toolbar.Search, "Suchbegriff");
         _table = new DataTable(
         [
             new TableColumn("Name", new GridLength(2, GridUnitType.Star), row => row is HubImage image ? DataTable.TwoLines(image.Name, "", "image") : new Panel()),
@@ -49,7 +58,7 @@ public sealed class HubSearchView : UserControl
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += async (_, _) => await PullAsync();
 
-        _term.KeyDown += async (_, e) =>
+        _toolbar.Search.KeyDown += async (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.Enter)
             {
@@ -58,6 +67,8 @@ public sealed class HubSearchView : UserControl
             }
         };
         _searchButton.Click += async (_, _) => await SearchAsync();
+        _toolbar.AddExtra(_searchButton);
+        _toolbar.Changed += (_, _) => Show();
         _pullButton.Click += async (_, _) => await PullAsync();
         _runButton.Click += (_, _) =>
         {
@@ -74,12 +85,6 @@ public sealed class HubSearchView : UserControl
             Closed?.Invoke(this, null);
         };
 
-        var searchRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 0, 0, 18) };
-        _term.Width = 320;
-        searchRow.Children.Add(FormFields.Field("", _term, "Term").With(field => field.Margin = new Thickness(0)));
-        _searchButton.VerticalAlignment = VerticalAlignment.Top;
-        searchRow.Children.Add(_searchButton);
-
         var body = new DockPanel();
         var progress = new StackPanel { Spacing = 6, Margin = new Thickness(0, 10, 0, 0), Children = { _progressText, _progress } };
         DockPanel.SetDock(progress, Dock.Bottom);
@@ -87,14 +92,18 @@ public sealed class HubSearchView : UserControl
         body.Children.Add(_table);
         Content = PageLayout.List("Im Docker Hub suchen",
             "Findet Images im Docker Hub. „Offiziell“ sind die Images, die Docker selbst pflegt. Ziehen lädt das Image auf die Engine; Ausführen startet gleich einen Container.",
-            searchRow, _message, body, new ActionBar { Children = { _pullButton, _runButton, back } }, _count);
+            _toolbar, _message, body, new ActionBar { Children = { _pullButton, _runButton, back } }, _count);
         UpdateActions();
     }
 
     /// <summary>The view was left (the reference pulled, or null).</summary>
     public event EventHandler<string?>? Closed;
 
-    public TextBox TermBox => _term;
+    public TextBox TermBox => _toolbar.Search;
+
+    public ListToolbar Toolbar => _toolbar;
+
+    public Button SearchButton => _searchButton;
 
     public DataTable Table => _table;
 
@@ -110,7 +119,7 @@ public sealed class HubSearchView : UserControl
         FormErrors.ShowError(this, null, "");
         _progress.IsVisible = _progressText.IsVisible = false;
         UpdateActions();
-        Dispatcher.UIThread.Post(() => _term.Focus(), DispatcherPriority.Loaded);
+        Dispatcher.UIThread.Post(() => _toolbar.Search.Focus(), DispatcherPriority.Loaded);
     }
 
     /// <summary>Searches the Hub; a newer search (Enter again) replaces one still running, whose answer is dropped.</summary>
@@ -120,7 +129,7 @@ public sealed class HubSearchView : UserControl
         _message.Hide();
         _searching?.Cancel();
         var searching = _searching = new CancellationTokenSource();
-        var term = (_term.Text ?? "").Trim();
+        var term = _toolbar.SearchText;
         _searchButton.IsEnabled = false;
         try
         {
@@ -130,9 +139,9 @@ public sealed class HubSearchView : UserControl
                 return;
             }
 
-            _table.Items = results.OrderByDescending(image => image.IsOfficial).ThenByDescending(image => image.Stars).Cast<object>().ToList();
+            _results = results;
             _table.EmptyText = $"Nichts gefunden für „{term}“.";
-            _count.Text = Texts.Count(results.Count, "Treffer", "Treffer");
+            Show();
         }
         catch (OperationCanceledException)
         {
@@ -197,6 +206,23 @@ public sealed class HubSearchView : UserControl
             _working = null;
             UpdateActions();
         }
+    }
+
+    /// <summary>The loaded results through the filter and in the order of the toolbar.</summary>
+    private void Show()
+    {
+        var shown = _toolbar.FilterIndex == 1 ? _results.Where(image => image.IsOfficial) : _results;
+        shown = _toolbar.SortIndex switch
+        {
+            1 => shown.OrderByDescending(image => image.Stars).ThenBy(image => image.Name, StringComparer.OrdinalIgnoreCase),
+            2 => shown.OrderBy(image => image.Name, StringComparer.OrdinalIgnoreCase),
+            _ => shown.OrderByDescending(image => image.IsOfficial).ThenByDescending(image => image.Stars),
+        };
+
+        var list = shown.ToList();
+        _table.Items = list.Cast<object>().ToList();
+        _count.Text = list.Count == _results.Count ? Texts.Count(_results.Count, "Treffer", "Treffer") : $"{list.Count} von {_results.Count} Treffern";
+        UpdateActions();
     }
 
     private void UpdateActions()

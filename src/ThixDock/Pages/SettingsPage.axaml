@@ -195,11 +195,11 @@
               <controls:InfoBar x:Name="UpdateMessage" />
               <ProgressBar x:Name="UpdateProgress" Theme="{StaticResource MatProgress}" IsVisible="False" Maximum="1" Margin="0,0,0,12" MaxWidth="560" HorizontalAlignment="Stretch" />
               <controls:ActionBar Margin="0,0,0,10">
-                <Button x:Name="CheckUpdateButton" Click="OnCheckUpdateClick">
-                  <controls:IconLabel Icon="refresh" Text="Nach Updates suchen" />
-                </Button>
                 <Button x:Name="InstallUpdateButton" Theme="{StaticResource MatButton.Primary}" Click="OnInstallUpdateClick" IsVisible="False">
                   <controls:IconLabel Icon="download" Text="Update installieren" />
+                </Button>
+                <Button x:Name="CheckUpdateButton" Click="OnCheckUpdateClick">
+                  <controls:IconLabel Icon="refresh" Text="Nach Updates suchen" />
                 </Button>
                 <Button Click="OnReleasePageClick">
                   <controls:IconLabel Icon="external" Text="Versionen auf GitHub" />
@@ -208,7 +208,7 @@
               <mat:MatSettingRow Title="Automatisch nach Updates suchen" Description="Beim Start und alle 6 Stunden, im eigenen Kanal (Release oder Nightly).">
                 <ToggleSwitch x:Name="CheckUpdatesSwitch" OnContent="" OffContent="" AutomationProperties.Name="Automatisch nach Updates suchen" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow Title="Updates automatisch installieren" BorderThickness="0"
+              <mat:MatSettingRow x:Name="AutoInstallRow" Title="Updates automatisch installieren" BorderThickness="0"
                                    Description="Full-Auto-Update: neue Versionen werden ohne Rückfrage installiert, ThixDock startet danach neu im Hintergrund.">
                 <ToggleSwitch x:Name="AutoInstallSwitch" OnContent="" OffContent="" AutomationProperties.Name="Updates automatisch installieren" />
               </mat:MatSettingRow>

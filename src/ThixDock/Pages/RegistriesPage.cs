@@ -9,15 +9,19 @@ using ThixDock.Dialogs;
 namespace ThixDock.Pages;
 
 /// <summary>
-/// "Registries": the accounts at container registries (Docker Hub, ghcr.io, an own one) with the toolbar above (search, sort) and the actions below
-/// (Neues Konto, Bearbeiten, Anmelden testen … Löschen); an account opens in its create/update page (<see cref="RegistryForm"/>). The accounts
+/// "Registries": the accounts at container registries (Docker Hub, ghcr.io, an own one) with the toolbar above (search; filter: Docker Hub /
+/// other registries / with or without the password on this device; sort) and the actions below (Neues Konto, Bearbeiten, Anmelden testen …
+/// Löschen); an account opens in its create/update page (<see cref="RegistryForm"/>). The accounts
 /// are the same on every device, their passwords are not: the column "Passwort" says whether this device knows it.
 /// </summary>
 public sealed class RegistriesPage : UserControl, IEnginePage
 {
+    /// <summary>The filters of the toolbar, in the order of <see cref="RegistryFilter"/>.</summary>
+    public static readonly string[] Filters = ["Alle Konten", "Docker Hub", "Andere Registries", "Mit Passwort", "Ohne Passwort"];
+
     private static readonly string[] Sorts = ["Nach Registry", "Nach Benutzer"];
 
-    private readonly ListToolbar _toolbar = new("Konten suchen", sorts: Sorts);
+    private readonly ListToolbar _toolbar = new("Konten suchen", Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
@@ -146,6 +150,14 @@ public sealed class RegistriesPage : UserControl, IEnginePage
     private void Show()
     {
         IEnumerable<RegistryAccount> shown = _accounts.Where(account => _toolbar.Matches(ServerName(account), account.Server, account.UserName, account.Description));
+        shown = (RegistryFilter)_toolbar.FilterIndex switch
+        {
+            RegistryFilter.DockerHub => shown.Where(account => account.IsDockerHub),
+            RegistryFilter.OtherRegistries => shown.Where(account => !account.IsDockerHub),
+            RegistryFilter.WithPassword => shown.Where(account => RegistryService.HasPassword(account.Id)),
+            RegistryFilter.WithoutPassword => shown.Where(account => !RegistryService.HasPassword(account.Id)),
+            _ => shown,
+        };
         shown = _toolbar.SortIndex switch
         {
             1 => shown.OrderBy(account => account.UserName, StringComparer.CurrentCultureIgnoreCase).ThenBy(ServerName, StringComparer.CurrentCultureIgnoreCase),
@@ -251,4 +263,14 @@ public sealed class RegistriesPage : UserControl, IEnginePage
     private static Control PasswordCell(RegistryAccount account) => RegistryService.HasPassword(account.Id)
         ? DataTable.Badge("Auf diesem Gerät")
         : DataTable.Text("Fehlt auf diesem Gerät", muted: true);
+
+    /// <summary>The filters of the toolbar (<see cref="Filters"/>): the registry, and whether this device knows the password.</summary>
+    public enum RegistryFilter
+    {
+        All,
+        DockerHub,
+        OtherRegistries,
+        WithPassword,
+        WithoutPassword,
+    }
 }

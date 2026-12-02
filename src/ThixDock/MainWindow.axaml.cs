@@ -202,6 +202,13 @@ public partial class MainWindow : MatWindow
         _containers.Value.ShowRun(spec);
     }
 
+    /// <summary>The form "Image ziehen", with a reference filled in when given.</summary>
+    public void ShowPullForm(string? reference = null)
+    {
+        Select(_navImages, _images.Value);
+        _images.Value.ShowPull(reference);
+    }
+
     public void ShowImages(string? imageId = null)
     {
         Select(_navImages, _images.Value);

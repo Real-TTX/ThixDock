@@ -6,16 +6,6 @@ using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
-/// <summary>A stack of the list: a compose project of the engine and/or a stack kept in ThixDock, with its containers.</summary>
-public sealed record StackOverview(string Name, StackDefinition? Definition, IReadOnlyList<ContainerInfo> Containers)
-{
-    public int Running => Containers.Count(container => container.IsRunning);
-
-    public IReadOnlyList<string> Services => Containers.Select(container => container.Service).Where(service => service.Length > 0).Distinct().Order().ToList();
-
-    public bool IsDeployed => Containers.Count > 0;
-}
-
 /// <summary>
 /// The stacks: compose projects. ThixDock keeps a stack's compose.yaml and .env (synced through the cloud) and starts it with "docker compose up"
 /// where the engine lives (the docker program of this computer, in the WSL distribution of the ThixDock engine, or on the server over SSH). Every

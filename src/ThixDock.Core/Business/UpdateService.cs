@@ -8,27 +8,6 @@ using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
-/// <summary>One downloadable file of a version (Windows setup, zipped Mac app).</summary>
-public sealed record UpdatePackage(
-    [property: JsonPropertyName("file")] string File,
-    [property: JsonPropertyName("sha256")] string Sha256);
-
-/// <summary>
-/// The manifest CI publishes next to the packages in the rolling release of a channel.
-/// <see cref="Setup"/>/<see cref="Sha256"/> are the Windows setup (read by every Windows version since 0.1);
-/// <see cref="Packages"/> holds one package per platform ("win-x64", "osx-arm64", "osx-x64").
-/// </summary>
-public sealed record UpdateManifest(
-    [property: JsonPropertyName("version")] string Version,
-    [property: JsonPropertyName("channel")] string Channel,
-    [property: JsonPropertyName("buildNumber")] int BuildNumber,
-    [property: JsonPropertyName("setup")] string Setup,
-    [property: JsonPropertyName("sha256")] string Sha256,
-    [property: JsonPropertyName("publishedAt")] DateTimeOffset PublishedAt,
-    [property: JsonPropertyName("packages")] Dictionary<string, UpdatePackage>? Packages = null);
-
-public sealed record UpdateCheckResult(bool IsUpdateAvailable, string Message, UpdateManifest? Manifest = null);
-
 /// <summary>
 /// Over-the-air updates from GitHub releases. Each channel has one rolling release whose files every build
 /// replaces: "release-channel" (branch main) and "nightly-channel" (branch dev). A build only looks at its own channel;

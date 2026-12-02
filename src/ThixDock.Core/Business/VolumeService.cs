@@ -3,9 +3,6 @@ using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
-/// <summary>A volume with what uses it and its raw JSON (the details page).</summary>
-public sealed record VolumeDetails(VolumeInfo Volume, string Json);
-
 /// <summary>
 /// The volumes of the chosen engine: list (with the containers that mount them and – when asked – their sizes), details, create, remove, the
 /// clean-up. Every change checks <see cref="AccessGuard.EnsureWritable"/> first.

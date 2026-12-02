@@ -1,6 +1,7 @@
 using Avalonia.Threading;
 using ThixDock.Core.Business;
 using ThixDock.Core.Infrastructure;
+using ThixDock.Core.Models;
 
 namespace ThixDock;
 

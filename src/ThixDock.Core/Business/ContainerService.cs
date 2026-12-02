@@ -7,36 +7,16 @@ using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
-/// <summary>A terminal in a running container (docker exec -it): the stream carries the bytes both ways; <see cref="ResizeAsync"/> tells the size.</summary>
-public sealed class ContainerTerminal : IAsyncDisposable
-{
-    private readonly string _execId;
-    private readonly Stream _stream;
-
-    internal ContainerTerminal(string execId, Stream stream, string command)
-    {
-        _execId = execId;
-        _stream = stream;
-        Command = command;
-    }
-
-    public Stream Stream => _stream;
-
-    /// <summary>The program that runs (sh, bash …).</summary>
-    public string Command { get; }
-
-    public Task ResizeAsync(int columns, int rows, CancellationToken cancellationToken = default) =>
-        EngineService.UseAsync(client => client.ResizeExecAsync(_execId, columns, rows, cancellationToken), cancellationToken);
-
-    public ValueTask DisposeAsync() => _stream.DisposeAsync();
-}
-
 /// <summary>
 /// The containers of the chosen engine: list, details, start, stop, restart, pause, kill, remove, rename, run (from a RunSpec: pull when needed,
 /// create, start), logs, stats, the terminal, the clean-up. Every change checks <see cref="AccessGuard.EnsureWritable"/> first.
 /// </summary>
 public static partial class ContainerService
 {
+    /// <summary>Tells the terminal's program its size (columns and rows of the view).</summary>
+    public static Task ResizeTerminalAsync(ContainerTerminal terminal, int columns, int rows, CancellationToken cancellationToken = default) =>
+        EngineService.UseAsync(client => client.ResizeExecAsync(terminal.ExecId, columns, rows, cancellationToken), cancellationToken);
+
     public const int MaxNameLength = 128;
 
     /// <summary>The containers of the engine (without the helpers of ThixDock: <see cref="VolumeService.HelperLabel"/>).</summary>
@@ -605,7 +585,7 @@ public static partial class ContainerService
         var terminal = new ContainerTerminal(execId, stream, command.Trim().Length > 0 ? command.Trim() : "shell");
         try
         {
-            await terminal.ResizeAsync(columns, rows, cancellationToken);
+            await ResizeTerminalAsync(terminal, columns, rows, cancellationToken);
         }
         catch (BusinessException)
         {

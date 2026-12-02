@@ -11,23 +11,6 @@ using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
-/// <summary>What the ThixDock engine is doing.</summary>
-public enum ThixEngineState
-{
-    Unsupported,
-    NotInstalled,
-    Installing,
-    Stopped,
-    Starting,
-    Running,
-    Stopping,
-    Removing,
-    Failed,
-}
-
-/// <summary>What a computer brings for the ThixDock engine.</summary>
-public sealed record EngineRequirements(bool IsMet, string Message, bool CanInstallPrerequisite, string PrerequisiteAction = "");
-
 /// <summary>
 /// ThixDock's own Docker engine – so nobody needs Docker Desktop:
 ///   Windows: a WSL 2 distribution "ThixDock" made from the Alpine mini root file system (a few MB, from the Alpine mirror, checked by SHA-256)

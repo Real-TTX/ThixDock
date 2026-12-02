@@ -1,5 +1,6 @@
 using ThixDock.Core.Business;
 using ThixDock.Core.Infrastructure.Docker;
+using ThixDock.Core.Models;
 
 namespace ThixDock.Tests;
 

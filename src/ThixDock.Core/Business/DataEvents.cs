@@ -3,9 +3,6 @@ using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
-/// <summary>What changed of ThixDock's own data: the kind, the row (null: many), and whether it came from the cloud.</summary>
-public sealed record DataChange(EntityKind Kind, Guid? Id, bool IsRemote = false);
-
 /// <summary>
 /// One event for every change of ThixDock's own data (by the business layer here or by the sync from the cloud): the pages refresh what they show.
 /// Raised on any thread; the UI posts to its thread.

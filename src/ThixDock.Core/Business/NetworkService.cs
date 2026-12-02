@@ -6,9 +6,6 @@ using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
-/// <summary>A network with its containers and its raw JSON (the details page).</summary>
-public sealed record NetworkDetails(NetworkInfo Network, string Json);
-
 /// <summary>
 /// The networks of the chosen engine: list, details with the containers in them, create (bridge, macvlan, ipvlan, overlay; the address space only
 /// where the driver has one), remove, connect and disconnect a container, the clean-up. Every change checks <see cref="AccessGuard.EnsureWritable"/> first.

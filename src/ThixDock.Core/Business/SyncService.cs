@@ -5,22 +5,6 @@ using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
-public enum CloudState
-{
-    Off,
-    Connecting,
-    Online,
-    Syncing,
-    Offline,
-    SignedOut,
-}
-
-/// <summary>What the cloud connection does right now (settings page, sidebar, tray).</summary>
-public sealed record SyncStatus(CloudState State, string Message, DateTimeOffset? LastSync = null)
-{
-    public bool IsConnected => State is CloudState.Online or CloudState.Syncing or CloudState.Offline or CloudState.Connecting;
-}
-
 /// <summary>
 /// The connection to MatCloud (the general sync, see <see cref="SyncContract"/>, app "dock"): signing the device in (in the browser or with a password) and
 /// out, and one background loop that keeps the projects the same on every device:

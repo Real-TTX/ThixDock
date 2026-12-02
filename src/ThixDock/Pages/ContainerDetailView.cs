@@ -742,7 +742,7 @@ public sealed class ContainerDetailView : UserControl
     {
         try
         {
-            await session.ResizeAsync(columns, rows);
+            await ContainerService.ResizeTerminalAsync(session, columns, rows);
         }
         catch (BusinessException)
         {

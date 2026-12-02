@@ -1,6 +1,7 @@
 using MatCloud.Contract;
 using ThixDock.Core.Business;
 using ThixDock.Core.Infrastructure;
+using ThixDock.Core.Models;
 using ThixDock.Core.Platform;
 
 [assembly: CollectionBehavior(DisableTestParallelization = true)]

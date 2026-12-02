@@ -45,7 +45,8 @@ ThixScribe.
   `LogsStatsTests` (stack logs, ANSI colours, CPU/memory in the list), `ModernBuildTests` (build arguments, stage, platform, labels, the Dockerfile's
   stages and BuildKit features), `EngineToolsTests` (docker programs with checksums and PATH, daemon.json, start/stop policy), `UiRulesTests` (toolbars,
   button order, hidden deletes, one page per volume/network, auto update needs the checks), `CoreRulesTests` (no IO in the UI, --configure policy,
-  Mac first start and LaunchAgent, update attempts, sync wake-up and DisableCloud, the delete race, Keychain via stdin), `LocalEngineTests` (the engines behind the named pipes), `AddLocalEngineTests` (the quick add: addresses, offers, keys, policy, page), `LargeEngineTests` (what a big real engine showed: exec events
+  Mac first start and LaunchAgent, update attempts, sync wake-up and DisableCloud, the delete race, Keychain via stdin), the second review's
+  `ReviewFixesFilesTests`, `ReviewFixesToolsTests`, `ReviewFixesCoreTests`, `ReviewFixesLogsTests`, `ReviewFixesBuildTests`, `LocalEngineTests` (the engines behind the named pipes), `AddLocalEngineTests` (the quick add: addresses, offers, keys, policy, page), `LargeEngineTests` (what a big real engine showed: exec events
   of health checks, untagged images, grouped pages) and
   `PlatformTests` (setup, autostart, updates); `EngineEndToEndTests` (opt-in, only reading calls) runs the client against a real engine:
   `THIXDOCK_E2E_ENGINE=npipe:////./pipe/docker_engine` (or unix://, tcp://, ssh://). `THIXDOCK_SCREENSHOTS=<folder>` keeps the screenshots. Tests never touch a real engine, WSL,
@@ -57,8 +58,8 @@ ThixScribe.
   computer ANNA-PC: `setup-*`, `main-{overview,containers,container,logs,stats,terminal,run,images,image,image-layers,pull,volumes,volume,
   networks,network,stacks,stack,templates,template,engines,connection,local-engine,registries,registry,files,build,hub-search,volume-data,volume-new,
   network-new,stack-logs,settings,engine-settings,cloud,cloud-code,about,folded}`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs`
-  (and `FileNames`) – and look at the pictures. A path in a picture never names the user drawing it (the build sample lies in Public\Documents or
-  /Users/Shared and goes again).
+  (and `FileNames`) – and look at the pictures. A path in a picture never names the user drawing it (the build sample lies in a folder of its own,
+  thixdock-snapshot-<random>, in PublicDocuments or /Users/Shared; only what the snapshot created is deleted).
 - `ThixDock.exe --self-test <report>` checks the published (trimmed) program: JSON, SQLite, the Docker client against the demo engine (run,
   logs, stats, terminal), the token store, COM shortcut, every window. CI runs it after every Windows publish.
 - **The MatCloud contract** (`src/ThixDock.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again with
@@ -89,17 +90,18 @@ src/ThixDock.Core     (no UI) models, business layer (static classes), infrastru
                        ParseAddress – a pipe on Windows in the spelling found (Windows ignores case; EngineService.SameEndpoint compares so), a socket elsewhere, never another computer –, TestAsync; LockConfiguration), ThixEngineService (WSL distribution / Colima machine: requirements,
                        install, start, stop, restart – a person's start/stop checks AccessPolicy.EnsureEngineStartStopAllowed, the app's own start and
                        StopOnExit follow the device's settings –, remove, the pipe bridge, daemon.json: read, ValidateDaemonConfig, write via
-                       dockerd --validate, restart), AccessGuard (every change: ReadOnlyEngines, read-only connections) + DockerMessages,
+                       dockerd --validate, restart – daemon.json.bak, restored when dockerd does not come up), AccessGuard (every change: ReadOnlyEngines, read-only connections) + DockerMessages,
                        ContainerService (list – without ThixDock's helpers –, details, start/stop/kill/…, remove with volumes, run = pull + create + start,
                        Validate, CreateBody(spec, engine): on the ThixDock engine of Windows a drive folder of a bind becomes its WSL path, SpecOf maps
                        back; logs, stats, MeasureAsync: one stats measurement per running container, at most 4 at a time; terminal + ResizeTerminalAsync),
                        ContainerFileService (the files of a running container: sh+stat listing, tar-header fallback, docker diff, download/upload/read/
-                       delete, bind mount → host folder), TarFiles,
+                       delete, bind mount → host folder; engine names go through EnginePath – never trimmed or rewritten, "."/".." refused –, typed paths through
+                       NormalizePath; downloads and exports land in a .thixdock-part file first and replace the target only when complete), TarFiles,
                        ImageService (pull/push with the registry's account, tag, remove, search, prune; ImageService.Build.cs: CheckBuild – folder,
                        Dockerfile, tag, stage, platform, build argument names, labels –, ParseDockerfile; `ImageService.Builder` is the one switch to
                        BuildKit, classic builder for now: BuildKit over the plain API needs a session never verified), VolumeService (+ .Data: browse/
-                       download/export/import/clone/empty through a busybox helper labelled thixdock.helper=true, never listed, always removed, leftovers
-                       removed before the next), DockerToolsService (docker, compose, buildx: check, install with SHA-256 from download.docker.com and the
+                       download/export/import/clone/empty through a busybox helper labelled thixdock.helper=true and thixdock.helper.owner, never listed, always
+                       removed; a leftover is an own idle helper or a foreign/unowned one stopped for 24 h; container prune leaves helpers out), DockerToolsService (docker, compose, buildx: check, install with SHA-256 from download.docker.com and the
                        GitHub releases into %LOCALAPPDATA%\Programs\ThixDock\bin + the user PATH, remove on uninstall; macOS brew + cliPluginsExtraDirs),
                        AppLifecycle (the end of the app: engine, sync, database),
                        NetworkService (CreateBody: address space only where the driver has one), SystemService (overview, disk usage, clean-up),
@@ -114,7 +116,8 @@ src/ThixDock.Core     (no UI) models, business layer (static classes), infrastru
                        (docker system dial-stdio); DockerClient (+ .Containers, .Images, .Resources, .Archive: archive stat/get/put, changes, exec without a
                        terminal, wait): the Engine API, JSON streams, hijacked exec; JsonRead; DemoEngine (+ .Files: the files of the demo world); EngineBridge
                        + RequestRelay (rewrites only POST /containers/create – Windows folders of binds –, everything else and every upgraded connection
-                       byte for byte); WslPaths (drive folders ↔ /mnt/<drive>)), DockerIgnore, UserPath (HKCU PATH + WM_SETTINGCHANGE), DockStore (SQLite dock.db: one table per EntityKind – SyncId, Name, Data = JSON,
+                       byte for byte); WslPaths (drive folders ↔ /mnt/<drive>)), DockerIgnore, UserPath (HKCU PATH + WM_SETTINGCHANGE), LocalWriteStream (a write error of this computer is
+                       no engine that does not answer), DockStore (SQLite dock.db: one table per EntityKind – SyncId, Name, Data = JSON,
                        ClientUpdateDate, SyncState + the audit columns; tombstones for the cloud), ProcessRunner, SettingsStore, TokenStore (DPAPI /
                        Keychain), CloudClient, AppPaths, AppInfo, AppClock, Log, ProblemReports
   Terminal/            TerminalBuffer, TerminalPalette (copied from ThixGate), AnsiText (SGR colours of logs → styled pieces, other escapes stripped)
@@ -186,7 +189,8 @@ tests/ThixDock.Tests  CoreTests, SyncTests, UiTests, PlatformTests; FakeCloud = 
 - `.github/workflows/desktop.yml` (every branch – others build local packages as artifacts only): Windows (test, publish win-x64 single file =
   `ThixDockSetup.exe`, self test), macOS on the Intel runner `macos-15-intel` (test, publish osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip),
   publish on main/dev (manifest `thixdock-update.json` with `installer`, rolling releases `release-channel` / `nightly-channel`: build-named
-  copies first, then the fixed names, the manifest last; versioned release `v<version>` on main).
+  copies first, then the fixed names, the manifest last; versioned release `v<version>` on main). `scripts/update-channel.sh` does the channel: an older run never publishes over a
+  newer channel, and the clean-up never deletes what the manifest in the release names.
 - **Never test against the Docker Desktop of the owner's machine** (many sessions share it; parallel test runs crashed it): DemoEngine and fakes. GitHub Actions must be enabled for the repository
   (Settings › Actions › General) before the first push builds anything.
 - MatCloud knows the app id `dock` since contract 1.11.0.

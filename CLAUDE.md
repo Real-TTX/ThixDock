@@ -13,7 +13,9 @@ file system with docker + docker compose (dockerd keeps running through an updat
 graceful: SIGTERM, then terminate; served also on `\\.\pipe\docker_engine` in message mode for the docker CLI);
 macOS = a Colima machine "thixdock". Besides it every engine of this computer (Docker Desktop, a Docker service, Colima, OrbStack, Rancher,
 Podman, DOCKER_HOST; on Windows `EngineService.PipeTargets`: Docker Desktop through its own pipe `dockerDesktopLinuxEngine`, `docker_engine`
-only when neither Docker Desktop nor the ThixDock engine serves it) and saved connections to other computers (SSH via `docker system dial-stdio`, TCP, TCP+TLS). **ThixCloud** (MatCloud, the
+only when neither Docker Desktop nor the ThixDock engine serves it; **added local engines** – the quick add "Lokale Engine hinzufügen",
+`LocalEngineService`, settings of the device `AppSettings.LocalEngines`, never synced – keep their name in the list while they do not run and
+have the key of the found one) and saved connections to other computers (SSH via `docker system dial-stdio`, TCP, TCP+TLS). **ThixCloud** (MatCloud, the
 cloud of all Thix apps, sibling repository `../MatCloud`, app id `dock`, the **general sync**, no module of its own) keeps connections, registry
 accounts (never a password), templates and stacks the same on every device. UI language German; code, comments and identifiers English.
 
@@ -34,16 +36,17 @@ ThixScribe.
   details with logs, stats, terminal and inspect, every page light/dark with the keys, the snapshot, version, tray, colours, the copies), the page
   tests `ImagesPageTests`, `VolumesNetworksPageTests`, `StacksTemplatesPageTests`, `EnginesRegistriesPageTests`, the tests of the review fixes
   (`ClientFixTests`: pipe bridge, process connections, TLS, DOCKER_HOST, pull progress, old engines; `EngineFixTests`; `BusinessFixTests`;
-  `UiFixTests`), `LocalEngineTests` (the engines behind the named pipes), `LargeEngineTests` (what a big real engine showed: exec events
+  `UiFixTests`), `LocalEngineTests` (the engines behind the named pipes), `AddLocalEngineTests` (the quick add: addresses, offers, keys, policy, page), `LargeEngineTests` (what a big real engine showed: exec events
   of health checks, untagged images, grouped pages) and
   `PlatformTests` (setup, autostart, updates); `EngineEndToEndTests` (opt-in, only reading calls) runs the client against a real engine:
   `THIXDOCK_E2E_ENGINE=npipe:////./pipe/docker_engine` (or unix://, tcp://, ssh://). `THIXDOCK_SCREENSHOTS=<folder>` keeps the screenshots. Tests never touch a real engine, WSL,
-  the Keychain, the registry or LaunchAgents (`TestData`).
+  the Keychain, the registry or LaunchAgents (`TestData`; the engines found on this computer and the installed ones are given:
+  `EngineService.DetectForTests`, `LocalEngineService.InstalledForTests`).
 - `THIXDOCK_DEMO=1` lists the demo engine in a development run (pictures, trying the UI without Docker).
 - **Snapshots:** `dotnet run --project src/ThixDock -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) against
   the demo engine with `SampleData` (connections, registries, templates, the stack "blog") and pinned clock 30.11.2026 14:32, version 1.0.0,
   computer ANNA-PC: `setup-*`, `main-{overview,containers,container,logs,stats,terminal,run,images,image,image-layers,pull,volumes,volume,
-  networks,network,stacks,stack,templates,template,engines,connection,registries,registry,settings,engine-settings,cloud,cloud-code,about,folded}`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs`
+  networks,network,stacks,stack,templates,template,engines,connection,local-engine,registries,registry,settings,engine-settings,cloud,cloud-code,about,folded}`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs`
   (and `FileNames`) – and look at the pictures.
 - `ThixDock.exe --self-test <report>` checks the published (trimmed) program: JSON, SQLite, the Docker client against the demo engine (run,
   logs, stats, terminal), the token store, COM shortcut, every window. CI runs it after every Windows publish.
@@ -60,13 +63,14 @@ ThixScribe.
 ```
 src/ThixDock.Core     (no UI) models, business layer (static classes), infrastructure, native code
   MatCloud/            COPY of MatCloud's contract 1.11.0 (CloudApps.Dock, the general sync SyncContract, MatCloudClient, sign-in DTOs, CloudHandoff)
-  Models/              DockEntity (Id, CreateDate, UpdateDate, SyncState – the base of every own row) with EngineConnection (+ ConnectionKind,
+  Models/              LocalEngine (+ LocalEngineInput, LocalEngineCandidate: an added engine of this computer, in the settings), DockEntity (Id, CreateDate, UpdateDate, SyncState – the base of every own row) with EngineConnection (+ ConnectionKind,
                        ConnectionInput), RegistryAccount (+ RegistryInput), RunTemplate, StackDefinition (+ StackInput); RunSpec (+ PortMapping,
                        EnvironmentVariable, MountSpec, RestartPolicy); Docker.cs (ContainerInfo, ContainerDetails, ContainerStats, LogLine, ImageInfo,
                        ImageDetails, ImageLayer, HubImage, PullProgress, VolumeInfo/Input, NetworkInfo/Input, EngineInfo, DiskUsage, EngineEvent,
                        PruneResult), DataPalette, AppSettings (+ CloudSettings), BusinessException
   Business/            EngineService (the engines: this computer's, the ThixDock engine, connections, demo; the chosen one; the loop: info, events →
-                       EngineEvents, retry; UseAsync turns failures into German), ThixEngineService (WSL distribution / Colima machine: requirements,
+                       EngineEvents, retry; UseAsync turns failures into German), LocalEngineService (the quick add: Candidates = found + installed, Add, Create/Update/Remove,
+                       ParseAddress – a pipe on Windows in the spelling found (Windows ignores case; EngineService.SameEndpoint compares so), a socket elsewhere, never another computer –, TestAsync; LockConfiguration), ThixEngineService (WSL distribution / Colima machine: requirements,
                        install, start, stop, remove, the pipe bridge), AccessGuard (every change: ReadOnlyEngines, read-only connections) + DockerMessages,
                        ContainerService (list, details, start/stop/…, run = pull + create + start, Validate, CreateBody, SpecOf, logs, stats, terminal),
                        ImageService (pull/push with the registry's account, tag, remove, search, prune, build with .dockerignore), VolumeService,
@@ -95,7 +99,7 @@ src/ThixDock          (Avalonia app)
                        VolumeForm: Allgemein | Optionen | Labels; VolumePruneDialog), NetworksPage (+ NetworkDetailView: Übersicht | Container |
                        Inspect; NetworkForm: Allgemein | Adressen | Labels), StacksPage (+ StackForm: Allgemein | Compose | Umgebung | Container |
                        Ausgabe), TemplatesPage (+ TemplateForm: Vorlage + the tabs of RunSpecEditor), EnginesPage (+ ThixEngineCard, ConnectionForm:
-                       Allgemein | Zugang), RegistriesPage (+ RegistryForm), SettingsPage (Allgemein | Engine | Container | Cloud | Updates |
+                       Allgemein | Zugang, LocalEngineForm: the quick add as tiles + an own address; an added engine with Speichern … Entfernen), RegistriesPage (+ RegistryForm), SettingsPage (Allgemein | Engine | Container | Cloud | Updates |
                        Erweitert), AboutPage
   Controls/            ListToolbar (search, filter, sort, extras), DataTable (+ TableColumn, TableGroup, Pager – pages count rows, not headings; a
                        group going on over the next page repeats its heading –; cells Text/TwoLines/Badge),

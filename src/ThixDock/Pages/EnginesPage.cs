@@ -12,10 +12,11 @@ using ThixDock.Dialogs;
 namespace ThixDock.Pages;
 
 /// <summary>
-/// "Engines": the card of the ThixDock engine on top (<see cref="ThixEngineCard"/>), then every engine ThixDock can show – this computer's, the
-/// ThixDock engine, the saved connections – with the toolbar above (search, filter, sort) and the actions below (Verwenden, Neue Verbindung,
-/// Bearbeiten, Testen … Löschen). A connection opens in its create/update page (<see cref="ConnectionForm"/>). The list follows the engine,
-/// the connections (also from the cloud) and the ThixDock engine.
+/// "Engines": the card of the ThixDock engine on top (<see cref="ThixEngineCard"/>), then every engine ThixDock can show – this computer's (found
+/// or added), the ThixDock engine, the saved connections – with the toolbar above (search, filter, sort) and the actions below (Verwenden, Lokale
+/// Engine hinzufügen, Neue Verbindung, Bearbeiten, Testen … Löschen). "Lokale Engine hinzufügen" is the quick add (<see cref="LocalEngineForm"/>),
+/// which also changes an added engine; a connection opens in its create/update page (<see cref="ConnectionForm"/>). The list follows the engine,
+/// the added engines, the connections (also from the cloud) and the ThixDock engine.
 /// </summary>
 public sealed class EnginesPage : UserControl, IEnginePage
 {
@@ -29,12 +30,14 @@ public sealed class EnginesPage : UserControl, IEnginePage
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
     private readonly Button _useButton = PageLayout.Primary("check", "Verwenden");
+    private readonly Button _addLocalButton = PageLayout.Button("server", "Lokale Engine hinzufügen");
     private readonly Button _newButton = PageLayout.Button("plus", "Neue Verbindung");
     private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
     private readonly Button _testButton = PageLayout.Button("plug", "Testen");
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Control _listView;
     private readonly ConnectionForm _form = new();
+    private readonly LocalEngineForm _localForm = new();
     private List<EngineTarget> _targets = [];
     private CancellationTokenSource? _testing;
 
@@ -50,7 +53,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
         ], "Engines")
         {
             KeyOf = row => ((EngineTarget)row).Key,
-            EmptyText = "Keine Engine gefunden. Richte die ThixDock-Engine ein oder lege eine Verbindung zu einem anderen Computer an.",
+            EmptyText = "Keine Engine gefunden. Richte die ThixDock-Engine ein, füge eine Engine dieses Computers hinzu oder lege eine Verbindung zu einem anderen Computer an.",
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) =>
@@ -58,6 +61,10 @@ public sealed class EnginesPage : UserControl, IEnginePage
             if (row is EngineTarget { ConnectionId: { } id })
             {
                 ShowConnection(id);
+            }
+            else if (row is EngineTarget { LocalEngineId: { } localId } && !AccessPolicy.IsConfigurationLocked)
+            {
+                ShowLocalEngine(localId);
             }
             else
             {
@@ -76,12 +83,31 @@ public sealed class EnginesPage : UserControl, IEnginePage
                 _message.Show(done, InfoSeverity.Success);
             }
         };
+        _localForm.Closed += (_, done) =>
+        {
+            ShowList();
+            if (done is not null)
+            {
+                _message.Show(done, InfoSeverity.Success);
+            }
+        };
         _listView = BuildList();
         Content = _listView;
 
         EngineService.StatusChanged += (_, _) => Ui.Post(() =>
         {
             if (Content == _listView)
+            {
+                Load();
+            }
+        });
+        LocalEngineService.Changed += (_, _) => Ui.Post(() =>
+        {
+            if (Content == _localForm && _localForm.EngineId is { } id && LocalEngineService.Get(id) is null)
+            {
+                ShowList();
+            }
+            else if (Content == _listView)
             {
                 Load();
             }
@@ -107,6 +133,10 @@ public sealed class EnginesPage : UserControl, IEnginePage
     public ConnectionForm Form => _form;
 
     public Button UseButton => _useButton;
+
+    public Button AddLocalButton => _addLocalButton;
+
+    public LocalEngineForm LocalForm => _localForm;
 
     public Button NewButton => _newButton;
 
@@ -147,6 +177,39 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
         _form.Load(null);
         Content = _form;
+    }
+
+    /// <summary>The quick add of an engine of this computer.</summary>
+    public void ShowAddLocalEngine()
+    {
+        if (AccessPolicy.IsConfigurationLocked)
+        {
+            _message.Show("Die Einstellungen wurden von einem Administrator gesperrt: Engines lassen sich nicht hinzufügen.", InfoSeverity.Info);
+            return;
+        }
+
+        _localForm.Load(null);
+        Content = _localForm;
+    }
+
+    /// <summary>The page of an added engine of this computer.</summary>
+    public void ShowLocalEngine(Guid id)
+    {
+        if (AccessPolicy.IsConfigurationLocked)
+        {
+            _message.Show("Die Einstellungen wurden von einem Administrator gesperrt: Engines lassen sich nicht ändern.", InfoSeverity.Info);
+            return;
+        }
+
+        if (LocalEngineService.Get(id) is not { } engine)
+        {
+            _message.Show("Diese Engine ist nicht mehr in der Liste.", InfoSeverity.Warning);
+            Load();
+            return;
+        }
+
+        _localForm.Load(engine);
+        Content = _localForm;
     }
 
     /// <summary>The form of a saved connection.</summary>
@@ -228,6 +291,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
     private Control BuildList()
     {
         _useButton.Click += (_, _) => Use();
+        _addLocalButton.Click += (_, _) => ShowAddLocalEngine();
         _newButton.Click += (_, _) => ShowNewConnection();
         _editButton.Click += (_, _) =>
         {
@@ -235,13 +299,18 @@ public sealed class EnginesPage : UserControl, IEnginePage
             {
                 ShowConnection(id);
             }
+            else if (Selected() is { LocalEngineId: { } localId })
+            {
+                ShowLocalEngine(localId);
+            }
         };
         _testButton.Click += async (_, _) => await TestAsync();
         _deleteButton.Click += async (_, _) => await DeleteAsync();
 
-        var actions = new ActionBar { Children = { _useButton, _newButton, _editButton, _testButton, _deleteButton } };
+        var actions = new ActionBar { Children = { _useButton, _addLocalButton, _newButton, _editButton, _testButton, _deleteButton } };
         return PageLayout.List("Engines",
-            "Die Docker-Engines, die ThixDock zeigen kann: die eigene ThixDock-Engine, die Engines dieses Computers und deine Verbindungen zu anderen Computern. "
+            "Die Docker-Engines, die ThixDock zeigen kann: die eigene ThixDock-Engine, die Engines dieses Computers (Docker Desktop und Co. findet ThixDock selbst; "
+            + "mit „Lokale Engine hinzufügen“ bleiben sie unter ihrem Namen in der Liste) und deine Verbindungen zu anderen Computern. "
             + "Mit „Verwenden“ zeigen alle Seiten die gewählte Engine.",
             _toolbar, _message, _table, actions, _count, _card);
     }
@@ -253,11 +322,22 @@ public sealed class EnginesPage : UserControl, IEnginePage
         var selected = Selected();
         var remoteAllowed = !AccessPolicy.AreRemoteEnginesDisabled;
         var isConnection = selected?.Source == EngineSource.Connection && selected.ConnectionId is not null;
+        var isAdded = selected?.LocalEngineId is not null;
+        var configurable = !AccessPolicy.IsConfigurationLocked;
         _useButton.IsEnabled = selected is not null && selected.Key != EngineService.Current?.Key;
+        _addLocalButton.IsEnabled = configurable;
         _newButton.IsEnabled = remoteAllowed;
-        _editButton.IsEnabled = isConnection && remoteAllowed;
-        _testButton.IsEnabled = isConnection && remoteAllowed && _testing is null;
-        _deleteButton.IsEnabled = isConnection && remoteAllowed;
+        _editButton.IsEnabled = (isConnection && remoteAllowed) || (isAdded && configurable);
+        _testButton.IsEnabled = _testing is null
+                                && ((isConnection && remoteAllowed) || selected?.Source == EngineSource.Local
+                                    || (selected?.Source == EngineSource.ThixEngine && ThixEngineService.IsRunning));
+        _deleteButton.IsEnabled = (isConnection && remoteAllowed) || (isAdded && configurable);
+
+        // an added engine leaves the list ("Entfernen" – the engine stays); a connection is deleted on every device
+        if (_deleteButton.Content is IconLabel deleteLabel)
+        {
+            deleteLabel.Text = isAdded ? "Entfernen" : "Löschen";
+        }
     }
 
     private void Use()
@@ -282,7 +362,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
     private async Task TestAsync()
     {
-        if (Selected() is not { ConnectionId: { } id } target || ConnectionService.Get(id) is not { } connection)
+        if (Selected() is not { } target)
         {
             return;
         }
@@ -292,8 +372,10 @@ public sealed class EnginesPage : UserControl, IEnginePage
         _message.Show($"Verbinde mit „{target.Name}“ …", InfoSeverity.Info);
         try
         {
-            var info = await ConnectionService.TestAsync(new ConnectionInput(connection.Name, connection.Kind, connection.Host, connection.Port, connection.UserName,
-                connection.KeyFile, connection.CertificateFolder, connection.IsReadOnly, connection.Description), testing.Token);
+            var info = target.ConnectionId is { } id && ConnectionService.Get(id) is { } connection
+                ? await ConnectionService.TestAsync(new ConnectionInput(connection.Name, connection.Kind, connection.Host, connection.Port, connection.UserName,
+                    connection.KeyFile, connection.CertificateFolder, connection.IsReadOnly, connection.Description), testing.Token)
+                : await EngineService.TestAsync(target.Key, testing.Token);
             _message.Show($"„{target.Name}“: {Answer(info)}", InfoSeverity.Success);
         }
         catch (OperationCanceledException)
@@ -314,6 +396,12 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
     private async Task DeleteAsync()
     {
+        if (Selected() is { LocalEngineId: { } localId } added)
+        {
+            await RemoveLocalAsync(localId, added.Name);
+            return;
+        }
+
         if (Selected() is not { ConnectionId: { } id } target)
         {
             return;
@@ -330,6 +418,28 @@ public sealed class EnginesPage : UserControl, IEnginePage
         {
             ConnectionService.Delete(id);
             _message.Show($"Die Verbindung „{target.Name}“ ist gelöscht.", InfoSeverity.Success);
+        }
+        catch (BusinessException exception)
+        {
+            _message.Show(exception.Message, InfoSeverity.Error);
+        }
+
+        Load();
+    }
+
+    private async Task RemoveLocalAsync(Guid id, string name)
+    {
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Aus der Liste entfernen?",
+                $"ThixDock nimmt „{name}“ aus der Liste. Die Engine selbst bleibt, wie sie ist – solange sie läuft, findet ThixDock sie weiter.", "Entfernen",
+                isDestructive: true))
+        {
+            return;
+        }
+
+        try
+        {
+            LocalEngineService.Remove(id);
+            _message.Show($"„{name}“ ist aus der Liste entfernt.", InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {

@@ -39,6 +39,10 @@ Mit der ThixCloud (MatCloud) sind Verbindungen, Registries, Vorlagen und Stacks 
 |---|---|
 | ![ThixDock-Engine, die Engines dieses Computers und Verbindungen](docs/images/main-engines-light.png) | ![Eine SSH-Verbindung zu einem Server](docs/images/main-connection-light.png) |
 
+| Lokale Engine hinzufügen | |
+|---|---|
+| ![Docker Desktop und Podman mit einem Klick hinzufügen](docs/images/main-local-engine-light.png) | |
+
 | Stacks | Ein Netzwerk |
 |---|---|
 | ![Compose-Stacks: gespeichert und in der Engine](docs/images/main-stacks-light.png) | ![Die Container im Netzwerk shop_default](docs/images/main-network-dark.png) |
@@ -51,6 +55,7 @@ Alle Bilder in [`docs/images`](docs/images) gibt es hell und dunkel. Sie entsteh
 
 - **Die ThixDock-Engine.** Windows: ThixDock legt eine WSL-2-Distribution „ThixDock“ aus dem Mini-Root-Dateisystem von Alpine Linux an (wenige MB, die Prüfsumme wird mit der von Alpine verglichen) und installiert darin docker und docker compose. dockerd läuft, solange ThixDock läuft. Zusätzlich antwortet die Engine unter `\\.\pipe\docker_engine` – `docker ps` im Terminal erreicht sie, solange Docker Desktop nicht läuft. Fehlt WSL, installiert ThixDock es (mit Administratorrechten, danach ein Neustart). macOS: eine Colima-Maschine „thixdock“ (Colima, docker und docker compose kommen aus Homebrew); CPUs, Arbeitsspeicher und Speicherplatz stehen in den Einstellungen.
 - **Die Engines dieses Computers** findet ThixDock selbst: Docker Desktop, einen Docker-Dienst, Colima, OrbStack, Rancher Desktop, Podman und `DOCKER_HOST`. Docker Desktop erscheint in der Engine-Auswahl oben als „Docker Desktop“ (unter Windows über seine eigene Pipe `dockerDesktopLinuxEngine`, wie Dockers Kontext „desktop-linux“) – auch dann, wenn die ThixDock-Engine schon `docker_engine` bedient; die ThixDock-Engine steht nie ein zweites Mal als „Docker-Engine“ in der Liste.
+- **Lokale Engine hinzufügen** (Schnellstart wie „Add environment“): die Seite zeigt die Engines dieses Computers als Kacheln – Docker Desktop, Podman, Colima, OrbStack, Rancher Desktop, ein Docker-Dienst; Docker Desktop auch dann, wenn es installiert ist, aber gerade nicht läuft. Ein Klick auf „Hinzufügen“ nimmt sie in die Liste, und ThixDock zeigt sie gleich. Darunter lässt sich eine eigene Adresse eintragen (Windows: eine Named Pipe, macOS: ein Socket) und testen. Eine hinzugefügte Engine bleibt unter ihrem Namen in der Liste, auch wenn sie gerade nicht läuft („Gerade nicht gefunden“), und lässt sich ändern und entfernen (die Engine selbst bleibt). Sie gilt nur auf diesem Gerät und geht nicht in die Cloud; die Richtlinie `LockConfiguration` sperrt das Hinzufügen. Auch im Engine-Menü oben: „Lokale Engine hinzufügen …“.
 - **Verbindungen zu anderen Computern:** über **SSH** (der Server braucht nur docker; Anmeldung mit Schlüssel oder SSH-Agent, ein neuer Rechner wird beim ersten Mal gemerkt, ein geänderter Schlüssel abgelehnt), über **TCP** oder **TCP mit TLS** (ca.pem, cert.pem, key.pem). Eine Verbindung kann „Nur ansehen“ sein: Dann ändert ThixDock dort nichts.
 - Die gewählte Engine steht oben in der Titelleiste, mit Zustand und Version. Ein Klick wechselt sie.
 

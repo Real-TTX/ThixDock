@@ -1,4 +1,5 @@
 using ThixDock.Core.Infrastructure;
+using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
@@ -10,6 +11,23 @@ namespace ThixDock.Core.Business;
 /// </summary>
 public static class SampleData
 {
+    /// <summary>The engines the pictures "find" on this computer: Docker Desktop and Podman (macOS: Docker Desktop and Colima).</summary>
+    internal static List<EngineTarget> FoundLocalEngines() => OperatingSystem.IsWindows()
+        ?
+        [
+            new("local:npipe:////./pipe/dockerDesktopLinuxEngine", "Docker Desktop", "Docker Desktop auf diesem PC", EngineSource.Local,
+                new DockerEndpoint(EndpointKind.NamedPipe, "dockerDesktopLinuxEngine")),
+            new("local:npipe:////./pipe/podman-machine-default", "Podman", "Named Pipe podman-machine-default auf diesem PC", EngineSource.Local,
+                new DockerEndpoint(EndpointKind.NamedPipe, "podman-machine-default")),
+        ]
+        :
+        [
+            new("local:unix:///Users/anna/.docker/run/docker.sock", "Docker Desktop", "~/.docker/run/docker.sock", EngineSource.Local,
+                new DockerEndpoint(EndpointKind.UnixSocket, "/Users/anna/.docker/run/docker.sock")),
+            new("local:unix:///Users/anna/.colima/default/docker.sock", "Colima", "~/.colima/default/docker.sock", EngineSource.Local,
+                new DockerEndpoint(EndpointKind.UnixSocket, "/Users/anna/.colima/default/docker.sock")),
+        ];
+
     public static RunSpec RunSpec { get; } = new()
     {
         Image = "nginx:1.27-alpine",

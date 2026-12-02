@@ -45,7 +45,7 @@ internal static class Snapshot
         "setup-welcome", "setup-options", "setup-progress", "setup-finish", "setup-update", "setup-uninstall",
         "main-overview", "main-containers", "main-container", "main-logs", "main-stats", "main-terminal", "main-run", "main-images", "main-image", "main-image-layers",
         "main-pull", "main-volumes", "main-volume", "main-networks", "main-network", "main-stacks", "main-stack", "main-templates", "main-template",
-        "main-engines", "main-connection", "main-registries", "main-registry", "main-settings", "main-engine-settings", "main-cloud",
+        "main-engines", "main-connection", "main-local-engine", "main-registries", "main-registry", "main-settings", "main-engine-settings", "main-cloud",
         "main-cloud-code", "main-about", "main-folded", "toast",
     ];
 
@@ -271,6 +271,11 @@ internal static class Snapshot
                          window.ShowEngines();
                          window.EnginesPage.ShowConnection(connection);
                      }),
+                     ("local-engine", () =>
+                     {
+                         window.ShowEngines();
+                         window.EnginesPage.ShowAddLocalEngine();
+                     }),
                      ("registry", () =>
                      {
                          window.ShowRegistries();
@@ -388,8 +393,12 @@ internal static class Snapshot
         EngineService.UseDemo(demoOnly: true);
         ThixEngineService.UseStateForTests(ThixEngineState.Running);
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
+        EngineService.DetectForTests = SampleData.FoundLocalEngines;
+        LocalEngineService.InstalledForTests = () => [];
         return new Restore(() =>
         {
+            LocalEngineService.InstalledForTests = null;
+            EngineService.DetectForTests = null;
             ProcessRunner.ForTests = null;
             ThixEngineService.UseStateForTests(null);
             EngineService.UseDemo(demoOnly: false);

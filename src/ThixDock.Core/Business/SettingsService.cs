@@ -24,6 +24,7 @@ public static class SettingsService
             Cloud = current.Cloud,
             ProtectedSecrets = current.ProtectedSecrets,
             ConnectionFiles = current.ConnectionFiles,
+            LocalEngines = current.LocalEngines,
             SelectedEngine = current.SelectedEngine,
         };
         Validate(next);
@@ -55,6 +56,10 @@ public static class SettingsService
     /// <summary>The files of the saved connections on this device (only <see cref="ConnectionService"/>): no configuration lock, like the secrets.</summary>
     internal static AppSettings UpdateConnectionFiles(Func<IReadOnlyDictionary<string, DeviceFiles>, IReadOnlyDictionary<string, DeviceFiles>> change) =>
         Save(settings => settings with { ConnectionFiles = change(settings.ConnectionFiles) });
+
+    /// <summary>The added engines of this computer (only <see cref="LocalEngineService"/>, which checks the policy itself).</summary>
+    internal static AppSettings UpdateLocalEngines(Func<IReadOnlyList<LocalEngine>, IReadOnlyList<LocalEngine>> change) =>
+        Save(settings => settings with { LocalEngines = change(settings.LocalEngines) });
 
     private static AppSettings Save(Func<AppSettings, AppSettings> change)
     {

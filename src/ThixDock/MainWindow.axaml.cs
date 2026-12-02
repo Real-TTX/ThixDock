@@ -456,6 +456,17 @@ public partial class MainWindow : MatWindow
         }
 
         menu.Items.Add(new Separator());
+        if (!AccessPolicy.IsConfigurationLocked)
+        {
+            var addLocal = new MenuItem { Header = "Lokale Engine hinzufügen …", Icon = new MatIcon { Icon = "plus", Size = 14 } };
+            addLocal.Click += (_, _) =>
+            {
+                ShowEngines();
+                EnginesPage.ShowAddLocalEngine();
+            };
+            menu.Items.Add(addLocal);
+        }
+
         var manage = new MenuItem { Header = "Engines verwalten …", Icon = new MatIcon { Icon = "settings", Size = 14 } };
         manage.Click += (_, _) => ShowEngines();
         menu.Items.Add(manage);

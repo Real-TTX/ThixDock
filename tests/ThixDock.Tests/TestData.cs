@@ -32,6 +32,10 @@ internal sealed class TestData : IDisposable
         // never the real wsl.exe, colima or docker: every program answers "done" and the ThixDock engine is not set up
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
         ThixEngineService.UseStateForTests(ThixEngineState.NotInstalled);
+
+        // no engine of the real computer is found or offered (its pipes, sockets, Docker Desktop installed)
+        EngineService.DetectForTests = () => [];
+        LocalEngineService.InstalledForTests = () => [];
     }
 
     public string Folder { get; }
@@ -45,6 +49,8 @@ internal sealed class TestData : IDisposable
         EngineService.UseDemo(demoOnly: false);
         ProcessRunner.ForTests = null;
         ThixEngineService.UseStateForTests(null);
+        EngineService.DetectForTests = null;
+        LocalEngineService.InstalledForTests = null;
         DockStore.Close();
         CloudClient.HandlerForTests = null;
         Ui.OpenExternalForTests = null;

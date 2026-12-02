@@ -11,7 +11,7 @@ namespace ThixDock.Core.Business;
 /// <summary>Where an engine of the list comes from.</summary>
 public enum EngineSource
 {
-    /// <summary>An engine of this computer ThixDock found (Docker Desktop, a Docker service, Colima, OrbStack, Podman, DOCKER_HOST).</summary>
+    /// <summary>An engine of this computer: one ThixDock found (Docker Desktop, a Docker service, Colima, OrbStack, Podman, DOCKER_HOST) or one the user added.</summary>
     Local,
 
     /// <summary>ThixDock's own engine (Windows: a WSL distribution; macOS: a Colima machine).</summary>
@@ -40,7 +40,9 @@ public enum EngineState
 }
 
 /// <summary>An engine of the list: its key (kept in the settings), its name, where it comes from and how to reach it.</summary>
-public sealed record EngineTarget(string Key, string Name, string Description, EngineSource Source, DockerEndpoint Endpoint, Guid? ConnectionId = null, bool IsReadOnly = false)
+/// <param name="LocalEngineId">An engine of this computer the user added (<see cref="LocalEngineService"/>): it can be changed and removed.</param>
+public sealed record EngineTarget(string Key, string Name, string Description, EngineSource Source, DockerEndpoint Endpoint, Guid? ConnectionId = null, bool IsReadOnly = false,
+    Guid? LocalEngineId = null)
 {
     public bool IsRemote => Source == EngineSource.Connection;
 }
@@ -86,7 +88,7 @@ public static class EngineService
     {
         if (_demoOnly)
         {
-            return [DemoTarget, .. ConnectionTargets()];
+            return [DemoTarget, .. LocalTargets(), .. ConnectionTargets()];
         }
 
         var targets = new List<EngineTarget>();
@@ -112,11 +114,16 @@ public static class EngineService
         {
             var targets = Targets();
             var chosen = SettingsService.Get().SelectedEngine;
-            return targets.FirstOrDefault(target => target.Key == chosen)
+            var found = DetectedLocal();
+            return targets.FirstOrDefault(target => target.Key == chosen && !IsServedByThixEngine(target))
                    ?? (targets.Any(target => target.Source == EngineSource.ThixEngine) && ThixEngineService.IsInstalled
                        ? targets.FirstOrDefault(target => target.Source == EngineSource.ThixEngine)
                        : null)
-                   ?? targets.FirstOrDefault(target => target.Source is EngineSource.Local or EngineSource.Demo)
+                   // an added engine that does not run is no fallback: a found one (in the order of the list – the demo first where it is)
+                   ?? targets.FirstOrDefault(target => target.Source == EngineSource.Demo
+                                                       || (target.Source == EngineSource.Local && !IsServedByThixEngine(target)
+                                                           && found.Any(other => SameEndpoint(other.Endpoint, target.Endpoint))))
+                   ?? targets.FirstOrDefault(target => target.Source == EngineSource.Local && !IsServedByThixEngine(target))
                    ?? targets.FirstOrDefault();
         }
     }
@@ -246,6 +253,29 @@ public static class EngineService
         }, cancellationToken);
 
     /// <summary>Tries an engine that is not chosen (the test of a connection form): its info, or a BusinessException with the reason.</summary>
+    /// <summary>Tries an engine of the list without choosing it ("Testen"): what it says about itself.</summary>
+    public static Task<EngineInfo> TestAsync(string key, CancellationToken cancellationToken = default)
+    {
+        var target = Targets().FirstOrDefault(candidate => candidate.Key == key) ?? throw new BusinessException("Diese Engine gibt es nicht mehr.");
+        if (target.Source == EngineSource.Connection)
+        {
+            AccessPolicy.EnsureRemoteEnginesAllowed();
+        }
+
+        if (IsStoppedThixEngine(target))
+        {
+            // asking it would start the WSL distribution again (and fail, without dockerd)
+            throw new BusinessException(ThixEngineService.IsInstalled ? StoppedMessage : "Die ThixDock-Engine ist noch nicht eingerichtet.");
+        }
+
+        if (IsServedByThixEngine(target))
+        {
+            throw new BusinessException(ServedByThixEngineMessage);
+        }
+
+        return ProbeAsync(target.Endpoint, cancellationToken);
+    }
+
     internal static async Task<EngineInfo> ProbeAsync(DockerEndpoint endpoint, CancellationToken cancellationToken)
     {
         IDockerTransport transport;
@@ -571,8 +601,60 @@ public static class EngineService
     }
 
     /// <summary>The engines this computer has (looked for at most every 5 seconds).</summary>
+    /// <summary>Tests and pictures: the engines "found" on this computer instead of looking at its pipes and sockets.</summary>
+    internal static Func<List<EngineTarget>>? DetectForTests { get; set; }
+
+    /// <summary>
+    /// The engines of this computer in the list: the added ones under their names (while one is not found, it stays with "Gerade nicht gefunden"),
+    /// then the found ones nobody added. An added engine has the key of the found one at its address.
+    /// </summary>
     private static List<EngineTarget> LocalTargets()
     {
+        var found = DetectedLocal();
+        var added = LocalEngineService.List().Select(engine => (Engine: engine, Endpoint: LocalEngineService.EndpointOf(engine))).ToList();
+        var targets = added.Select(entry => new EngineTarget(
+            "local:" + entry.Endpoint.Text,
+            entry.Engine.Name,
+            IsPublishedPipe(entry.Endpoint) ? ServedByThixEngineMessage
+                : found.FirstOrDefault(target => SameEndpoint(target.Endpoint, entry.Endpoint))?.Description ?? "Gerade nicht gefunden – läuft die Engine?",
+            EngineSource.Local,
+            entry.Endpoint,
+            LocalEngineId: entry.Engine.Id)).ToList();
+        targets.AddRange(found.Where(target => added.All(entry => !SameEndpoint(entry.Endpoint, target.Endpoint))));
+        return targets;
+    }
+
+    /// <summary>The same engine: a named pipe of Windows by its name in any case (Windows ignores it), everything else exactly.</summary>
+    internal static bool SameEndpoint(DockerEndpoint first, DockerEndpoint second) =>
+        first.Kind == EndpointKind.NamedPipe && second.Kind == EndpointKind.NamedPipe
+            ? string.Equals(first.Address, second.Address, StringComparison.OrdinalIgnoreCase)
+            : first == second;
+
+    private const string ServedByThixEngineMessage = "Diese Pipe bedient gerade die ThixDock-Engine – solange sie läuft, ist das keine Engine für sich.";
+
+    /// <summary>
+    /// An added engine of this computer at the pipe the ThixDock engine publishes right now (docker_engine through EngineBridge): connecting
+    /// would show the ThixDock engine under another name, so it is never the chosen one meanwhile.
+    /// </summary>
+    internal static bool IsServedByThixEngine(EngineTarget target) => target.LocalEngineId is not null && IsPublishedPipe(target.Endpoint);
+
+    private static bool IsPublishedPipe(DockerEndpoint endpoint) =>
+        endpoint.Kind == EndpointKind.NamedPipe && ThixEngineService.PublishedPipe is { } published
+        && string.Equals(endpoint.Address, published, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The engines found on this computer (its pipes and sockets, DOCKER_HOST), read again at most every 5 seconds; none in the demo.</summary>
+    internal static List<EngineTarget> DetectedLocal()
+    {
+        if (DetectForTests is { } detect)
+        {
+            return detect();
+        }
+
+        if (_demoOnly)
+        {
+            return [];
+        }
+
         lock (Gate)
         {
             if (DateTime.UtcNow - _localCache.Read < TimeSpan.FromSeconds(5))
@@ -582,7 +664,14 @@ public static class EngineService
         }
 
         var found = new List<EngineTarget>();
-        if (DockerEndpoint.FromEnvironment() is { } fromVariable && fromVariable.Kind != EndpointKind.Ssh)
+        // DOCKER_HOST: a pipe or socket only while it is there (otherwise the quick add would offer it as running)
+        if (DockerEndpoint.FromEnvironment() is { } fromVariable && fromVariable.Kind != EndpointKind.Ssh
+            && fromVariable.Kind switch
+            {
+                EndpointKind.NamedPipe => OperatingSystem.IsWindows() && PipeNames().Contains(fromVariable.Address),
+                EndpointKind.UnixSocket => File.Exists(fromVariable.Address),
+                _ => true,
+            })
         {
             found.Add(new EngineTarget("local:" + fromVariable.Text, "DOCKER_HOST", fromVariable.Text, EngineSource.Local, fromVariable));
         }

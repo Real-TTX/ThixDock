@@ -78,6 +78,9 @@ public sealed record AppSettings
     /// </summary>
     public IReadOnlyDictionary<string, DeviceFiles> ConnectionFiles { get; init; } = new Dictionary<string, DeviceFiles>();
 
+    /// <summary>The engines of this computer the user added (only <see cref="Business.LocalEngineService"/> writes them); never synced.</summary>
+    public IReadOnlyList<LocalEngine> LocalEngines { get; init; } = [];
+
     public CloudSettings Cloud { get; init; } = new();
 }
 

@@ -32,12 +32,22 @@ public static class SyncService
 {
     private const int LongPollSeconds = 25;
     private const string NotConnected = "Nicht verbunden";
+    private const string DisabledByPolicy = "Durch Richtlinie deaktiviert";
+
+    /// <summary>Changes that come together (a form saves, a list deletes several) go up in one round, this long after the last of them.</summary>
+    private static readonly TimeSpan LocalChangeDelay = TimeSpan.FromMilliseconds(300);
 
     private static readonly object Gate = new();
+    private static readonly Timer LocalChangeTimer = new(_ => Kick());
     private static CancellationTokenSource? _stop;
     private static CancellationTokenSource _kick = new();
     private static Task? _loop;
     private static SyncStatus _status = new(CloudState.Off, NotConnected);
+
+    static SyncService()
+    {
+        DataEvents.Changed += OnDataChanged;
+    }
 
     /// <summary>Raised when <see cref="Status"/> changes (any thread).</summary>
     public static event EventHandler<SyncStatus>? StatusChanged;
@@ -210,7 +220,7 @@ public static class SyncService
         var cloud = SettingsService.Get().Cloud;
         if (!cloud.IsConnected || AccessPolicy.IsCloudDisabled)
         {
-            SetStatus(new SyncStatus(CloudState.Off, AccessPolicy.IsCloudDisabled ? "Durch Richtlinie deaktiviert" : NotConnected));
+            SetStatus(new SyncStatus(CloudState.Off, AccessPolicy.IsCloudDisabled ? DisabledByPolicy : NotConnected));
             return;
         }
 
@@ -254,6 +264,21 @@ public static class SyncService
         {
             _kick.Cancel();
         }
+    }
+
+    /// <summary>
+    /// A connection, registry, template or stack changed on this computer: it goes up now instead of after the long poll (else a change made
+    /// right before quitting would wait for the next start). Every kind of ThixDock's own rows is synced (<see cref="EntityKinds.Collection"/>);
+    /// a change the sync itself brought from the cloud wakes nothing.
+    /// </summary>
+    private static void OnDataChanged(object? sender, DataChange change)
+    {
+        if (change.IsRemote)
+        {
+            return;
+        }
+
+        LocalChangeTimer.Change(LocalChangeDelay, Timeout.InfiniteTimeSpan);
     }
 
     /// <summary>The address as it is stored: http(s) ("https://" when it is missing), no trailing slash, no query.</summary>
@@ -320,6 +345,14 @@ public static class SyncService
         var delay = TimeSpan.FromSeconds(2);
         while (!stopToken.IsCancellationRequested)
         {
+            // an administrator may switch the cloud off while ThixDock runs: from then on nothing leaves the computer
+            if (AccessPolicy.IsCloudDisabled)
+            {
+                Log.Info("Sync stopped: the policy DisableCloud is set");
+                SetStatus(new SyncStatus(CloudState.Off, DisabledByPolicy, _status.LastSync));
+                return;
+            }
+
             CancellationToken kickToken;
             lock (Gate)
             {
@@ -345,6 +378,11 @@ public static class SyncService
                 using var client = CloudClient.Create(cloud.ServerUrl, token);
                 SetStatus(_status with { State = CloudState.Syncing, Message = "Synchronisiere …" });
                 await RoundAsync(client, stopToken);
+                if (AccessPolicy.IsCloudDisabled)
+                {
+                    continue; // no long poll either: the head of the loop stops
+                }
+
                 SetStatus(new SyncStatus(CloudState.Online, "Synchronisiert", DateTimeOffset.Now));
                 delay = TimeSpan.FromSeconds(2);
 
@@ -413,6 +451,12 @@ public static class SyncService
     /// </summary>
     private static async Task RoundAsync(CloudClient client, CancellationToken cancellationToken)
     {
+        // the policy DisableCloud: no pull and no push, also in a round that was asked for while it was set
+        if (AccessPolicy.IsCloudDisabled)
+        {
+            return;
+        }
+
         await PullAsync(client, cancellationToken);
         await PushAsync(client, cancellationToken);
     }
@@ -422,32 +466,12 @@ public static class SyncService
         for (var round = 0; round < 100; round++)
         {
             var pending = DockStore.Pending(SyncContract.MaxBatchSize);
-            if (pending.Count == 0)
+            if (pending.Count == 0 || AccessPolicy.IsCloudDisabled)
             {
                 return;
             }
 
-            // a scene carries its text: the body of one push stays well below the limit of the cloud
-            var batch = new List<(PendingRow Row, SyncItemDto Item)>();
-            long bytes = 0;
-            foreach (var row in pending)
-            {
-                var item = DockSyncItems.ToItem(row);
-                if (item is null)
-                {
-                    MarkLocalOnly(row);
-                    continue;
-                }
-
-                bytes += item.Data?.Length ?? 0;
-                if (batch.Count > 0 && bytes > SyncContract.MaxPushBytes / 4)
-                {
-                    break;
-                }
-
-                batch.Add((row, item));
-            }
-
+            var batch = TakeBatch(pending);
             if (batch.Count == 0)
             {
                 continue;
@@ -475,6 +499,37 @@ public static class SyncService
                 }
             }
         }
+    }
+
+    /// <summary>
+    /// The items of one push for the pending rows. A row that cannot go up (too large for the cloud) stays on this computer only. A row deleted
+    /// since <see cref="DockStore.Pending"/> was read has no data any more – it is no such row: its tombstone is pending and goes up as a
+    /// delete in the next batch (marking it "local only" would lose the delete, and the other devices would keep the item for ever).
+    /// </summary>
+    internal static List<(PendingRow Row, SyncItemDto Item)> TakeBatch(IReadOnlyList<PendingRow> pending)
+    {
+        // a stack carries its compose file: the body of one push stays well below the limit of the cloud
+        var batch = new List<(PendingRow Row, SyncItemDto Item)>();
+        long bytes = 0;
+        foreach (var row in pending)
+        {
+            var item = DockSyncItems.ToItem(row);
+            if (item is null)
+            {
+                DockStore.SetLiveRowLocalOnly(row.Kind, row.Id);
+                continue;
+            }
+
+            bytes += item.Data?.Length ?? 0;
+            if (batch.Count > 0 && bytes > SyncContract.MaxPushBytes / 4)
+            {
+                break;
+            }
+
+            batch.Add((row, item));
+        }
+
+        return batch;
     }
 
     private static void ApplyPushResults(SyncPushResponse response, List<(PendingRow Row, SyncItemDto Item)> batch)

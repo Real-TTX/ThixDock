@@ -124,8 +124,11 @@ public static class InstallerOptions
     /// <summary>
     /// Makes the choices so for the program <paramref name="executable"/> (the installed one). Only offered options are
     /// touched; a value of null stays as it is. Each step is reported to <paramref name="log"/>.
+    /// <paramref name="isInstall"/>: the setup itself (install, update, the first start of a Mac bundle) – installing the user's own program
+    /// writes its autostart whatever the policy says. Otherwise ("--configure" on an installed ThixDock) it is a change of the configuration:
+    /// a configuration locked by policy (LockConfiguration) keeps its autostart and its automatic updates, and the log says why.
     /// </summary>
-    public static void Apply(InstallChoices choices, string executable, Action<string> log)
+    public static void Apply(InstallChoices choices, string executable, Action<string> log, bool isInstall = false)
     {
         if (Config.DesktopShortcut is not null && choices.DesktopShortcut is { } shortcut && OperatingSystem.IsWindows())
         {
@@ -135,16 +138,7 @@ public static class InstallerOptions
 
         if (Config.Autostart is not null && choices.Autostart is { } autostart)
         {
-            if (autostart)
-            {
-                AutostartService.WriteEntry(executable);
-                log(OperatingSystem.IsMacOS() ? "Startet bei der Anmeldung" : "Autostart bei der Windows-Anmeldung eingerichtet");
-            }
-            else
-            {
-                AutostartService.RemoveEntry();
-                log("Kein Autostart");
-            }
+            ApplyAutostart(autostart, executable, log, isInstall);
         }
 
         if (Config.AutomaticUpdates is not null && choices.AutomaticUpdates is { } updates)
@@ -160,6 +154,89 @@ public static class InstallerOptions
                 log(exception.Message);
             }
         }
+
+        // the options of this installation are set: the first start of a Mac bundle leaves them as they are
+        SettingsService.RememberInstallOptionsApplied();
+    }
+
+    /// <summary>
+    /// macOS has no setup (the bundle is dragged into "Programme"): the first start of an installed bundle applies the defaults of
+    /// installer.json once, as the Windows setup does. Started from the disk image or from a translocated copy it waits for the start
+    /// from "Programme".
+    /// </summary>
+    public static void ApplyOnFirstStart(string executable, Action<string> log)
+    {
+        if (!OperatingSystem.IsMacOS() || MacAppBundle.BundleOf(executable) is not { } bundle || !MacAppBundle.IsInstalledLocation(bundle))
+        {
+            return;
+        }
+
+        ApplyDefaultsOnce(executable, log);
+    }
+
+    /// <summary>
+    /// The defaults of installer.json, once per computer: a ThixDock that has run here before (its settings exist) keeps what the user
+    /// chose since, and only remembers that the options are set.
+    /// </summary>
+    internal static void ApplyDefaultsOnce(string executable, Action<string> log)
+    {
+        if (SettingsService.Get().InstallOptionsApplied)
+        {
+            return;
+        }
+
+        if (SettingsService.HasSavedSettings)
+        {
+            SettingsService.RememberInstallOptionsApplied();
+            return;
+        }
+
+        log("Erster Start: die Installationsoptionen werden übernommen");
+        // a Mac has no desktop shortcut and ThixDock opens no files: autostart and automatic updates
+        Apply(Defaults with { DesktopShortcut = null, FileTypes = null }, executable, log, isInstall: true);
+    }
+
+    private static void ApplyAutostart(bool autostart, string executable, Action<string> log, bool isInstall)
+    {
+        try
+        {
+            if (autostart)
+            {
+                WriteOrEnable(executable, isInstall);
+                log(OperatingSystem.IsMacOS() ? "Startet bei der Anmeldung" : "Autostart bei der Windows-Anmeldung eingerichtet");
+                return;
+            }
+
+            RemoveOrDisable(isInstall);
+            log("Kein Autostart");
+        }
+        catch (BusinessException exception)
+        {
+            // a configuration locked by policy keeps its autostart
+            log(exception.Message);
+        }
+    }
+
+    private static void WriteOrEnable(string executable, bool isInstall)
+    {
+        if (isInstall)
+        {
+            AutostartService.WriteEntry(executable);
+            return;
+        }
+
+        AutostartService.Enable(executable);
+    }
+
+    private static void RemoveOrDisable(bool isInstall)
+    {
+        if (isInstall)
+        {
+            AutostartService.RemoveEntry();
+            return;
+        }
+
+        AutostartService.Disable();
     }
 
     private static bool Switch(string name, string value, InstallerSwitch? offered)

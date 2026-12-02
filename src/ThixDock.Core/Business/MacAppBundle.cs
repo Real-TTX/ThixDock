@@ -28,6 +28,16 @@ public static class MacAppBundle
             : null;
     }
 
+    /// <summary>
+    /// The bundle stays where it is: not on the mounted disk image (/Volumes/…) and not a copy macOS runs from a random place because the
+    /// app was opened straight from the download (App Translocation). Only such a bundle is set up for the sign-in.
+    /// </summary>
+    internal static bool IsInstalledLocation(string bundle)
+    {
+        var path = bundle.Replace('\\', '/');
+        return !path.StartsWith("/Volumes/", StringComparison.Ordinal) && !path.Contains("/AppTranslocation/", StringComparison.Ordinal);
+    }
+
     [SupportedOSPlatform("macos")]
     internal static void StartReplacement(string zipFile)
     {

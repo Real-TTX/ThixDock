@@ -67,6 +67,9 @@ public static class InstallService
 
     public static bool HasDesktopShortcut => File.Exists(DesktopShortcut);
 
+    /// <summary>The program file is in the program folder (it may lack the entry in "Installierte Apps", unlike <see cref="IsInstalled"/>).</summary>
+    public static bool HasInstalledExecutable => File.Exists(InstalledExecutable);
+
     public static bool IsInstalledExecutable(string path) =>
         string.Equals(Path.GetFullPath(path), Path.GetFullPath(InstalledExecutable), StringComparison.OrdinalIgnoreCase);
 
@@ -92,7 +95,7 @@ public static class InstallService
         log("Startmenü-Eintrag angelegt");
 
         // also an update writes them again: the autostart points at the installed file
-        InstallerOptions.Apply(wanted, InstalledExecutable, log);
+        InstallerOptions.Apply(wanted, InstalledExecutable, log, isInstall: true);
 
         WriteUninstallEntry();
         log("Eintrag unter „Installierte Apps“ geschrieben");

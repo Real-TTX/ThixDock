@@ -207,6 +207,18 @@ internal static class DockStore
         }
     }
 
+    /// <summary>A row that cannot go to the cloud stays here only – unless it is a tombstone by now (its delete still has to go up).</summary>
+    public static void SetLiveRowLocalOnly(EntityKind kind, Guid id)
+    {
+        lock (Gate)
+        {
+            using var command = NewCommand($"UPDATE {EntityKinds.Table(kind)} SET SyncState = $state WHERE SyncId = $id AND UpdateState <> 0");
+            command.Parameters.AddWithValue("$id", Key(id));
+            command.Parameters.AddWithValue("$state", (int)SyncState.LocalOnly);
+            command.ExecuteNonQuery();
+        }
+    }
+
     /// <summary>Everything goes up again (a new connection to the cloud): every row becomes Pending.</summary>
     public static void MarkAllPending()
     {

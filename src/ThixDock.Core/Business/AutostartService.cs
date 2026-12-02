@@ -1,6 +1,8 @@
 using System.Runtime.Versioning;
 using System.Security;
 using Microsoft.Win32;
+using ThixDock.Core.Infrastructure;
+using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
@@ -16,6 +18,9 @@ public static class AutostartService
     private const string RunKeyPath = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string ValueName = "ThixDock";
     private const string LaunchAgentLabel = "info.schmoldt.thixdock";
+
+    /// <summary>The shell line of the LaunchAgent: start the program when it is there, else remove the LaunchAgent.</summary>
+    internal const string StartOrRemoveLine = "if [ -x \"$1\" ]; then exec \"$1\" \"$2\"; fi; rm -f \"$3\"";
 
     private static string? _launchAgentFolderForTests;
 
@@ -48,7 +53,38 @@ public static class AutostartService
     public static void Enable(string executablePath)
     {
         AccessPolicy.EnsureConfigurationEditable();
+        if (OperatingSystem.IsMacOS() && MacAppBundle.BundleOf(executablePath) is { } bundle && !MacAppBundle.IsInstalledLocation(bundle))
+        {
+            throw new BusinessException("Zieh ThixDock zuerst in „Programme“ – vom Disk-Image aus startet es nicht bei der Anmeldung.");
+        }
+
         WriteEntry(executablePath);
+    }
+
+    /// <summary>
+    /// At the start (macOS): a LaunchAgent written for another place of the bundle (moved, an older ThixDock) is written again for this one, so
+    /// it starts the bundle that runs now. A bundle started from the disk image or from a translocated copy leaves it as it is.
+    /// </summary>
+    public static void RepairEntry(string executablePath)
+    {
+        if (_inMemoryEntry is null && OperatingSystem.IsMacOS())
+        {
+            RepairLaunchAgent(executablePath);
+        }
+    }
+
+    internal static void RepairLaunchAgent(string executablePath)
+    {
+        if (!File.Exists(LaunchAgentFile) || MacAppBundle.BundleOf(executablePath) is not { } bundle || !MacAppBundle.IsInstalledLocation(bundle))
+        {
+            return;
+        }
+
+        var wanted = LaunchAgent(executablePath);
+        if (File.ReadAllText(LaunchAgentFile) != wanted)
+        {
+            File.WriteAllText(LaunchAgentFile, wanted);
+        }
     }
 
     public static void Disable()
@@ -91,7 +127,12 @@ public static class AutostartService
         }
     }
 
-    /// <summary>launchd starts the program at sign-in; it does not restart it when the user ends it (no KeepAlive).</summary>
+    /// <summary>
+    /// launchd starts the program at sign-in; it does not restart it when the user ends it (no KeepAlive). A short shell line starts it: when the
+    /// bundle is gone (moved to the bin, the only way to remove an app on a Mac) it starts nothing and removes the LaunchAgent itself, so launchd
+    /// never again tries to start a program that is not there. The paths are arguments of the line ($1 program, $2 argument, $3 this file), never
+    /// part of it: no quoting of a path can go wrong.
+    /// </summary>
     internal static string LaunchAgent(string executablePath) => $"""
         <?xml version="1.0" encoding="UTF-8"?>
         <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -99,10 +140,17 @@ public static class AutostartService
         <dict>
           <key>Label</key>
           <string>{LaunchAgentLabel}</string>
+          <key>AssociatedBundleIdentifiers</key>
+          <string>{LaunchAgentLabel}</string>
           <key>ProgramArguments</key>
           <array>
+            <string>/bin/sh</string>
+            <string>-c</string>
+            <string>{StartOrRemoveLine}</string>
+            <string>{AppInfo.ProductName}</string>
             <string>{SecurityElement.Escape(executablePath)}</string>
             <string>{StartupArgument}</string>
+            <string>{SecurityElement.Escape(LaunchAgentFile)}</string>
           </array>
           <key>RunAtLoad</key>
           <true/>

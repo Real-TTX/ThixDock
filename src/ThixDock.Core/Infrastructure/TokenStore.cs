@@ -33,7 +33,8 @@ internal static class TokenStore
 
         if (OperatingSystem.IsMacOS())
         {
-            RunSecurity("add-generic-password", "-U", "-a", account, "-s", KeychainService, "-w", token);
+            // never on the command line: every process of the computer can read the arguments of another one (ps)
+            RunSecurityInteractive(KeychainAddCommand(account, token));
             return "";
         }
 
@@ -106,6 +107,47 @@ internal static class TokenStore
     [SupportedOSPlatform("windows")]
     private static string Unprotect(byte[] data) =>
         Encoding.UTF8.GetString(ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser));
+
+    /// <summary>The line "security -i" reads from its input to store <paramref name="secret"/> in the Keychain (replacing an older one).</summary>
+    internal static string KeychainAddCommand(string account, string secret) =>
+        $"add-generic-password -U -a {QuoteForSecurity(account)} -s {QuoteForSecurity(KeychainService)} -w {QuoteForSecurity(secret)}";
+
+    /// <summary>A word of a "security -i" line: in double quotes, a backslash and a double quote escaped with a backslash.</summary>
+    internal static string QuoteForSecurity(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+
+    /// <summary>
+    /// Runs one command of "security" in its interactive mode: the command (with the secret) goes through the standard input, so it never shows
+    /// in the list of processes. In this mode security ends with 0 also when the command failed: its error output tells.
+    /// </summary>
+    private static void RunSecurityInteractive(string command)
+    {
+        var startInfo = new ProcessStartInfo("/usr/bin/security")
+        {
+            UseShellExecute = false,
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+        };
+        startInfo.ArgumentList.Add("-i");
+
+        using var process = Process.Start(startInfo) ?? throw new InvalidOperationException("security could not be started");
+        var errors = process.StandardError.ReadToEndAsync();
+        var output = process.StandardOutput.ReadToEndAsync();
+        process.StandardInput.WriteLine(command);
+        process.StandardInput.Close(); // the end of the input ends the interactive mode
+        process.WaitForExit();
+        output.Wait();
+        if (process.ExitCode != 0 || IsSecurityError(errors.Result))
+        {
+            // the command holds the secret: it is never part of the message
+            throw new InvalidOperationException($"security add-generic-password failed ({process.ExitCode})");
+        }
+    }
+
+    /// <summary>What security writes when a command failed ("security: SecKeychainItem…: …", "… error …").</summary>
+    internal static bool IsSecurityError(string errorOutput) =>
+        errorOutput.Contains("SecKeychain", StringComparison.Ordinal) || errorOutput.Contains("security:", StringComparison.Ordinal) ||
+        errorOutput.Contains("error", StringComparison.OrdinalIgnoreCase);
 
     private static string RunSecurity(params string[] arguments)
     {

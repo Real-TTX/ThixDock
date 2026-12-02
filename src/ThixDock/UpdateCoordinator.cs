@@ -16,6 +16,8 @@ internal static class UpdateCoordinator
     /// <summary>How long the window has to be left alone before a full auto update installs while it is open.</summary>
     private static readonly TimeSpan QuietTime = TimeSpan.FromMinutes(10);
 
+    private static int _notifiedFailedBuild;
+
     /// <summary>Raised on the UI thread with the newest result.</summary>
     public static event EventHandler<UpdateCheckResult>? Checked;
 
@@ -51,6 +53,19 @@ internal static class UpdateCoordinator
         App.Instance.ExitApplication(forUpdate: true);
     }
 
+    /// <summary>Says once per version and run that the update did not install (the tray; the settings offer "Update installieren").</summary>
+    private static void NotifyFailedOnce(UpdateManifest manifest)
+    {
+        if (_notifiedFailedBuild == manifest.BuildNumber)
+        {
+            return;
+        }
+
+        _notifiedFailedBuild = manifest.BuildNumber;
+        App.Instance.Notify("Update nicht installiert",
+            $"ThixDock {manifest.Version} ließ sich nicht installieren. Einstellungen › Updates › „Update installieren“ versucht es erneut.", isWarning: true);
+    }
+
     private static async Task CheckInBackgroundAsync()
     {
         var settings = SettingsService.Get();
@@ -64,6 +79,14 @@ internal static class UpdateCoordinator
             var result = await CheckAsync();
             if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && settings.InstallUpdatesAutomatically)
             {
+                if (UpdateService.FailedBefore(manifest))
+                {
+                    // installed before and the old version came back: no loop of downloads and restarts; the settings still offer it
+                    Log.Warning($"Full auto update: {manifest.Version} failed to install before; not again for now");
+                    NotifyFailedOnce(manifest);
+                    return;
+                }
+
                 if (App.Instance.IsMainWindowShown && App.Instance.MainWindow is { } window && DateTime.UtcNow - window.LastActivity < QuietTime)
                 {
                     // somebody is writing: the update waits until the window has been quiet for a while (or is hidden)

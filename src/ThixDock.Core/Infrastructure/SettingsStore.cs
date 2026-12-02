@@ -40,6 +40,9 @@ internal static class SettingsStore
         }
     }
 
+    /// <summary>settings.json exists (something was saved on this computer before).</summary>
+    public static bool Exists => File.Exists(AppPaths.SettingsFile);
+
     /// <summary>Drops the cache (tests).</summary>
     public static void Reset()
     {

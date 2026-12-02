@@ -69,6 +69,12 @@ public sealed record AppSettings
     /// <summary>The menu at the left of the main window is folded to its icons.</summary>
     public bool IsSidebarCollapsed { get; init; }
 
+    /// <summary>
+    /// The install options of this installation are set (by the setup, "--configure", or the first start of a Mac bundle): the defaults of
+    /// installer.json are never applied again over what the user chose since.
+    /// </summary>
+    public bool InstallOptionsApplied { get; init; }
+
     /// <summary>The secrets of this device (registry passwords), protected for this user (Windows DPAPI; macOS: the Keychain, here empty).</summary>
     public IReadOnlyDictionary<string, string> ProtectedSecrets { get; init; } = new Dictionary<string, string>();
 

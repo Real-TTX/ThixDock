@@ -10,7 +10,7 @@ namespace ThixDock.Tests;
 /// <summary>
 /// Every test gets its own data folder, a fresh demo engine (no real Docker engine), a token store in memory and no machine policies. Nothing
 /// a test does touches the real engines, settings, Keychain, registry or WSL, no file is opened, shown or moved to the trash by the
-/// system (<see cref="FileSystemActions.ForTests"/>), and no address or folder opens (<see cref="Ui.OpenExternalForTests"/>).
+/// system and no address or folder opens (<see cref="FileSystemActions.ForTests"/>: Ui.OpenExternal goes there too).
 /// </summary>
 internal sealed class TestData : IDisposable
 {
@@ -25,7 +25,6 @@ internal sealed class TestData : IDisposable
         CloudHandoff.Folder = Path.Combine(Folder, "handoff"); // never the sign-in a real ThixLauncher left
         AccessPolicy.UsePolicyReaderForTests(_ => false);
         CloudClient.HandlerForTests = null;
-        Ui.OpenExternalForTests = _ => { }; // never a real browser or folder
         FileSystemActions.ForTests = (action, path) => Actions.Add((action, path));
         SyncService.ResetForTests();
         EngineService.UseDemo(demoOnly: true);
@@ -53,7 +52,6 @@ internal sealed class TestData : IDisposable
         LocalEngineService.InstalledForTests = null;
         DockStore.Close();
         CloudClient.HandlerForTests = null;
-        Ui.OpenExternalForTests = null;
         FileSystemActions.ForTests = null;
         AccessPolicy.UsePolicyReaderForTests(null);
         TokenStore.UseMemoryForTests(false);

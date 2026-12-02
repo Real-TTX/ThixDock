@@ -42,32 +42,11 @@ internal static class Ui
     /// <summary>Ctrl on Windows, Cmd on macOS: the modifier of the app's own shortcuts.</summary>
     public static KeyModifiersName CommandKey => OperatingSystem.IsMacOS() ? new("⌘", Avalonia.Input.KeyModifiers.Meta) : new("Strg", Avalonia.Input.KeyModifiers.Control);
 
-    /// <summary>Tests see what would be opened instead of starting the browser.</summary>
-    internal static Action<string>? OpenExternalForTests { get; set; }
-
-    /// <summary>Opens a web address or a folder with the program the system uses for it (browser, Explorer, Finder).</summary>
-    public static void OpenExternal(string pathOrUrl)
-    {
-        if (OpenExternalForTests is { } open)
-        {
-            open(pathOrUrl);
-            return;
-        }
-
-        try
-        {
-            var startInfo = OperatingSystem.IsMacOS()
-                ? new System.Diagnostics.ProcessStartInfo("open") { ArgumentList = { pathOrUrl }, UseShellExecute = false }
-                : OperatingSystem.IsLinux()
-                    ? new System.Diagnostics.ProcessStartInfo("xdg-open") { ArgumentList = { pathOrUrl }, UseShellExecute = false }
-                    : new System.Diagnostics.ProcessStartInfo(pathOrUrl) { UseShellExecute = true };
-            System.Diagnostics.Process.Start(startInfo)?.Dispose();
-        }
-        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
-        {
-            Log.Warning($"Could not open {pathOrUrl}: {exception.Message}");
-        }
-    }
+    /// <summary>
+    /// Opens a web address or a folder with the program the system uses for it (browser, Explorer, Finder): the system does it
+    /// (<see cref="Core.Platform.FileSystemActions.Open"/>), the UI only asks.
+    /// </summary>
+    public static void OpenExternal(string pathOrUrl) => Core.Platform.FileSystemActions.Open(pathOrUrl);
 
     /// <summary>"vor 3 Min." / "14:28" / "Gestern, 17:56" / "12.11., 09:14" / "12.11.2025".</summary>
     public static string FormatTime(DateTimeOffset value)

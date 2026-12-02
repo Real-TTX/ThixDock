@@ -12,11 +12,13 @@ name: desktop
 #   every build      : workflow artifact "ThixDock-<version>" (all packages + update manifest)
 #   main (push or manual run) : rolling release "release-channel" (OTA feed of release builds) + versioned release "v<version>"
 #   dev  (push or manual run) : rolling pre-release "nightly-channel" (OTA feed of nightly builds)
+#   any other branch          : the workflow artifact only – never a release, never an update channel
 # The server is MatCloud (its own repository); src/ThixDock.Core/MatCloud is the copy of its contract.
 
 on:
   push:
-    branches: [main, dev]
+    # every branch builds; only main and dev publish (the steps of the job "publish" ask for their channel)
+    branches: ['**']
     paths:
       - 'src/ThixDock/**'
       - 'src/ThixDock.Core/**'
@@ -221,25 +223,28 @@ jobs:
 
       # The manifest the installed application reads for its update check (UpdateService): "setup"/"sha256" for
       # Windows, "packages" for each platform, "installer" what the setup offers (installer.json, SETUP-08).
+      # The manifest names the packages of THIS build (<name>-<build>.<attempt>.<ext>, copies of the packages): a file a manifest names is
+      # never replaced, so a client never reads a manifest whose file is missing or already another build's.
       - name: Write update manifest
         shell: bash
         run: |
           set -euo pipefail
           cd artifacts
           sha() { sha256sum "$1" | cut -d' ' -f1; }
+          id="${{ needs.version.outputs.build }}.${GITHUB_RUN_ATTEMPT}"
           cat > thixdock-update.json <<JSON
           {
             "version": "${{ needs.version.outputs.version }}",
             "channel": "${{ needs.version.outputs.channel }}",
             "buildNumber": ${{ needs.version.outputs.build }},
-            "setup": "ThixDockSetup.exe",
+            "setup": "ThixDockSetup-${id}.exe",
             "sha256": "$(sha ThixDockSetup.exe)",
             "publishedAt": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
             "installer": $(cat ../source/src/ThixDock.Core/installer.json),
             "packages": {
-              "win-x64": { "file": "ThixDockSetup.exe", "sha256": "$(sha ThixDockSetup.exe)" },
-              "osx-arm64": { "file": "ThixDock-macOS-arm64.zip", "sha256": "$(sha ThixDock-macOS-arm64.zip)" },
-              "osx-x64": { "file": "ThixDock-macOS-x64.zip", "sha256": "$(sha ThixDock-macOS-x64.zip)" }
+              "win-x64": { "file": "ThixDockSetup-${id}.exe", "sha256": "$(sha ThixDockSetup.exe)" },
+              "osx-arm64": { "file": "ThixDock-macOS-arm64-${id}.zip", "sha256": "$(sha ThixDock-macOS-arm64.zip)" },
+              "osx-x64": { "file": "ThixDock-macOS-x64-${id}.zip", "sha256": "$(sha ThixDock-macOS-x64.zip)" }
             }
           }
           JSON
@@ -252,10 +257,13 @@ jobs:
           path: artifacts/
           retention-days: 30
 
-      # One rolling release per channel; each build replaces its files. The packages go up BEFORE the manifest,
-      # so an installation never reads a manifest whose package is not there yet.
+      # One rolling release per channel (only main = release and dev = nightly; every other branch, pull request and local build
+      # stops before this). Order: 1. the packages of this build under their own names (new names: nothing is replaced), 2. the
+      # fixed names for people who download by hand (ThixDockSetup.exe, the dmgs; no manifest names them), 3. the manifest LAST –
+      # so a client never reads a manifest whose files are missing or half replaced – 4. the own-name packages of older builds go,
+      # those of the build before stay (a client may hold its manifest still).
       - name: Publish to the update channel
-        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.version.outputs.channel != 'local'
+        if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref_name == 'main' || github.ref_name == 'dev') && needs.version.outputs.channel != 'local'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
@@ -264,16 +272,38 @@ jobs:
           set -euo pipefail
           channel="${{ needs.version.outputs.channel }}"
           version="${{ needs.version.outputs.version }}"
+          id="${{ needs.version.outputs.build }}.${GITHUB_RUN_ATTEMPT}"
           tag="${channel}-channel"
           if [ "$channel" = "release" ]; then prerelease=""; title="ThixDock (Release-Kanal)"; else prerelease="--prerelease"; title="ThixDock (Nightly-Kanal)"; fi
           if ! gh release view "$tag" >/dev/null 2>&1; then
             gh release create "$tag" --target "$GITHUB_SHA" --title "$title" $prerelease \
               --notes "Neuester Build des Kanals ${channel}. Windows: ThixDockSetup.exe installiert oder aktualisiert ThixDock. macOS: ThixDock-macOS-arm64.dmg (Apple Silicon) bzw. -x64.dmg (Intel) öffnen und ThixDock in „Programme“ ziehen. Installierte Versionen aktualisieren sich von hier aus selbst."
           fi
+
+          # 1. the packages the manifest names: copies under the name of this build
+          mkdir -p channel
+          cp artifacts/ThixDockSetup.exe "channel/ThixDockSetup-${id}.exe"
+          for arch in arm64 x64; do cp "artifacts/ThixDock-macOS-${arch}.zip" "channel/ThixDock-macOS-${arch}-${id}.zip"; done
+          gh release upload "$tag" "channel/ThixDockSetup-${id}.exe" "channel/ThixDock-macOS-arm64-${id}.zip" "channel/ThixDock-macOS-x64-${id}.zip"
+
+          # 2. the fixed names for a download by hand
           gh release upload "$tag" artifacts/ThixDockSetup.exe artifacts/ThixDock-macOS-*.zip artifacts/ThixDock-macOS-*.dmg --clobber
+
+          # 3. the manifest last
           gh release upload "$tag" artifacts/thixdock-update.json --clobber
           gh release edit "$tag" --title "$title – $version"
           echo "Published $version to $tag"
+
+          # 4. keep the own-name packages of this build and the one before; a failed clean-up never fails the publish
+          pattern='^(ThixDockSetup|ThixDock-macOS-arm64|ThixDock-macOS-x64)-([0-9]+\.[0-9]+)\.(exe|zip)$'
+          names=$(gh release view "$tag" --json assets -q '.assets[].name' || true)
+          keep=$(printf '%s\n' "$names" | sed -nE "s/${pattern}/\2/p" | sort -uV | tail -n 2)
+          printf '%s\n' "$names" | while read -r name; do
+            build=$(printf '%s\n' "$name" | sed -nE "s/${pattern}/\2/p")
+            if [ -n "$build" ] && ! printf '%s\n' "$keep" | grep -qxF "$build"; then
+              gh release delete-asset "$tag" "$name" -y || echo "Could not remove the old package $name"
+            fi
+          done
 
       - name: Versioned release
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.version.outputs.channel == 'release'

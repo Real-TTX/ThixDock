@@ -7,29 +7,37 @@ using ThixDock.Core.Platform.Mac;
 namespace ThixDock.Core.Platform;
 
 /// <summary>
-/// What the system does with a file or folder: open it, show it in Explorer / Finder, move it to the trash (or delete it for
-/// good where there is no trash: a share in the network). Only <see cref="Business.FileActionService"/> calls these; it checks
-/// first whether it may.
+/// What the system does with an address, a file or a folder: open it with the program the system uses for it (browser, Explorer,
+/// Finder), show it in its folder, move it to the trash (or delete it for good where there is no trash: a share in the network).
+/// The UI asks for it (Ui.OpenExternal) and never starts a program itself.
 /// </summary>
 internal static class FileSystemActions
 {
     /// <summary>Tests see what would happen instead of the system doing it.</summary>
     internal static Action<string, string>? ForTests { get; set; }
 
-    public static void Open(string path)
+    /// <summary>Opens a web address, a file or a folder; a system that cannot is written to the log, never thrown at the caller.</summary>
+    public static void Open(string pathOrUrl)
     {
         if (ForTests is { } test)
         {
-            test("open", path);
+            test("open", pathOrUrl);
             return;
         }
 
-        var startInfo = OperatingSystem.IsMacOS()
-            ? new ProcessStartInfo("/usr/bin/open") { ArgumentList = { path }, UseShellExecute = false }
-            : OperatingSystem.IsLinux()
-                ? new ProcessStartInfo("xdg-open") { ArgumentList = { path }, UseShellExecute = false }
-                : new ProcessStartInfo(path) { UseShellExecute = true };
-        Process.Start(startInfo)?.Dispose();
+        try
+        {
+            var startInfo = OperatingSystem.IsMacOS()
+                ? new ProcessStartInfo("/usr/bin/open") { ArgumentList = { pathOrUrl }, UseShellExecute = false }
+                : OperatingSystem.IsLinux()
+                    ? new ProcessStartInfo("xdg-open") { ArgumentList = { pathOrUrl }, UseShellExecute = false }
+                    : new ProcessStartInfo(pathOrUrl) { UseShellExecute = true };
+            Process.Start(startInfo)?.Dispose();
+        }
+        catch (Exception exception) when (exception is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Log.Warning($"Could not open {pathOrUrl}: {exception.Message}");
+        }
     }
 
     /// <summary>Opens the folder around the path with the path chosen.</summary>

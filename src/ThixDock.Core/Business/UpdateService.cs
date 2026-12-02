@@ -48,6 +48,9 @@ public static class UpdateService
 
     public static readonly TimeSpan CheckInterval = TimeSpan.FromHours(6);
 
+    /// <summary>How long a version whose installation failed waits before the full auto update tries it again (<see cref="FailedBefore"/>).</summary>
+    public static readonly TimeSpan RetryFailedAfter = TimeSpan.FromHours(12);
+
     private static readonly HttpClient Http = CreateHttpClient();
 
     public static DateTimeOffset? LastCheck { get; private set; }
@@ -135,6 +138,7 @@ public static class UpdateService
         }
 
         Directory.CreateDirectory(AppPaths.UpdateDirectory);
+        RemoveOldPackages(package.File);
         var packagePath = Path.Combine(AppPaths.UpdateDirectory, package.File);
         var url = $"https://github.com/{AppInfo.Repository}/releases/download/{ReleaseTag(manifest.Channel)}/{package.File}";
 
@@ -169,6 +173,7 @@ public static class UpdateService
 
         Log.Info($"Starting update to {manifest.Version}");
         // Before the new program starts: on Windows it ends this one at once.
+        RememberAttempt(manifest);
         if (showWindowAfter)
         {
             ShowWindowAfterUpdate();
@@ -229,6 +234,102 @@ public static class UpdateService
     }
 
     private static string ShowMarker => Path.Combine(AppPaths.UpdateDirectory, "show-window-after-update");
+
+    /// <summary>
+    /// The full auto update does not install this version again: it was installed before and ThixDock still runs the old build (the setup or
+    /// the swap of the bundle failed – the disk image, no right to write the program folder – and the old version started again). Without
+    /// this the old version would download and fail again a minute after every start. It tries again with a newer version or after
+    /// <see cref="RetryFailedAfter"/>; "Update installieren" in the settings always installs. A build that runs the version it installed
+    /// forgets the attempt.
+    /// </summary>
+    public static bool FailedBefore(UpdateManifest manifest)
+    {
+        if (ReadAttempt() is not { } attempt)
+        {
+            return false;
+        }
+
+        if (AppInfo.BuildNumber >= attempt.BuildNumber || !string.Equals(attempt.Channel, AppInfo.Channel, StringComparison.OrdinalIgnoreCase))
+        {
+            // the update worked (or this is another installation now): nothing to remember
+            ForgetAttempt();
+            return false;
+        }
+
+        return manifest.BuildNumber <= attempt.BuildNumber && AppClock.UtcNow - attempt.Started < RetryFailedAfter;
+    }
+
+    private static string AttemptMarker => Path.Combine(AppPaths.UpdateDirectory, "update-attempt");
+
+    /// <summary>The installation of this version starts now: the file says which build and when ("&lt;channel&gt; &lt;build&gt; &lt;UTC time&gt;").</summary>
+    internal static void RememberAttempt(UpdateManifest manifest)
+    {
+        Directory.CreateDirectory(AppPaths.UpdateDirectory);
+        File.WriteAllText(AttemptMarker, string.Create(System.Globalization.CultureInfo.InvariantCulture,
+            $"{manifest.Channel} {manifest.BuildNumber} {AppClock.UtcNow:O}"));
+    }
+
+    private static (string Channel, int BuildNumber, DateTimeOffset Started)? ReadAttempt()
+    {
+        try
+        {
+            if (!File.Exists(AttemptMarker))
+            {
+                return null;
+            }
+
+            var parts = File.ReadAllText(AttemptMarker).Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length == 3 && int.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var build) &&
+                DateTimeOffset.TryParse(parts[2], System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None, out var started))
+            {
+                return (parts[0], build, started);
+            }
+
+            ForgetAttempt(); // not ours or broken: never a reason to stop updating
+            return null;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+    }
+
+    private static void ForgetAttempt()
+    {
+        try
+        {
+            File.Delete(AttemptMarker);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Log.Warning($"The marker of the last update could not be removed: {exception.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Every build names its packages after itself (CI: a file a manifest names is never replaced): the packages of earlier updates in the
+    /// update folder go before the next one is downloaded. One that cannot go now (still open) goes next time.
+    /// </summary>
+    internal static void RemoveOldPackages(string keep)
+    {
+        foreach (var file in Directory.EnumerateFiles(AppPaths.UpdateDirectory))
+        {
+            var name = Path.GetFileName(file);
+            if (string.Equals(name, keep, StringComparison.OrdinalIgnoreCase) || !IsSafeFileName(name))
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(file);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                Log.Info($"The old update {name} stays until the next update: {exception.Message}");
+            }
+        }
+    }
 
     internal static bool IsSafeFileName(string fileName) =>
         fileName.Length > 0 &&

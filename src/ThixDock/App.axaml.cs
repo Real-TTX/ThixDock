@@ -107,6 +107,7 @@ public partial class App : Application
         Dispatcher.UIThread.UnhandledException += OnUnhandledException;
         UiWatchdog.Start();
         Log.Info($"ThixDock {AppInfo.Version} starting on {UpdateService.PlatformKey} ({string.Join(' ', args)})");
+        AppLifecycle.Started(ExecutablePath, Log.Info);
 
         ApplyTheme(SettingsService.Get().Theme);
         SettingsService.Changed += (_, settings) => Ui.Post(() => ApplyTheme(settings.Theme));
@@ -257,7 +258,7 @@ public partial class App : Application
 
         // after the window and the tray icon went: stopping the engine lets dockerd stop every container in order, which takes a few seconds
         Step("ThixDock engine", forUpdate ? ThixEngineService.LeaveRunningOnExit : ThixEngineService.StopOnExit);
-        Step("database", DockStore.Close);
+        Step("database", AppLifecycle.Ended);
         _instance?.Dispose();
         Log.Info($"ThixDock ended after {watch.ElapsedMilliseconds} ms");
         _desktop?.Shutdown(0);
@@ -290,7 +291,7 @@ public partial class App : Application
 
         if (request.Action == SetupAction.Configure)
         {
-            var executable = OperatingSystem.IsWindows() && File.Exists(InstallService.InstalledExecutable) ? InstallService.InstalledExecutable : ExecutablePath;
+            var executable = OperatingSystem.IsWindows() && InstallService.HasInstalledExecutable ? InstallService.InstalledExecutable : ExecutablePath;
             InstallerOptions.Apply(request.Choices, executable, Log.Info);
             EndProcess(0);
             return true;
@@ -343,7 +344,7 @@ public partial class App : Application
             }
 
             // an update starts ThixDock again in the tray; a quiet install only with "--start"
-            if ((request.Action == SetupAction.Update || request.Start) && File.Exists(InstallService.InstalledExecutable))
+            if ((request.Action == SetupAction.Update || request.Start) && InstallService.HasInstalledExecutable)
             {
                 InstallService.StartInstalled(TrayArgument);
             }

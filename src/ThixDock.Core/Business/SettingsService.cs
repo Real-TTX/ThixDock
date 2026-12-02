@@ -45,6 +45,18 @@ public static class SettingsService
         });
     }
 
+    /// <summary>This computer has settings of its own already (ThixDock ran here before).</summary>
+    public static bool HasSavedSettings => SettingsStore.Exists;
+
+    /// <summary>The install options are set (only <see cref="InstallerOptions"/>): no configuration lock, the setup is no configuration change.</summary>
+    internal static void RememberInstallOptionsApplied()
+    {
+        if (!Get().InstallOptionsApplied)
+        {
+            Save(settings => settings with { InstallOptionsApplied = true });
+        }
+    }
+
     /// <summary>The cloud part (only <see cref="SyncService"/>).</summary>
     internal static AppSettings UpdateCloud(Func<CloudSettings, CloudSettings> change) =>
         Save(settings => settings with { Cloud = change(settings.Cloud) });

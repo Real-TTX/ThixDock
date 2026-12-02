@@ -75,6 +75,12 @@ public sealed record AppSettings
     /// </summary>
     public bool InstallOptionsApplied { get; init; }
 
+    /// <summary>
+    /// macOS: these settings were begun by a ThixDock that was not installed (started from the disk image or a translocated copy). They are
+    /// no sign of an earlier installation: the first start from "Programme" still applies the defaults of installer.json.
+    /// </summary>
+    public bool CreatedByTrialRun { get; init; }
+
     /// <summary>The secrets of this device (registry passwords), protected for this user (Windows DPAPI; macOS: the Keychain, here empty).</summary>
     public IReadOnlyDictionary<string, string> ProtectedSecrets { get; init; } = new Dictionary<string, string>();
 

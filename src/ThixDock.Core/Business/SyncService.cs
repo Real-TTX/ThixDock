@@ -171,6 +171,12 @@ public static class SyncService
             return null;
         }
 
+        if (!IsUsableLogin(login))
+        {
+            Log.Warning("The sign-in of ThixLauncher came back with an invalid token or user name");
+            return null;
+        }
+
         await CompleteSignInAsync(url, login);
         Log.Info("Connected with the sign-in of ThixLauncher");
         return login.Account.DisplayName.Length > 0 ? login.Account.DisplayName : login.Account.UserName;
@@ -306,6 +312,13 @@ public static class SyncService
     /// <summary>Keeps the sign-in (the token protected, the account in the settings), marks everything for upload and starts the loop.</summary>
     private static Task CompleteSignInAsync(string url, DeviceLoginResponse login)
     {
+        if (!IsUsableLogin(login))
+        {
+            // nothing of it is stored: a line break in the token or the user name would be a second command of "security -i" on a Mac
+            SetStatus(new SyncStatus(CloudState.Off, NotConnected));
+            throw new BusinessException("Die MatCloud hat eine ungültige Anmeldung geschickt.", nameof(CloudSettings.ServerUrl));
+        }
+
         var protectedToken = TokenStore.Save(AccountKey(url, login.Account.UserName), login.Token);
         SettingsService.UpdateCloud(_ => new CloudSettings
         {
@@ -323,6 +336,11 @@ public static class SyncService
         Start();
         return Task.CompletedTask;
     }
+
+    /// <summary>A sign-in the cloud sent that can be kept: a token, and neither it nor the user name holds a control character.</summary>
+    private static bool IsUsableLogin(DeviceLoginResponse login) =>
+        !string.IsNullOrEmpty(login.Token) && !TokenStore.HasControlCharacters(login.Token) &&
+        login.Account?.UserName is { } userName && !TokenStore.HasControlCharacters(userName);
 
     private static async Task RunAsync(CancellationToken stopToken)
     {
@@ -538,7 +556,11 @@ public static class SyncService
         }
     }
 
-    private static void MarkLocalOnly(PendingRow row) => DockStore.SetSyncState(row.Kind, row.Id, SyncState.LocalOnly);
+    /// <summary>
+    /// The refused row stays here only – the row as it was sent: deleted or changed during the push, it stays pending (marking a tombstone
+    /// "local only" would lose the delete, as in <see cref="TakeBatch"/>).
+    /// </summary>
+    private static void MarkLocalOnly(PendingRow row) => DockStore.SetLocalOnlyIfUnchanged(row);
 
     /// <summary>Applies everything above the last revision.</summary>
     private static async Task PullAsync(CloudClient client, CancellationToken cancellationToken)

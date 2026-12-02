@@ -208,7 +208,9 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: source
-          sparse-checkout: src/ThixDock.Core/installer.json
+          sparse-checkout: |
+            src/ThixDock.Core/installer.json
+            scripts/update-channel.sh
           sparse-checkout-cone-mode: false
 
       - uses: actions/download-artifact@v4
@@ -261,7 +263,9 @@ jobs:
       # stops before this). Order: 1. the packages of this build under their own names (new names: nothing is replaced), 2. the
       # fixed names for people who download by hand (ThixDockSetup.exe, the dmgs; no manifest names them), 3. the manifest LAST –
       # so a client never reads a manifest whose files are missing or half replaced – 4. the own-name packages of older builds go,
-      # those of the build before stay (a client may hold its manifest still).
+      # those of the build before stay (a client may hold its manifest still). A run older than the build the channel has (a re-run of an
+      # old run) publishes nothing; the clean-up reads the manifest back from the release and never deletes a file it names
+      # (scripts/update-channel.sh, tested in ReviewFixesCoreTests).
       - name: Publish to the update channel
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && (github.ref_name == 'main' || github.ref_name == 'dev') && needs.version.outputs.channel != 'local'
         shell: bash
@@ -280,6 +284,15 @@ jobs:
               --notes "Neuester Build des Kanals ${channel}. Windows: ThixDockSetup.exe installiert oder aktualisiert ThixDock. macOS: ThixDock-macOS-arm64.dmg (Apple Silicon) bzw. -x64.dmg (Intel) öffnen und ThixDock in „Programme“ ziehen. Installierte Versionen aktualisieren sich von hier aus selbst."
           fi
 
+          # 0. never back to an older build: a re-run of an older run leaves the channel as it is (the same build may publish again)
+          rm -rf published && mkdir -p published
+          gh release download "$tag" -p thixdock-update.json -D published --clobber >/dev/null 2>&1 || true
+          published_build=$(bash source/scripts/update-channel.sh published-build published/thixdock-update.json)
+          if [ "$published_build" -gt "${{ needs.version.outputs.build }}" ]; then
+            echo "$tag already has build $published_build: build ${{ needs.version.outputs.build }} is not published"
+            exit 0
+          fi
+
           # 1. the packages the manifest names: copies under the name of this build
           mkdir -p channel
           cp artifacts/ThixDockSetup.exe "channel/ThixDockSetup-${id}.exe"
@@ -294,16 +307,20 @@ jobs:
           gh release edit "$tag" --title "$title – $version"
           echo "Published $version to $tag"
 
-          # 4. keep the own-name packages of this build and the one before; a failed clean-up never fails the publish
-          pattern='^(ThixDockSetup|ThixDock-macOS-arm64|ThixDock-macOS-x64)-([0-9]+\.[0-9]+)\.(exe|zip)$'
-          names=$(gh release view "$tag" --json assets -q '.assets[].name' || true)
-          keep=$(printf '%s\n' "$names" | sed -nE "s/${pattern}/\2/p" | sort -uV | tail -n 2)
-          printf '%s\n' "$names" | while read -r name; do
-            build=$(printf '%s\n' "$name" | sed -nE "s/${pattern}/\2/p")
-            if [ -n "$build" ] && ! printf '%s\n' "$keep" | grep -qxF "$build"; then
-              gh release delete-asset "$tag" "$name" -y || echo "Could not remove the old package $name"
-            fi
-          done
+          # 4. keep every file the manifest in the release names (read back now), this build's packages and those of the newest other build;
+          #    without the manifest nothing goes; a failed clean-up never fails the publish
+          rm -rf live && mkdir -p live
+          if gh release download "$tag" -p thixdock-update.json -D live --clobber >/dev/null 2>&1; then
+            names=$(gh release view "$tag" --json assets -q '.assets[].name' || true)
+            obsolete=$(printf '%s\n' "$names" | bash source/scripts/update-channel.sh cleanup live/thixdock-update.json "$id" || true)
+            printf '%s\n' "$obsolete" | while read -r name; do
+              if [ -n "$name" ]; then
+                gh release delete-asset "$tag" "$name" -y || echo "Could not remove the old package $name"
+              fi
+            done
+          else
+            echo "The manifest of $tag could not be read back: no clean-up"
+          fi
 
       - name: Versioned release
         if: (github.event_name == 'push' || github.event_name == 'workflow_dispatch') && needs.version.outputs.channel == 'release'

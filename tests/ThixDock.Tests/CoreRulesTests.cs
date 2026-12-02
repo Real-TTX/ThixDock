@@ -320,7 +320,8 @@ public sealed class CoreRulesTests : IDisposable
     {
         var command = TokenStore.KeychainAddCommand("anna@https://cloud.example.test", "to\"k\\en 1");
 
-        Assert.Equal("add-generic-password -U -a \"anna@https://cloud.example.test\" -s \"info.schmoldt.thixdock.cloud\" -w \"to\\\"k\\\\en 1\"", command);
+        // the secret hex-encoded (-X): nothing in it can end the word or the line (ReviewFixesCoreTests)
+        Assert.Equal("add-generic-password -U -a \"anna@https://cloud.example.test\" -s \"info.schmoldt.thixdock.cloud\" -X 746f226b5c656e2031", command);
         Assert.True(TokenStore.IsSecurityError("security: SecKeychainItemCreateFromContent (<default>): The user name or passphrase you entered is not correct."));
         Assert.False(TokenStore.IsSecurityError(""));
     }

@@ -57,6 +57,18 @@ public static class SettingsService
         }
     }
 
+    /// <summary>
+    /// A start of a bundle that is not installed (only <see cref="InstallerOptions"/>): settings this run begins are marked, so they never count
+    /// as an earlier installation. Settings that were there before stay as they are. No configuration lock.
+    /// </summary>
+    internal static void RememberTrialRun()
+    {
+        if (!SettingsStore.Exists)
+        {
+            Save(settings => settings with { CreatedByTrialRun = true });
+        }
+    }
+
     /// <summary>The cloud part (only <see cref="SyncService"/>).</summary>
     internal static AppSettings UpdateCloud(Func<CloudSettings, CloudSettings> change) =>
         Save(settings => settings with { Cloud = change(settings.Cloud) });

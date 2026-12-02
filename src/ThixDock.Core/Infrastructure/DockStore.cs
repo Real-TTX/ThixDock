@@ -196,13 +196,22 @@ internal static class DockStore
         }
     }
 
-    public static void SetSyncState(EntityKind kind, Guid id, SyncState state)
+    /// <summary>
+    /// The cloud refused the row as it was sent (<paramref name="sent"/>): it stays here only – unless it changed since (a newer edit goes up
+    /// again) or became a tombstone since it was sent alive (its delete still has to go up).
+    /// </summary>
+    public static void SetLocalOnlyIfUnchanged(PendingRow sent)
     {
         lock (Gate)
         {
-            using var command = NewCommand($"UPDATE {EntityKinds.Table(kind)} SET SyncState = $state WHERE SyncId = $id");
-            command.Parameters.AddWithValue("$id", Key(id));
-            command.Parameters.AddWithValue("$state", (int)state);
+            using var command = NewCommand($"""
+                UPDATE {EntityKinds.Table(sent.Kind)} SET SyncState = $state
+                WHERE SyncId = $id AND SyncState = 1 AND ClientUpdateDate <= $sent AND (UpdateState <> 0 OR $sentDeleted = 1)
+                """);
+            command.Parameters.AddWithValue("$id", Key(sent.Id));
+            command.Parameters.AddWithValue("$state", (int)SyncState.LocalOnly);
+            command.Parameters.AddWithValue("$sent", ToMilliseconds(sent.ClientUpdateDate));
+            command.Parameters.AddWithValue("$sentDeleted", sent.IsDeleted ? 1 : 0);
             command.ExecuteNonQuery();
         }
     }

@@ -2,8 +2,11 @@ using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Business;
 
-/// <summary>The numbers of the overview: the engine, its containers, images, volumes and networks, and what it keeps on disk.</summary>
-public sealed record EngineOverview(EngineInfo Info, DiskUsage Disk, IReadOnlyList<ContainerInfo> Containers, int Images, int Volumes, int Networks, IReadOnlyList<string> Stacks);
+/// <summary>
+/// The numbers of the overview: the engine, its containers, images, volumes and networks. What it keeps on disk comes on its own
+/// (<see cref="SystemService.GetDiskUsageAsync"/>): the engine measures it, which takes seconds on a big one.
+/// </summary>
+public sealed record EngineOverview(EngineInfo Info, IReadOnlyList<ContainerInfo> Containers, int Images, int Volumes, int Networks, IReadOnlyList<string> Stacks);
 
 /// <summary>What a clean-up should remove.</summary>
 public sealed record CleanupOptions(bool Containers = true, bool Images = true, bool AllUnusedImages = false, bool Networks = true, bool BuildCache = true, bool Volumes = false);
@@ -16,14 +19,15 @@ public static class SystemService
 {
     public static async Task<EngineOverview> GetOverviewAsync(CancellationToken cancellationToken = default)
     {
-        var info = await EngineService.UseAsync(client => client.GetInfoAsync(cancellationToken), cancellationToken);
-        var disk = await GetDiskUsageAsync(cancellationToken);
-        var containers = await EngineService.UseAsync(client => client.ListContainersAsync(cancellationToken), cancellationToken);
-        var images = await EngineService.UseAsync(client => client.ListImagesAsync(cancellationToken), cancellationToken);
-        var volumes = await EngineService.UseAsync(client => client.ListVolumesAsync(cancellationToken), cancellationToken);
-        var networks = await EngineService.UseAsync(client => client.ListNetworksAsync(cancellationToken), cancellationToken);
-        var stacks = containers.Select(container => container.Stack).Where(stack => stack.Length > 0).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToList();
-        return new EngineOverview(info, disk, containers, images.Count, volumes.Count, networks.Count, stacks);
+        // the five answers at the same time: each is quick, one after the other they add up on a big engine
+        var info = EngineService.UseAsync(client => client.GetInfoAsync(cancellationToken), cancellationToken);
+        var containers = EngineService.UseAsync(client => client.ListContainersAsync(cancellationToken), cancellationToken);
+        var images = EngineService.UseAsync(client => client.ListImagesAsync(cancellationToken), cancellationToken);
+        var volumes = EngineService.UseAsync(client => client.ListVolumesAsync(cancellationToken), cancellationToken);
+        var networks = EngineService.UseAsync(client => client.ListNetworksAsync(cancellationToken), cancellationToken);
+        await Task.WhenAll(info, containers, images, volumes, networks);
+        var stacks = containers.Result.Select(container => container.Stack).Where(stack => stack.Length > 0).Distinct().Order(StringComparer.OrdinalIgnoreCase).ToList();
+        return new EngineOverview(info.Result, containers.Result, images.Result.Count, volumes.Result.Count, networks.Result.Count, stacks);
     }
 
     public static Task<DiskUsage> GetDiskUsageAsync(CancellationToken cancellationToken = default) =>

@@ -49,7 +49,7 @@ public sealed class NetworkDetailView : UserControl
         this.Use(BackgroundProperty, "Mat.Surface");
         _containers = new DataTable(
         [
-            new TableColumn("Name", new GridLength(3, GridUnitType.Star), row => DataTable.TwoLines(((ContainerInfo)row).Name, ((ContainerInfo)row).Image, "box")),
+            new TableColumn("Name", new GridLength(3, GridUnitType.Star), row => DataTable.TwoLines(((ContainerInfo)row).Name, ((ContainerInfo)row).ImageName, "box")),
             new TableColumn("Status", new GridLength(2, GridUnitType.Star), row => StatePill.Of((ContainerInfo)row)),
             new TableColumn("Stack", new GridLength(2, GridUnitType.Star), row => DataTable.Text(((ContainerInfo)row).Stack.Length > 0 ? ((ContainerInfo)row).Stack : "–", muted: true)),
         ], "Container im Netzwerk")

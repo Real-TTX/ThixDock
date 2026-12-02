@@ -26,5 +26,23 @@ public static class EngineEvents
     /// <summary>An event of the engine (any thread).</summary>
     public static event EventHandler<EngineEvent>? Happened;
 
-    internal static void Raise(EngineEvent engineEvent) => Happened?.Invoke(null, engineEvent);
+    internal static void Raise(EngineEvent engineEvent)
+    {
+        if (ChangesNothingShown(engineEvent))
+        {
+            return;
+        }
+
+        Happened?.Invoke(null, engineEvent);
+    }
+
+    /// <summary>
+    /// Events of a container's own processes and streams: exec_create / exec_start / exec_die (every health check runs one – an engine
+    /// with many containers sends ten a second –, and every terminal), attach, detach, resize, top, copying files in or out. They change no
+    /// list, state or number ThixDock shows; passed on, they would make every page reload all the time.
+    /// </summary>
+    internal static bool ChangesNothingShown(EngineEvent engineEvent) =>
+        engineEvent.Type == "container"
+        && (engineEvent.Action.StartsWith("exec_", StringComparison.Ordinal)
+            || engineEvent.Action is "attach" or "detach" or "resize" or "top" or "archive-path" or "extract-to-dir" or "export");
 }

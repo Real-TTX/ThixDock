@@ -291,7 +291,7 @@ public sealed class VolumesPage : UserControl, IEnginePage
 
     private static Control NameCell(VolumeInfo volume) => volume.IsAnonymous
         ? DataTable.TwoLines(Short(volume.Name), "Anonym", "hard-drive").With(cell => ToolTip.SetTip(cell, volume.Name))
-        : DataTable.TwoLines(volume.Name, volume.Stack.Length > 0 ? $"Stack {volume.Stack}" : volume.Driver, "hard-drive");
+        : DataTable.TwoLines(volume.Name, volume.Stack.Length > 0 ? $"Stack {volume.Stack}" : "", "hard-drive"); // the driver has a column of its own
 
     /// <summary>The size, or "–" while it is not measured.</summary>
     internal static string SizeText(VolumeInfo volume) => volume.Size >= 0 ? Ui.FormatSize(volume.Size) : "–";

@@ -15,7 +15,8 @@ public sealed class StatTile : Border
 {
     private readonly TextBlock _label = new() { VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock _value = new() { FontSize = 24, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-    private readonly TextBlock _detail = new() { TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    // one line, so every tile of a row has the same height (the names of 51 stacks would wrap); the whole line is the tool tip
+    private readonly TextBlock _detail = new() { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     private readonly MatIcon _detailIcon = new() { Size = 14, IsVisible = false, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 1, 6, 0) };
     private readonly ContentControl _extra = new() { IsVisible = false, Margin = new Thickness(0, 6, 0, 0) };
 
@@ -29,6 +30,7 @@ public sealed class StatTile : Border
         _value.FontSize = compact ? 20 : 24;
         _value.Use(TextBlock.ForegroundProperty, "Mat.Text");
         _detail.Themed("MatText.Muted");
+        _detail.TextWrapping = TextWrapping.NoWrap; // after the theme: MatText.Muted wraps
         _detail.FontSize = MatTokens.Type.FsXs;
         var headerIcon = new MatIcon { Icon = icon, Size = 14, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 6, 0) }.Use(MatIcon.ForegroundProperty, "Mat.TextMuted");
         var header = new DockPanel { Children = { headerIcon, _label } };
@@ -72,6 +74,7 @@ public sealed class StatTile : Border
     {
         _detail.Text = text;
         _detail.IsVisible = text.Length > 0;
+        ToolTip.SetTip(_detail, text.Length > 0 ? text : null);
         _detailIcon.IsVisible = icon is not null;
         _detailIcon.Icon = icon;
         _detailIcon.Use(MatIcon.ForegroundProperty, iconColor ?? "Mat.TextMuted");

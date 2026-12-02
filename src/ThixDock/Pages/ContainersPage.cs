@@ -49,7 +49,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
         _table = new DataTable(
         [
             new TableColumn("Name", new GridLength(3, GridUnitType.Star), row => NameCell(row)),
-            new TableColumn("Image", new GridLength(3, GridUnitType.Star), row => row is ContainerRow container ? DataTable.Text(container.Info.Image, muted: true) : new Panel()),
+            new TableColumn("Image", new GridLength(3, GridUnitType.Star), row => row is ContainerRow container ? DataTable.Text(container.Info.ImageName, muted: true) : new Panel()),
             new TableColumn("Status", new GridLength(2, GridUnitType.Star), row => row is ContainerRow container ? StatePill.Of(container.Info) : new Panel()),
             new TableColumn("Ports", new GridLength(2, GridUnitType.Star), row => row is ContainerRow container ? PortLinks(container.Info) : new Panel()),
             new TableColumn("Erstellt", new GridLength(120), row => row is ContainerRow container ? DataTable.Text(Texts.Ago(container.Info.Created), muted: true) : new Panel()),
@@ -212,7 +212,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
     /// <summary>The containers after search, filter and sort; grouped by stack when wanted.</summary>
     private void Show()
     {
-        IEnumerable<ContainerInfo> shown = _containers.Where(container => _toolbar.Matches(container.Name, container.Image, container.Stack, container.ShortId, container.Status));
+        IEnumerable<ContainerInfo> shown = _containers.Where(container => _toolbar.Matches(container.Name, container.ImageName, container.Stack, container.ShortId, container.Status));
         shown = _toolbar.FilterIndex switch
         {
             1 => shown.Where(container => container.IsRunning || container.State == ContainerState.Paused),
@@ -223,7 +223,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
         shown = _toolbar.SortIndex switch
         {
             1 => shown.OrderBy(container => container.State).ThenBy(container => container.Name, StringComparer.OrdinalIgnoreCase),
-            2 => shown.OrderBy(container => container.Image, StringComparer.OrdinalIgnoreCase).ThenBy(container => container.Name, StringComparer.OrdinalIgnoreCase),
+            2 => shown.OrderBy(container => container.ImageName, StringComparer.OrdinalIgnoreCase).ThenBy(container => container.Name, StringComparer.OrdinalIgnoreCase),
             3 => shown.OrderByDescending(container => container.Created),
             _ => shown.OrderBy(container => container.Name, StringComparer.OrdinalIgnoreCase),
         };
@@ -239,7 +239,15 @@ public sealed class ContainersPage : UserControl, IEnginePage
                 rows.AddRange(stack.Select(container => new ContainerRow(container, InStack: true)));
             }
 
-            rows.AddRange(list.Where(container => container.Stack.Length == 0).Select(container => new ContainerRow(container, InStack: false)));
+            // the containers of no stack under a heading of their own: on a later page they never stand under the last stack's heading;
+            // chosen, it stands for all of them like a stack
+            var single = list.Where(container => container.Stack.Length == 0).ToList();
+            if (single.Count > 0 && rows.Count > 0)
+            {
+                rows.Add(new TableGroup("", "Einzelne Container", $"{single.Count(container => container.IsRunning)} von {single.Count} laufen", "box"));
+            }
+
+            rows.AddRange(single.Select(container => new ContainerRow(container, InStack: false)));
         }
         else
         {

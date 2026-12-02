@@ -43,6 +43,14 @@ public sealed class OverviewPage : UserControl, IEnginePage
     private readonly Control _content;
     private CancellationTokenSource? _loading;
 
+    /// <summary>The last measurement of the disk usage (system/df: seconds on a big engine), for which engine and when it began.</summary>
+    private Task<DiskUsage>? _diskMeasurement;
+    private string? _diskEngine;
+    private DateTime _diskStarted;
+
+    /// <summary>A measurement serves the loads of this long; a clean-up or F5 measures again.</summary>
+    private static readonly TimeSpan DiskMeasurementLifetime = TimeSpan.FromMinutes(1);
+
     public OverviewPage()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
@@ -82,9 +90,14 @@ public sealed class OverviewPage : UserControl, IEnginePage
 
     public SegmentedBar Disk => _disk;
 
-    public void Refresh() => _ = LoadAsync();
+    public void Refresh() => _ = LoadAsync(measureDiskAgain: true);
 
-    public async Task LoadAsync()
+    /// <summary>
+    /// The engine and its numbers first, then what it keeps on disk – the tiles never wait for the measurement. Events of the engine load
+    /// again (container started, image pulled …); they reuse the disk measurement of the last minute, a measurement still running is
+    /// awaited rather than started a second time (a newer load never cancels it).
+    /// </summary>
+    public async Task LoadAsync(bool measureDiskAgain = false)
     {
         _loading?.Cancel();
         var loading = _loading = new CancellationTokenSource();
@@ -107,6 +120,28 @@ public sealed class OverviewPage : UserControl, IEnginePage
 
             _message.Hide();
             Show(overview, target);
+            var measurement = MeasureDisk(target?.Key, measureDiskAgain);
+            if (!measurement.IsCompleted)
+            {
+                ShowDiskMeasuring();
+            }
+
+            DiskUsage disk;
+            try
+            {
+                disk = await measurement.WaitAsync(loading.Token);
+            }
+            catch (BusinessException exception)
+            {
+                // the numbers stand, only the disk usage is missing
+                ShowDiskMissing(exception.Message);
+                return;
+            }
+
+            if (!loading.IsCancellationRequested)
+            {
+                ShowDisk(disk);
+            }
         }
         catch (OperationCanceledException)
         {
@@ -156,15 +191,55 @@ public sealed class OverviewPage : UserControl, IEnginePage
         _containers.SetDetail(failed > 0 ? $"{running} laufen · {failed} mit Fehler" : $"{running} laufen", failed > 0 ? "alert" : running > 0 ? "check-circle" : null,
             failed > 0 ? "Mat.DangerText" : "Mat.SuccessText");
         _images.Value = Ui.FormatCount(overview.Images);
-        _images.Detail = Ui.FormatSize(overview.Disk.Images);
         _volumes.Value = Ui.FormatCount(overview.Volumes);
-        _volumes.Detail = Ui.FormatSize(overview.Disk.Volumes);
         _networks.Value = Ui.FormatCount(overview.Networks);
         _networks.Detail = "mit bridge, host und none";
         _stacks.Value = Ui.FormatCount(Math.Max(overview.Stacks.Count, StackService.List().Count));
         _stacks.Detail = overview.Stacks.Count > 0 ? string.Join(", ", overview.Stacks.Take(3)) : "Compose-Projekte";
 
-        var disk = overview.Disk;
+        _cleanButton.IsEnabled = AccessGuard.CanChange;
+        ShowEvents();
+    }
+
+    /// <summary>The measurement of the disk usage for this engine: the running one, the one of the last minute, or a new one.</summary>
+    private Task<DiskUsage> MeasureDisk(string? engine, bool again)
+    {
+        var sameEngine = _diskMeasurement is not null && _diskEngine == engine;
+        if (sameEngine && !_diskMeasurement!.IsCompleted)
+        {
+            return _diskMeasurement;
+        }
+
+        if (sameEngine && !again && _diskMeasurement!.IsCompletedSuccessfully && DateTime.UtcNow - _diskStarted < DiskMeasurementLifetime)
+        {
+            return _diskMeasurement;
+        }
+
+        _diskEngine = engine;
+        _diskStarted = DateTime.UtcNow;
+
+        // no cancellation: a measurement runs to its end and serves the next load
+        return _diskMeasurement = SystemService.GetDiskUsageAsync();
+    }
+
+    private void ShowDiskMeasuring()
+    {
+        _images.Detail = _volumes.Detail = "Größe wird gemessen …";
+        _disk.Segments = [];
+        _diskText.Text = "Docker misst gerade, was es auf der Festplatte belegt – bei vielen Images und Volumes dauert das einige Sekunden.";
+    }
+
+    private void ShowDiskMissing(string message)
+    {
+        _images.Detail = _volumes.Detail = "";
+        _disk.Segments = [];
+        _diskText.Text = message;
+    }
+
+    private void ShowDisk(DiskUsage disk)
+    {
+        _images.Detail = Ui.FormatSize(disk.Images);
+        _volumes.Detail = Ui.FormatSize(disk.Volumes);
         _disk.Segments =
         [
             new BarSegment("Images", disk.Images, Ui.FormatSize(disk.Images), $"Images: {Ui.FormatSize(disk.Images)}, davon {Ui.FormatSize(disk.ImagesReclaimable)} ungenutzt"),
@@ -173,8 +248,6 @@ public sealed class OverviewPage : UserControl, IEnginePage
             new BarSegment("Build-Cache", disk.BuildCache, Ui.FormatSize(disk.BuildCache), $"Build-Cache: {Ui.FormatSize(disk.BuildCache)}"),
         ];
         _diskText.Text = $"Docker belegt {Ui.FormatSize(disk.Total)}; {Ui.FormatSize(disk.Reclaimable)} davon nutzt gerade nichts und ließe sich freigeben.";
-        _cleanButton.IsEnabled = AccessGuard.CanChange;
-        ShowEvents();
     }
 
     private void ShowEvents()
@@ -228,7 +301,6 @@ public sealed class OverviewPage : UserControl, IEnginePage
             "connect" => "verbunden",
             "disconnect" => "getrennt",
             "health_status" => "Gesundheit geprüft",
-            "exec_start" or "exec_create" or "exec_die" => "Terminal",
             _ => engineEvent.Action,
         };
         return $"{kind} „{name}“ {action}";
@@ -357,7 +429,7 @@ public sealed class OverviewPage : UserControl, IEnginePage
         try
         {
             var result = await SystemService.CleanUpAsync(options);
-            await LoadAsync();
+            await LoadAsync(measureDiskAgain: true);
             _message.Show($"Aufgeräumt: {result.Containers} Container, {result.Images} Images, {result.Networks} Netzwerke, {result.Volumes} Volumes – {Ui.FormatSize(result.SpaceReclaimed)} frei.",
                 InfoSeverity.Success);
         }

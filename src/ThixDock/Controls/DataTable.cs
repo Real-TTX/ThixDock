@@ -30,6 +30,7 @@ public sealed class DataTable : Grid
     private readonly TextBlock _empty = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(4, 18), HorizontalAlignment = HorizontalAlignment.Left };
     private readonly Pager _pager;
     private IReadOnlyList<object> _items = [];
+    private IReadOnlyList<IReadOnlyList<object>> _pages = [];
     private bool _refilling;
 
     public DataTable(IReadOnlyList<TableColumn> columns, string name, int pageSize = 50)
@@ -118,7 +119,8 @@ public sealed class DataTable : Grid
         {
             var selected = SelectedItems.Select(KeyFor).ToHashSet();
             _items = value;
-            _pager.Total = value.Count;
+            _pages = Paginate(value, _pager.PageSize);
+            _pager.Total = value.Count(item => item is not TableGroup);
             ShowPage(selected);
         }
     }
@@ -138,10 +140,10 @@ public sealed class DataTable : Grid
     public void Select(IReadOnlyList<object> rows)
     {
         var keys = rows.Select(KeyFor).ToHashSet();
-        var index = _items.Select(KeyFor).ToList().FindIndex(keys.Contains);
+        var index = _pages.ToList().FindIndex(page => page.Any(item => keys.Contains(KeyFor(item))));
         if (index >= 0)
         {
-            _pager.Page = index / _pager.PageSize;
+            _pager.Page = index;
         }
 
         ShowPage(keys);
@@ -150,6 +152,63 @@ public sealed class DataTable : Grid
 
     private object KeyFor(object item) => KeyOf?.Invoke(item) ?? item;
 
+    /// <summary>
+    /// The pages: <paramref name="pageSize"/> rows each – headings (<see cref="TableGroup"/>) do not count, so "1–50 von 139" means rows.
+    /// A heading stands above its rows on every page they are on (a stack that goes on over the next page shows its heading again there);
+    /// a heading without rows stays where it is.
+    /// </summary>
+    internal static IReadOnlyList<IReadOnlyList<object>> Paginate(IReadOnlyList<object> items, int pageSize)
+    {
+        var pages = new List<IReadOnlyList<object>>();
+        var page = new List<object>();
+        var rows = 0;
+        TableGroup? heading = null;
+        var headingOnPage = false;
+        foreach (var item in items)
+        {
+            if (item is TableGroup group)
+            {
+                if (heading is not null && !headingOnPage)
+                {
+                    page.Add(heading); // the heading before had no rows
+                }
+
+                heading = group;
+                headingOnPage = false;
+                continue;
+            }
+
+            if (rows == pageSize)
+            {
+                pages.Add(page);
+                page = [];
+                rows = 0;
+                headingOnPage = false;
+            }
+
+            if (heading is not null && !headingOnPage)
+            {
+                page.Add(heading);
+                headingOnPage = true;
+            }
+
+            page.Add(item);
+            rows++;
+        }
+
+        if (heading is not null && !headingOnPage)
+        {
+            page.Add(heading);
+        }
+
+        if (page.Count > 0 || pages.Count == 0)
+        {
+            pages.Add(page);
+        }
+
+        return pages;
+    }
+
     private void ShowPage() => ShowPage(SelectedItems.Select(KeyFor).ToHashSet());
 
     private void ShowPage(HashSet<object> selected)
@@ -157,7 +216,7 @@ public sealed class DataTable : Grid
         _refilling = true;
         try
         {
-            var page = _items.Skip(_pager.Page * _pager.PageSize).Take(_pager.PageSize).ToList();
+            var page = _pages.Count > 0 ? _pages[Math.Min(_pager.Page, _pages.Count - 1)] : [];
             _list.ItemsSource = page;
             _list.SelectedItems?.Clear();
             foreach (var item in page.Where(item => selected.Contains(KeyFor(item))))

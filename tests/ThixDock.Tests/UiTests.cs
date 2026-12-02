@@ -43,7 +43,9 @@ public sealed class UiTests
         window.ShowContainers();
         var page = window.ContainersPage;
         WaitUntil(window, () => page.Table.Items.Count > 0);
-        Assert.Equal(["monitoring", "shop"], page.Table.Items.OfType<TableGroup>().Select(group => group.Key));
+        // the stacks, then the containers of no stack under a heading of their own
+        Assert.Equal(["monitoring", "shop", ""], page.Table.Items.OfType<TableGroup>().Select(group => group.Key));
+        Assert.Equal("Einzelne Container", page.Table.Items.OfType<TableGroup>().Last().Title);
         Assert.Equal(9, page.Table.Items.OfType<ContainersPage.ContainerRow>().Count());
         Save(window, "containers");
 

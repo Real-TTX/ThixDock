@@ -31,6 +31,12 @@ public sealed record ContainerInfo
 
     public string Image { get; init; } = "";
 
+    /// <summary>
+    /// The image as a person reads it: its name, or – when the image of the container lost its tag (a newer build took it) and the engine
+    /// answers with "sha256:…" – the short ID of 12 characters, as "docker ps" writes it.
+    /// </summary>
+    public string ImageName => Image.StartsWith("sha256:", StringComparison.Ordinal) ? Image[7..Math.Min(Image.Length, 19)] : Image;
+
     public string ImageId { get; init; } = "";
 
     public string Command { get; init; } = "";

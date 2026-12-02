@@ -34,7 +34,8 @@ ThixScribe.
   details with logs, stats, terminal and inspect, every page light/dark with the keys, the snapshot, version, tray, colours, the copies), the page
   tests `ImagesPageTests`, `VolumesNetworksPageTests`, `StacksTemplatesPageTests`, `EnginesRegistriesPageTests`, the tests of the review fixes
   (`ClientFixTests`: pipe bridge, process connections, TLS, DOCKER_HOST, pull progress, old engines; `EngineFixTests`; `BusinessFixTests`;
-  `UiFixTests`) and
+  `UiFixTests`), `LocalEngineTests` (the engines behind the named pipes), `LargeEngineTests` (what a big real engine showed: exec events
+  of health checks, untagged images, grouped pages) and
   `PlatformTests` (setup, autostart, updates); `EngineEndToEndTests` (opt-in, only reading calls) runs the client against a real engine:
   `THIXDOCK_E2E_ENGINE=npipe:////./pipe/docker_engine` (or unix://, tcp://, ssh://). `THIXDOCK_SCREENSHOTS=<folder>` keeps the screenshots. Tests never touch a real engine, WSL,
   the Keychain, the registry or LaunchAgents (`TestData`).
@@ -72,7 +73,7 @@ src/ThixDock.Core     (no UI) models, business layer (static classes), infrastru
                        NetworkService (CreateBody: address space only where the driver has one), SystemService (overview, disk usage, clean-up),
                        StackService (+ ComposeRunner: compose up in WSL / over SSH / with the local docker; start/stop/down through the API),
                        TemplateService, ConnectionService, RegistryService (+ SecretService: passwords only on the device), SampleData, CommandLine,
-                       DataEvents + EngineEvents, DockSyncItems, SyncService, SettingsService, AccessPolicy, AutostartService, InstallService,
+                       DataEvents + EngineEvents (without the exec/attach/resize events of a container's own processes: health checks send ten a second), DockSyncItems, SyncService, SettingsService, AccessPolicy, AutostartService, InstallService,
                        InstallerOptions, UpdateService, MacAppBundle
   Infrastructure/      Docker/ (DockerEndpoint + transports: named pipe, Unix socket, TCP, TLS with ca/cert/key.pem, processes for ssh and wsl
                        (docker system dial-stdio); DockerClient (+ .Containers, .Images, .Resources): the Engine API, JSON streams, hijacked exec;
@@ -87,7 +88,8 @@ src/ThixDock          (Avalonia app)
   MainWindow           MatTitleBar (the engine shown in the middle: state, version, a menu to switch), MatNav: Übersicht, Container, Images, Volumes,
                        Netzwerke, Stacks, Vorlagen, Engines, Registries, Einstellungen; foot: cloud state, version = About; IEnginePage.Refresh (F5) and
                        IEnginePage.Leave (another page or the tray ends the streams of a page)
-  Pages/               OverviewPage, ContainersPage (+ ContainerDetailView: tabs Übersicht | Logs | Statistik | Terminal | Inspect; RunForm +
+  Pages/               OverviewPage (the numbers first, then the disk usage: system/df takes seconds on a big engine, one
+                       measurement serves a minute of reloads), ContainersPage (+ ContainerDetailView: tabs Übersicht | Logs | Statistik | Terminal | Inspect; RunForm +
                        RunSpecEditor: tabs Allgemein | Ports | Umgebung | Volumes | Netzwerk | Erweitert), ImagesPage (+ ImageDetailView: Übersicht |
                        Schichten | Inspect; PullForm, TagForm, BuildForm, HubSearchView), VolumesPage (+ VolumeDetailView: Übersicht | Inspect;
                        VolumeForm: Allgemein | Optionen | Labels; VolumePruneDialog), NetworksPage (+ NetworkDetailView: Übersicht | Container |
@@ -95,7 +97,8 @@ src/ThixDock          (Avalonia app)
                        Ausgabe), TemplatesPage (+ TemplateForm: Vorlage + the tabs of RunSpecEditor), EnginesPage (+ ThixEngineCard, ConnectionForm:
                        Allgemein | Zugang), RegistriesPage (+ RegistryForm), SettingsPage (Allgemein | Engine | Container | Cloud | Updates |
                        Erweitert), AboutPage
-  Controls/            ListToolbar (search, filter, sort, extras), DataTable (+ TableColumn, TableGroup, Pager; cells Text/TwoLines/Badge),
+  Controls/            ListToolbar (search, filter, sort, extras), DataTable (+ TableColumn, TableGroup, Pager – pages count rows, not headings; a
+                       group going on over the next page repeats its heading –; cells Text/TwoLines/Badge),
                        PageLayout (List, Form, Header, Tab, buttons, ShowError) + FormFields, ActionBar (one line: buttons lose their words from the right when needed), RowsEditor (+ Editors: KeyValues, Ports, Mounts),
                        StatePill, LogView (AvaloniaEdit), LineChart, TerminalView + TerminalKeys (ThixGate's), SegmentedBar, StatTile, TilePanel,
                        BarChart, ChartPaint, DataColors, ActionBar, IconLabel, InfoBar, FormErrors

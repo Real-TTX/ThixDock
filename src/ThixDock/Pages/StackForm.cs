@@ -99,7 +99,7 @@ public sealed class StackForm : UserControl
         _containers = new DataTable(
         [
             new TableColumn("Name", new GridLength(3, GridUnitType.Star), row => DataTable.TwoLines(((ContainerInfo)row).Name, ServiceLine((ContainerInfo)row), "box")),
-            new TableColumn("Image", new GridLength(3, GridUnitType.Star), row => DataTable.Text(((ContainerInfo)row).Image, muted: true)),
+            new TableColumn("Image", new GridLength(3, GridUnitType.Star), row => DataTable.Text(((ContainerInfo)row).ImageName, muted: true)),
             new TableColumn("Status", new GridLength(2, GridUnitType.Star), row => StatePill.Of((ContainerInfo)row)),
             new TableColumn("Ports", new GridLength(2, GridUnitType.Star), row => ContainersPage.PortLinks((ContainerInfo)row)),
             new TableColumn("", new GridLength(110), row => OpenLink((ContainerInfo)row)),

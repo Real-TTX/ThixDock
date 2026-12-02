@@ -42,7 +42,7 @@ public static partial class VolumeService
     private static Task<Dictionary<string, List<string>>> UsersAsync(List<ContainerInfo> containers, CancellationToken cancellationToken)
     {
         var users = new Dictionary<string, List<string>>(StringComparer.Ordinal);
-        foreach (var container in containers)
+        foreach (var container in containers.Where(container => !IsHelper(container)))
         {
             foreach (var volume in container.Volumes)
             {

@@ -15,35 +15,59 @@ namespace ThixDock.Pages;
 /// <summary>
 /// The page of one volume (UI rule: one page per item): a new one (<see cref="LoadNew"/>, in VolumeDetailView.New.cs) or an existing one – a
 /// volume cannot be changed, so it shows its facts: the header with its state, the tabs Übersicht (name, driver, mount point, created, size,
-/// stack, options, labels and the containers that use it, as links) and Inspect (Docker's JSON); the buttons "In neuem Container nutzen",
-/// Zurück … Löschen.
+/// stack, options, labels and the containers that use it, as links), Daten (its files: browse, open, download) and Inspect (Docker's JSON); the
+/// buttons "In neuem Container nutzen", Exportieren …, Importieren …, Klonen …, Leeren …, Zurück … Löschen (a new one: Anlegen, Zurück).
 /// </summary>
 public sealed partial class VolumeDetailView : UserControl
 {
+    public const string DataTab = "data";
+
     private readonly TextBlock _title = new();
     private readonly TextBlock _subtitle = new();
     private readonly StatePill _state = new();
     private readonly InfoBar _message = new();
     private readonly TabControl _tabs = new();
+    private readonly TabItem _overviewTab;
+    private readonly TabItem _dataTab;
     private readonly MatFacts _facts = new();
     private readonly StackPanel _users = new() { Spacing = 4 };
+    private readonly FileBrowserView _data = new(withChanges: false);
     private readonly LogView _inspect = new("Inspect");
     private readonly Button _runButton = PageLayout.Primary("play", "In neuem Container nutzen");
+    private readonly Button _exportButton = PageLayout.Button("download", "Exportieren …");
+    private readonly Button _importButton = PageLayout.Button("upload", "Importieren …");
+    private readonly Button _cloneButton = PageLayout.Button("copy", "Klonen …");
+    private readonly Button _emptyButton = PageLayout.Button("broom", "Leeren …");
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private VolumeDetails? _details;
     private string? _name;
+    private bool _busy;
 
     public VolumeDetailView()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
+        _overviewTab = PageLayout.Tab("Übersicht", BuildOverview());
+        _dataTab = PageLayout.Tab("Daten", _data, scroll: false);
         _tabs.ItemsSource = new[]
         {
-            PageLayout.Tab("Übersicht", BuildOverview()),
+            _overviewTab,
+            _dataTab,
             PageLayout.Tab("Inspect", _inspect.With(view => view.Margin = new Thickness(0, 12, 0, 0)), scroll: false),
+        };
+        _tabs.SelectionChanged += (_, e) =>
+        {
+            if (e.Source == _tabs)
+            {
+                LoadData();
+            }
         };
 
         ToolTip.SetTip(_runButton, "Startet alpine mit einer Shell; das Volume liegt dort unter /data.");
+        ToolTip.SetTip(_exportButton, "Speichert alles im Volume als .tar.gz auf diesem Computer.");
+        ToolTip.SetTip(_importButton, "Packt ein tar- oder tar.gz-Archiv in das Volume aus.");
+        ToolTip.SetTip(_cloneButton, "Legt ein neues Volume mit einer Kopie der Daten an.");
+        ToolTip.SetTip(_emptyButton, "Löscht alles im Volume; das Volume bleibt.");
         _runButton.Click += (_, _) =>
         {
             if (_details is { } details && Ui.WindowOf(this) is MainWindow window)
@@ -51,10 +75,15 @@ public sealed partial class VolumeDetailView : UserControl
                 window.ShowRunForm(RunSpecFor(details.Volume.Name));
             }
         };
+        _exportButton.Click += async (_, _) => await ExportAsync();
+        _importButton.Click += async (_, _) => await ImportAsync();
+        _cloneButton.Click += async (_, _) => await CloneAsync();
+        _emptyButton.Click += async (_, _) => await EmptyAsync();
         var back = PageLayout.Back();
         back.Click += (_, _) => Closed?.Invoke(this, EventArgs.Empty);
         _deleteButton.Click += async (_, _) => await DeleteAsync();
-        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle, _state), _message, _tabs, new ActionBar { Children = { _createButton, _runButton, back, _deleteButton } });
+        var actions = new ActionBar { Children = { _createButton, _runButton, _exportButton, _importButton, _cloneButton, _emptyButton, back, _deleteButton } };
+        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle, _state), _message, _tabs, actions);
 
         _refreshTimer.Tick += (_, _) =>
         {
@@ -63,7 +92,7 @@ public sealed partial class VolumeDetailView : UserControl
         };
         EngineEvents.Happened += (_, engineEvent) =>
         {
-            if (engineEvent.Type is "volume" or "container")
+            if (engineEvent.Type is "volume" or "container" && !_busy)
             {
                 Ui.Post(ScheduleRefresh);
             }
@@ -82,7 +111,18 @@ public sealed partial class VolumeDetailView : UserControl
 
     public LogView Inspect => _inspect;
 
+    /// <summary>The tab "Daten".</summary>
+    public FileBrowserView Data => _data;
+
     public Button RunButton => _runButton;
+
+    public Button ExportButton => _exportButton;
+
+    public Button ImportButton => _importButton;
+
+    public Button CloneButton => _cloneButton;
+
+    public Button EmptyButton => _emptyButton;
 
     public Button DeleteButton => _deleteButton;
 
@@ -90,6 +130,9 @@ public sealed partial class VolumeDetailView : UserControl
     public IReadOnlyList<Button> UserLinks => _users.Children.OfType<Button>().ToList();
 
     public VolumeDetails? Details => _details;
+
+    /// <summary>Whether an export, import, clone or empty runs (tests).</summary>
+    internal bool IsBusy => _busy;
 
     public void Load(string name)
     {
@@ -107,7 +150,14 @@ public sealed partial class VolumeDetailView : UserControl
         _ = LoadAsync();
     }
 
-    public void Refresh() => _ = LoadAsync();
+    public void Refresh()
+    {
+        _ = LoadAsync();
+        LoadData();
+    }
+
+    /// <summary>Shows a tab ("data", else the overview).</summary>
+    public void ShowTab(string tab) => _tabs.SelectedItem = tab == DataTab ? _dataTab : _overviewTab;
 
     /// <summary>"In neuem Container nutzen": alpine with a shell, the volume at /data.</summary>
     internal static RunSpec RunSpecFor(string volume) => new()
@@ -126,6 +176,19 @@ public sealed partial class VolumeDetailView : UserControl
 
         _refreshTimer.Stop();
         _refreshTimer.Start();
+    }
+
+    /// <summary>The tab "Daten" shows the volume's files (read when it is shown).</summary>
+    private void LoadData()
+    {
+        if (_tabs.SelectedItem == _dataTab && _name is { } name)
+        {
+            _data.Load(new VolumeFileSource(name));
+        }
+        else
+        {
+            _data.Stop();
+        }
     }
 
     private async Task LoadAsync()
@@ -149,7 +212,7 @@ public sealed partial class VolumeDetailView : UserControl
         catch (BusinessException exception)
         {
             _message.Show(exception.Message, InfoSeverity.Warning);
-            _runButton.IsEnabled = _deleteButton.IsEnabled = false;
+            _runButton.IsEnabled = _exportButton.IsEnabled = _importButton.IsEnabled = _cloneButton.IsEnabled = _emptyButton.IsEnabled = _deleteButton.IsEnabled = false;
         }
     }
 
@@ -201,10 +264,16 @@ public sealed partial class VolumeDetailView : UserControl
         }
 
         _inspect.SetText(details.Json);
-        var canChange = AccessGuard.CanChange;
-        _runButton.IsEnabled = canChange;
-        _deleteButton.IsEnabled = canChange && volume.UsedBy.Count == 0;
-        ToolTip.SetTip(_deleteButton, volume.UsedBy.Count > 0 ? "Ein Volume in Verwendung lässt sich erst löschen, wenn seine Container gelöscht sind." : null);
+        UpdateActions();
+    }
+
+    private void UpdateActions()
+    {
+        var canChange = AccessGuard.CanChange && _details is not null && !_busy;
+        var unused = _details?.Volume.UsedBy.Count == 0;
+        _runButton.IsEnabled = _exportButton.IsEnabled = _importButton.IsEnabled = _cloneButton.IsEnabled = _emptyButton.IsEnabled = canChange;
+        _deleteButton.IsEnabled = canChange && unused;
+        ToolTip.SetTip(_deleteButton, unused ? null : "Ein Volume in Verwendung lässt sich erst löschen, wenn seine Container gelöscht sind.");
     }
 
     private Control BuildOverview() => new StackPanel
@@ -230,6 +299,121 @@ public sealed partial class VolumeDetailView : UserControl
 
     /// <summary>"key=value" lines.</summary>
     internal static string Pairs(IReadOnlyDictionary<string, string> pairs) => string.Join("\n", pairs.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
+
+    private string ShownName => _details is { } details ? VolumesPage.Short(details.Volume.Name) : "";
+
+    private async Task ExportAsync()
+    {
+        if (_details is not { } details)
+        {
+            return;
+        }
+
+        var target = await FileDialogs.SaveAsync(this, "Volume exportieren", $"{ShownName}.tar.gz", "Tar-Archiv (gzip)", "*.tar.gz", "*.tgz");
+        if (string.IsNullOrEmpty(target))
+        {
+            return;
+        }
+
+        await RunAsync($"„{ShownName}“ wird exportiert …", async () =>
+        {
+            await VolumeService.ExportAsync(details.Volume.Name, target);
+            _message.Show($"„{ShownName}“ ist exportiert: {target}", InfoSeverity.Success);
+        });
+    }
+
+    private async Task ImportAsync()
+    {
+        if (_details is not { } details)
+        {
+            return;
+        }
+
+        var files = await FileDialogs.OpenAsync(this, "Archiv in das Volume importieren", allowMultiple: false, "Tar-Archiv", "*.tar", "*.tar.gz", "*.tgz");
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Archiv importieren?",
+                $"{Path.GetFileName(files[0])} wird in „{ShownName}“ ausgepackt. Dateien gleichen Namens werden ersetzt, alle anderen bleiben.", "Importieren", icon: "upload"))
+        {
+            return;
+        }
+
+        await RunAsync($"{Path.GetFileName(files[0])} wird importiert …", async () =>
+        {
+            await VolumeService.ImportAsync(details.Volume.Name, files[0]);
+            _message.Show($"{Path.GetFileName(files[0])} ist in „{ShownName}“ ausgepackt.", InfoSeverity.Success);
+            LoadData();
+        });
+    }
+
+    private async Task CloneAsync()
+    {
+        if (_details is not { } details)
+        {
+            return;
+        }
+
+        var name = await NameDialog.AskAsync(Ui.WindowOf(this), "Volume klonen",
+            $"Ein neues Volume bekommt eine Kopie von allem in „{ShownName}“. Nutzt ein Container das Volume gerade, stoppe ihn vorher, damit die Kopie stimmt.",
+            "Name des neuen Volumes", $"{ShownName}-kopie", "Klonen", "copy");
+        if (name is null)
+        {
+            return;
+        }
+
+        await RunAsync($"„{ShownName}“ wird nach „{name}“ kopiert …", async () =>
+        {
+            var clone = await VolumeService.CloneAsync(details.Volume.Name, name);
+            Load(clone.Name);
+            _message.Show($"„{clone.Name}“ ist eine Kopie von „{details.Volume.Name}“.", InfoSeverity.Success);
+        });
+    }
+
+    private async Task EmptyAsync()
+    {
+        if (_details is not { } details)
+        {
+            return;
+        }
+
+        var users = details.Volume.UsedBy.Count > 0 ? $" Es wird von {string.Join(", ", details.Volume.UsedBy)} genutzt – stoppe die Container vorher." : "";
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Volume leeren?",
+                $"Alles in „{ShownName}“ wird gelöscht; das Volume bleibt.{users} Das lässt sich nicht rückgängig machen.", "Leeren", isDestructive: true, icon: "broom"))
+        {
+            return;
+        }
+
+        await RunAsync($"„{ShownName}“ wird geleert …", async () =>
+        {
+            await VolumeService.EmptyAsync(details.Volume.Name);
+            _message.Show($"„{ShownName}“ ist leer.", InfoSeverity.Success);
+            LoadData();
+        });
+    }
+
+    /// <summary>One data action at a time: the buttons wait, the message says what runs and how it ended.</summary>
+    private async Task RunAsync(string running, Func<Task> action)
+    {
+        _busy = true;
+        UpdateActions();
+        _message.Show(running, InfoSeverity.Info);
+        try
+        {
+            await action();
+        }
+        catch (BusinessException exception)
+        {
+            _message.Show(exception.Message, InfoSeverity.Error);
+        }
+        finally
+        {
+            _busy = false;
+            UpdateActions();
+        }
+    }
 
     private async Task DeleteAsync()
     {

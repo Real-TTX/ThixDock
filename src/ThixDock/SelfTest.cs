@@ -178,7 +178,7 @@ internal static class SelfTest
             var shop = window.ContainersPage.Containers.First(container => container.Name == "shop-api-1");
             window.ShowContainers(shop.Id);
             await Settle();
-            foreach (var tab in new[] { Pages.ContainerDetailView.LogsTab, Pages.ContainerDetailView.StatsTab, Pages.ContainerDetailView.TerminalTab, Pages.ContainerDetailView.InspectTab })
+            foreach (var tab in new[] { Pages.ContainerDetailView.LogsTab, Pages.ContainerDetailView.StatsTab, Pages.ContainerDetailView.TerminalTab, Pages.ContainerDetailView.FilesTab, Pages.ContainerDetailView.InspectTab })
             {
                 window.ContainersPage.Details.ShowTab(tab);
                 await Settle();

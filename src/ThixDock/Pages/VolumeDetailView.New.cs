@@ -121,6 +121,6 @@ public sealed partial class VolumeDetailView
         }
 
         _createButton.IsVisible = _createButton.IsDefault = isNew;
-        _runButton.IsVisible = _deleteButton.IsVisible = !isNew;
+        _runButton.IsVisible = _exportButton.IsVisible = _importButton.IsVisible = _cloneButton.IsVisible = _emptyButton.IsVisible = _deleteButton.IsVisible = !isNew;
     }
 }

@@ -13,7 +13,7 @@ namespace ThixDock.Core.Infrastructure.Docker;
 /// real engine, and is "Demo" in the engine list of a development build (THIXDOCK_DEMO=1). Start, stop, create, remove, pull … change the world
 /// and raise events like a real engine; the terminal is a tiny shell. Times follow <see cref="AppClock"/> (pinned in the pictures).
 /// </summary>
-internal sealed class DemoEngine : IDockerTransport
+internal sealed partial class DemoEngine : IDockerTransport
 {
     private static DemoEngine _shared = new();
 
@@ -217,6 +217,12 @@ internal sealed class DemoEngine : IDockerTransport
                 throw new HttpRequestException("The demo engine is down.");
             }
 
+            if (request.Method == HttpMethod.Put)
+            {
+                var bytes = request.Content is null ? [] : await request.Content.ReadAsByteArrayAsync(cancellationToken);
+                return engine.HandlePut(request.RequestUri!, bytes);
+            }
+
             var body = request.Content is null ? "" : await request.Content.ReadAsStringAsync(cancellationToken);
             return await engine.HandleAsync(request.Method, request.RequestUri!, body, cancellationToken);
         }
@@ -281,16 +287,24 @@ internal sealed class DemoEngine : IDockerTransport
                     return Find(id) is { } measured
                         ? query["stream"] == "false" ? Json(Stats(measured, 0)) : StreamOf(StatsStream(measured, cancellationToken))
                         : NoSuchContainer(id);
+                case ["containers", var id, "archive"] when get || method == HttpMethod.Head:
+                    return Archive(id, query["path"] ?? "/", headOnly: !get);
+                case ["containers", var id, "changes"] when get:
+                    return Changes(id);
+                case ["containers", var id, "wait"] when post:
+                    return Wait(id);
+                case ["containers", var id, "start"] when post && IsHelperContainer(id):
+                    return RunHelper(id);
                 case ["containers", var id, "exec"] when post:
-                    return CreateExec(id);
+                    return CreateExec(id, body);
                 case ["containers", var id, var action] when post:
                     return ContainerAction(id, action, query);
                 case ["containers", var id] when delete:
-                    return RemoveContainer(id, query["force"] == "true");
+                    return RemoveContainer(id, query["force"] == "true", query["v"] == "true");
                 case ["exec", var id, "resize"] when post:
                     return _execs.ContainsKey(id) ? Empty(HttpStatusCode.Created) : Error(HttpStatusCode.NotFound, "No such exec instance");
                 case ["exec", var id, "json"] when get:
-                    return _execs.ContainsKey(id) ? Json(new JsonObject { ["Running"] = false, ["ExitCode"] = 0 }) : Error(HttpStatusCode.NotFound, "No such exec instance");
+                    return _execs.ContainsKey(id) ? Json(new JsonObject { ["Running"] = false, ["ExitCode"] = _execExitCodes.GetValueOrDefault(id) }) : Error(HttpStatusCode.NotFound, "No such exec instance");
 
                 case ["images", "json"] when get:
                     return Json(new JsonArray(_images.Select(image => (JsonNode)image.Summary(UsersOf(image))).ToArray()));
@@ -523,7 +537,7 @@ internal sealed class DemoEngine : IDockerTransport
         }
     }
 
-    private HttpResponseMessage RemoveContainer(string id, bool force)
+    private HttpResponseMessage RemoveContainer(string id, bool force, bool removeVolumes = false)
     {
         if (Find(id) is not { } container)
         {
@@ -537,6 +551,11 @@ internal sealed class DemoEngine : IDockerTransport
 
         _containers.Remove(container);
         Raise("container", "destroy", container.Id, container.Name);
+        if (removeVolumes)
+        {
+            RemoveAnonymousVolumes(container);
+        }
+
         return Empty();
     }
 
@@ -569,8 +588,15 @@ internal sealed class DemoEngine : IDockerTransport
         var mounts = new List<(string, string)>();
         foreach (var bind in (host?["Binds"] as JsonArray ?? []).Select(node => node?.GetValue<string>() ?? ""))
         {
-            var pieces = bind.Split(':');
-            if (pieces.Length >= 2)
+            var pieces = bind.Split(':').ToList();
+            if (pieces.Count >= 3 && pieces[0].Length == 1 && char.IsAsciiLetter(pieces[0][0]))
+            {
+                // a drive path "C:\data:/data": the drive belongs to the source
+                pieces[1] = pieces[0] + ":" + pieces[1];
+                pieces.RemoveAt(0);
+            }
+
+            if (pieces.Count >= 2)
             {
                 mounts.Add((pieces[0], pieces[1]));
                 if (!pieces[0].Contains('/', StringComparison.Ordinal) && !pieces[0].Contains('\\', StringComparison.Ordinal) && FindVolume(pieces[0]) is null)
@@ -615,7 +641,7 @@ internal sealed class DemoEngine : IDockerTransport
         return Json(new JsonObject { ["ContainersDeleted"] = new JsonArray(stopped.Select(container => (JsonNode)container.Id).ToArray()), ["SpaceReclaimed"] = stopped.Count * 2_400_000L });
     }
 
-    private HttpResponseMessage CreateExec(string id)
+    private HttpResponseMessage CreateExec(string id, string body)
     {
         if (Find(id) is not { } container)
         {
@@ -629,6 +655,7 @@ internal sealed class DemoEngine : IDockerTransport
 
         var execId = NewId()[7..];
         _execs[execId] = container.Name;
+        NoteExec(execId, container, body);
         return Json(new JsonObject { ["Id"] = execId }, HttpStatusCode.Created);
     }
 
@@ -1185,7 +1212,7 @@ internal sealed class DemoEngine : IDockerTransport
                 {
                     ["Type"] = mount.Volume.Contains('/', StringComparison.Ordinal) || mount.Volume.Contains('\\', StringComparison.Ordinal) ? "bind" : "volume",
                     ["Name"] = mount.Volume,
-                    ["Source"] = $"/var/lib/docker/volumes/{mount.Volume}/_data",
+                    ["Source"] = IsBindSource(mount.Volume) ? mount.Volume : $"/var/lib/docker/volumes/{mount.Volume}/_data",
                     ["Destination"] = mount.Target,
                     ["RW"] = true,
                 }).ToArray()),
@@ -1364,6 +1391,7 @@ internal sealed class DemoEngine : IDockerTransport
         private readonly StringBuilder _line = new();
         private bool _upgraded;
         private string _container = "demo";
+        private MemoryStream? _direct;
 
         public DemoShellStream(DemoEngine engine)
         {
@@ -1385,9 +1413,10 @@ internal sealed class DemoEngine : IDockerTransport
         {
         }
 
-        public override int Read(byte[] buffer, int offset, int count) => _reader.Read(buffer, offset, count);
+        public override int Read(byte[] buffer, int offset, int count) => _direct is { } direct ? direct.Read(buffer, offset, count) : _reader.Read(buffer, offset, count);
 
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) => _reader.ReadAsync(buffer, cancellationToken);
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) =>
+            _direct is { } direct ? direct.ReadAsync(buffer, cancellationToken) : _reader.ReadAsync(buffer, cancellationToken);
 
         public override void Write(byte[] buffer, int offset, int count) => Take(Encoding.UTF8.GetString(buffer, offset, count));
 
@@ -1419,6 +1448,13 @@ internal sealed class DemoEngine : IDockerTransport
                 }
 
                 _upgraded = true;
+                if (_engine.RunCommandExec(execId) is { } answer)
+                {
+                    // a command without a terminal: its framed output, then the end
+                    _direct = new MemoryStream([.. "HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.multiplexed-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n"u8, .. answer]);
+                    return;
+                }
+
                 _output.Writer.TryWrite("HTTP/1.1 101 UPGRADED\r\nContent-Type: application/vnd.docker.raw-stream\r\nConnection: Upgrade\r\nUpgrade: tcp\r\n\r\n");
                 _output.Writer.TryWrite(Prompt);
                 // the body (the JSON of the start) follows the head and is not typed input

@@ -39,8 +39,12 @@ public static partial class ContainerService
 {
     public const int MaxNameLength = 128;
 
-    public static Task<List<ContainerInfo>> ListAsync(CancellationToken cancellationToken = default) =>
-        EngineService.UseAsync(client => client.ListContainersAsync(cancellationToken), cancellationToken);
+    /// <summary>The containers of the engine (without the helpers of ThixDock: <see cref="VolumeService.HelperLabel"/>).</summary>
+    public static async Task<List<ContainerInfo>> ListAsync(CancellationToken cancellationToken = default)
+    {
+        var containers = await EngineService.UseAsync(client => client.ListContainersAsync(cancellationToken), cancellationToken);
+        return containers.Where(container => !VolumeService.IsHelper(container)).ToList();
+    }
 
     public static Task<ContainerDetails> GetAsync(string id, CancellationToken cancellationToken = default) =>
         EngineService.UseAsync(client => client.InspectContainerAsync(id, cancellationToken), cancellationToken);

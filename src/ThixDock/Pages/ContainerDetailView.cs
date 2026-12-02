@@ -15,9 +15,10 @@ namespace ThixDock.Pages;
 
 /// <summary>
 /// One container (its update page: the name can be changed): the header with its state, the tabs Übersicht (name, image, ports as links, networks,
-/// volumes, variables), Logs (live, with times, follow, search with Strg+F), Statistik (CPU, memory, network, disk of the last minute), Terminal
-/// (a shell in the container) and Inspect (Docker's JSON); the buttons Speichern, Starten/Stoppen, Neu starten, Pausieren, Duplizieren, Als Vorlage
-/// speichern, Zurück … Löschen. Only the tab that shows streams from the engine.
+/// volumes and folders as links, variables), Logs (live, with times, follow, search with Strg+F), Statistik (CPU, memory, network, disk of the last
+/// minute), Terminal (a shell in the container), Dateien (the files of a running container) and Inspect (Docker's JSON); the buttons Speichern
+/// (only on Übersicht: it saves the name), Starten/Stoppen, Beenden erzwingen, Neu starten, Pausieren, Duplizieren, Als Vorlage speichern,
+/// Zurück … Löschen. Only the tab that shows streams from the engine.
 /// </summary>
 public sealed class ContainerDetailView : UserControl
 {
@@ -25,6 +26,7 @@ public sealed class ContainerDetailView : UserControl
     public const string LogsTab = "logs";
     public const string StatsTab = "stats";
     public const string TerminalTab = "terminal";
+    public const string FilesTab = "files";
     public const string InspectTab = "inspect";
 
     private readonly TextBlock _title = new();
@@ -36,7 +38,9 @@ public sealed class ContainerDetailView : UserControl
     private readonly TabItem _logsTab;
     private readonly TabItem _statsTab;
     private readonly TabItem _terminalTab;
+    private readonly TabItem _filesTab;
     private readonly TabItem _inspectTab;
+    private readonly FileBrowserView _files = new(withChanges: true);
     private readonly TextBox _name = new();
     private readonly MatFacts _facts = new();
     private readonly StackPanel _ports = new() { Spacing = 4 };
@@ -58,6 +62,7 @@ public sealed class ContainerDetailView : UserControl
     private readonly LogView _inspect = new("Inspect");
     private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
     private readonly Button _startStopButton = PageLayout.Button("play", "Starten");
+    private readonly Button _killButton = PageLayout.Button("power", "Beenden erzwingen");
     private readonly Button _restartButton = PageLayout.Button("refresh", "Neu starten");
     private readonly Button _pauseButton = PageLayout.Button("pause", "Pausieren");
     private readonly Button _duplicateButton = PageLayout.Button("copy", "Duplizieren");
@@ -79,18 +84,24 @@ public sealed class ContainerDetailView : UserControl
         _logsTab = PageLayout.Tab("Logs", BuildLogs(), scroll: false);
         _statsTab = PageLayout.Tab("Statistik", BuildStats());
         _terminalTab = PageLayout.Tab("Terminal", BuildTerminal(), scroll: false);
+        _filesTab = PageLayout.Tab("Dateien", _files, scroll: false);
         _inspectTab = PageLayout.Tab("Inspect", _inspect.With(view => view.Margin = new Thickness(0, 12, 0, 0)), scroll: false);
-        _tabs.ItemsSource = new[] { _overviewTab, _logsTab, _statsTab, _terminalTab, _inspectTab };
+        _tabs.ItemsSource = new[] { _overviewTab, _logsTab, _statsTab, _terminalTab, _filesTab, _inspectTab };
         _tabs.SelectionChanged += (_, e) =>
         {
             if (e.Source == _tabs)
             {
+                // "Speichern" saves the name: only on the tab with the name, and only there Enter means it
+                var overview = _tabs.SelectedItem == _overviewTab;
+                _saveButton.IsVisible = overview;
+                _saveButton.IsDefault = overview;
                 StartStreams();
             }
         };
 
         _saveButton.Click += async (_, _) => await RenameAsync();
         _saveButton.IsDefault = true;
+        _killButton.Click += async (_, _) => await KillAsync();
         _startStopButton.Click += async (_, _) =>
         {
             if (_details?.Info is { } info)
@@ -129,7 +140,7 @@ public sealed class ContainerDetailView : UserControl
         back.Click += (_, _) => Closed?.Invoke(this, EventArgs.Empty);
         _deleteButton.Click += async (_, _) => await DeleteAsync();
 
-        var actions = new ActionBar { Children = { _saveButton, _startStopButton, _restartButton, _pauseButton, _duplicateButton, _templateButton, back, _deleteButton } };
+        var actions = new ActionBar { Children = { _saveButton, _startStopButton, _killButton, _restartButton, _pauseButton, _duplicateButton, _templateButton, back, _deleteButton } };
         Content = PageLayout.Form(PageLayout.Header(_title, _subtitle, _state), _message, _tabs, actions);
         EngineEvents.Happened += (_, engineEvent) =>
         {
@@ -160,6 +171,18 @@ public sealed class ContainerDetailView : UserControl
     public TerminalView Terminal => _terminal;
 
     public LogView Inspect => _inspect;
+
+    /// <summary>The tab "Dateien".</summary>
+    public FileBrowserView Files => _files;
+
+    public Button SaveButton => _saveButton;
+
+    public Button KillButton => _killButton;
+
+    public Button DeleteButton => _deleteButton;
+
+    /// <summary>The volumes and folders of the overview that open something (tests).</summary>
+    public IReadOnlyList<Button> MountLinks => _mounts.Children.OfType<StackPanel>().SelectMany(line => line.Children.OfType<Button>()).ToList();
 
     public LineChart CpuChart => _cpu;
 
@@ -199,6 +222,7 @@ public sealed class ContainerDetailView : UserControl
         LogsTab => _logsTab,
         StatsTab => _statsTab,
         TerminalTab => _terminalTab,
+        FilesTab => _filesTab,
         InspectTab => _inspectTab,
         _ => _overviewTab,
     };
@@ -230,6 +254,7 @@ public sealed class ContainerDetailView : UserControl
         _stream = null;
         _opening?.Cancel();
         _opening = null;
+        _files.Stop();
         _ = CloseTerminalAsync();
     }
 
@@ -264,7 +289,7 @@ public sealed class ContainerDetailView : UserControl
         catch (BusinessException exception)
         {
             _message.Show(exception.Message, InfoSeverity.Warning);
-            _saveButton.IsEnabled = _startStopButton.IsEnabled = _restartButton.IsEnabled = _pauseButton.IsEnabled = _deleteButton.IsEnabled = false;
+            _saveButton.IsEnabled = _startStopButton.IsEnabled = _killButton.IsEnabled = _restartButton.IsEnabled = _pauseButton.IsEnabled = _deleteButton.IsEnabled = false;
         }
     }
 
@@ -350,8 +375,7 @@ public sealed class ContainerDetailView : UserControl
         _mounts.Children.Clear();
         foreach (var mount in details.Mounts)
         {
-            var source = mount.Type == "volume" ? $"Volume {mount.Name}" : mount.Source;
-            _mounts.Children.Add(new TextBlock { Text = $"{source} → {mount.Destination}{(mount.ReadOnly ? " (nur lesen)" : "")}", TextWrapping = TextWrapping.Wrap });
+            _mounts.Children.Add(MountLine(mount));
         }
 
         if (details.Mounts.Count == 0)
@@ -371,6 +395,7 @@ public sealed class ContainerDetailView : UserControl
         _startStopButton.Content = new IconLabel { Icon = stoppable ? "stop" : "play", Text = stoppable ? "Stoppen" : "Starten" };
         _pauseButton.Content = new IconLabel { Icon = info.State == ContainerState.Paused ? "play" : "pause", Text = info.State == ContainerState.Paused ? "Fortsetzen" : "Pausieren" };
         _saveButton.IsEnabled = _startStopButton.IsEnabled = _restartButton.IsEnabled = _deleteButton.IsEnabled = canChange;
+        _killButton.IsEnabled = canChange && info.IsRunning;
         _pauseButton.IsEnabled = canChange && info.State is ContainerState.Running or ContainerState.Paused;
         _connectButton.IsEnabled = canChange && info.IsRunning;
         _name.IsEnabled = canChange;
@@ -395,6 +420,48 @@ public sealed class ContainerDetailView : UserControl
                 Section("Umgebungsvariablen", "list", _environment),
             },
         };
+    }
+
+    /// <summary>
+    /// A mount of the overview: a volume opens its page, a folder of this computer opens in Explorer or Finder (only when the engine is on this
+    /// computer and the folder is there); anything else is text.
+    /// </summary>
+    private Control MountLine(ContainerMount mount)
+    {
+        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        var target = new TextBlock { Text = $"→ {mount.Destination}{(mount.ReadOnly ? " (nur lesen)" : "")}", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        if (mount.Type == "volume" && mount.Name.Length > 0)
+        {
+            var volume = new Button { Content = new IconLabel { Icon = "hard-drive", Text = $"Volume {VolumesPage.Short(mount.Name)}" }, Padding = new Thickness(0) }.Themed("MatButton.Link");
+            AutomationProperties.SetName(volume, $"Volume {mount.Name} öffnen");
+            volume.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowVolumes(mount.Name);
+            line.Children.Add(volume);
+        }
+        else if (ContainerFileService.HostPathOf(mount) is { } hostPath)
+        {
+            var folder = new Button { Content = new IconLabel { Icon = "folder-open", Text = hostPath }, Padding = new Thickness(0) }.Themed("MatButton.Link");
+            ToolTip.SetTip(folder, OperatingSystem.IsMacOS() ? "Im Finder öffnen" : "Im Explorer öffnen");
+            AutomationProperties.SetName(folder, $"Ordner {hostPath} öffnen");
+            folder.Click += (_, _) =>
+            {
+                try
+                {
+                    ContainerFileService.OpenHostPath(mount);
+                }
+                catch (BusinessException exception)
+                {
+                    _message.Show(exception.Message, InfoSeverity.Warning);
+                }
+            };
+            line.Children.Add(folder);
+        }
+        else
+        {
+            line.Children.Add(new TextBlock { Text = mount.Type == "volume" ? "Volume" : mount.Source, VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap });
+        }
+
+        line.Children.Add(target);
+        return line;
     }
 
     private static Border Section(string title, string icon, Control content)
@@ -458,6 +525,14 @@ public sealed class ContainerDetailView : UserControl
     private Control BuildTerminal()
     {
         AutomationProperties.SetName(_terminalCommand, "Befehl");
+        _terminalCommand.KeyDown += async (_, e) =>
+        {
+            if (e.Key == Avalonia.Input.Key.Enter)
+            {
+                e.Handled = true;
+                await OpenTerminalAsync();
+            }
+        };
         _connectButton.Click += async (_, _) => await OpenTerminalAsync();
         _disconnectButton.Click += async (_, _) => await CloseTerminalAsync();
         _disconnectButton.IsEnabled = false;
@@ -518,6 +593,17 @@ public sealed class ContainerDetailView : UserControl
         else if (_tabs.SelectedItem == _terminalTab && _session is null && details.Info.IsRunning && AccessGuard.CanChange)
         {
             _ = OpenTerminalAsync();
+        }
+        else if (_tabs.SelectedItem == _filesTab)
+        {
+            if (details.Info.IsRunning)
+            {
+                _files.Load(new ContainerFileSource(id));
+            }
+            else
+            {
+                _files.ShowUnavailable(ContainerFileService.NotRunningMessage);
+            }
         }
     }
 
@@ -757,6 +843,22 @@ public sealed class ContainerDetailView : UserControl
         await LoadAsync(keepTab: true);
     }
 
+    /// <summary>"Beenden erzwingen": docker kill (SIGKILL) for a container that does not react to "Stoppen".</summary>
+    private async Task KillAsync()
+    {
+        if (_details is not { } details || !details.Info.IsRunning)
+        {
+            return;
+        }
+
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Beenden erzwingen?", ContainersPage.KillQuestion($"„{details.Info.Name}“", 1), "Beenden erzwingen", isDestructive: true, icon: "power"))
+        {
+            return;
+        }
+
+        await ActAsync(ids => ContainerService.KillAsync(ids), "beendet");
+    }
+
     private async Task DeleteAsync()
     {
         if (_details is not { } details)
@@ -764,9 +866,10 @@ public sealed class ContainerDetailView : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Container löschen?",
-                $"„{details.Info.Name}“ wird gelöscht{(details.Info.IsRunning ? " – er wird vorher gestoppt" : "")}. Volumes mit Namen bleiben erhalten, ebenso das Image.",
-                "Löschen", isDestructive: true))
+        var (confirmed, withVolumes) = await ConfirmDialog.AskWithOptionAsync(Ui.WindowOf(this), "Container löschen?",
+            $"„{details.Info.Name}“ wird gelöscht{(details.Info.IsRunning ? " – er wird vorher gestoppt" : "")}. Volumes mit Namen bleiben erhalten, ebenso das Image.",
+            "Löschen", ContainersPage.AnonymousVolumesOption, isDestructive: true);
+        if (!confirmed)
         {
             return;
         }
@@ -774,7 +877,7 @@ public sealed class ContainerDetailView : UserControl
         try
         {
             StopStreams();
-            await ContainerService.RemoveAsync([details.Info.Id]);
+            await ContainerService.RemoveAsync([details.Info.Id], removeVolumes: withVolumes);
             Leave();
             Closed?.Invoke(this, EventArgs.Empty);
         }

@@ -6,12 +6,13 @@ using ThixDock.Controls;
 
 namespace ThixDock.Dialogs;
 
-/// <summary>A yes/no question (clear the history, sign out). Buttons from positive to negative; Esc cancels.</summary>
+/// <summary>A yes/no question (clear the history, sign out), with a check box when asked. Buttons from positive to negative; Esc cancels.</summary>
 public sealed class ConfirmDialog : MatWindow
 {
+    private readonly CheckBox? _option;
     private bool _confirmed;
 
-    private ConfirmDialog(string title, string message, string confirmText, bool isDestructive, bool hasCancel)
+    private ConfirmDialog(string title, string message, string confirmText, bool isDestructive, bool hasCancel, string? optionText = null, string? icon = null)
     {
         Title = title;
         Width = 440;
@@ -23,7 +24,7 @@ public sealed class ConfirmDialog : MatWindow
 
         var confirm = new Button
         {
-            Content = new IconLabel { Icon = isDestructive ? "trash" : "check", Text = confirmText },
+            Content = new IconLabel { Icon = icon ?? (isDestructive ? "trash" : "check"), Text = confirmText },
             IsDefault = !isDestructive,
             Theme = Ui.Theme(isDestructive ? "MatButton.Danger" : "MatButton.Primary"),
         };
@@ -43,14 +44,31 @@ public sealed class ConfirmDialog : MatWindow
 
         var heading = new TextBlock { Text = title, FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
         var text = new SelectableTextBlock { Text = message, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 22) }.Use(SelectableTextBlock.ForegroundProperty, "Mat.TextMuted");
+        var content = new StackPanel { Margin = new Thickness(24, 22), Children = { heading, text } };
+        if (optionText is not null)
+        {
+            text.Margin = new Thickness(0, 0, 0, 14);
+            _option = new CheckBox { Content = new TextBlock { Text = optionText, TextWrapping = TextWrapping.Wrap }, Margin = new Thickness(0, 0, 0, 22) };
+            content.Children.Add(_option);
+        }
 
-        Content = new StackPanel { Margin = new Thickness(24, 22), Children = { heading, text, actions } };
+        content.Children.Add(actions);
+        Content = content;
         Opened += (_, _) => (hasCancel && isDestructive ? actions.Children[1] : confirm).Focus();
     }
 
-    /// <summary>Asks the question; true when the user confirmed.</summary>
-    public static Task<bool> AskAsync(Window? owner, string title, string message, string confirmText, bool isDestructive = false) =>
-        ShowAsync(new ConfirmDialog(title, message, confirmText, isDestructive, hasCancel: true), owner);
+    /// <summary>Asks the question; true when the user confirmed. <paramref name="icon"/>: the icon of the confirming button (else trash or check).</summary>
+    public static Task<bool> AskAsync(Window? owner, string title, string message, string confirmText, bool isDestructive = false, string? icon = null) =>
+        ShowAsync(new ConfirmDialog(title, message, confirmText, isDestructive, hasCancel: true, icon: icon), owner);
+
+    /// <summary>Asks the question with a check box under it (unchecked at first): whether the user confirmed, and whether the box was checked.</summary>
+    public static async Task<(bool Confirmed, bool Option)> AskWithOptionAsync(Window? owner, string title, string message, string confirmText, string optionText,
+        bool isDestructive = false)
+    {
+        var dialog = new ConfirmDialog(title, message, confirmText, isDestructive, hasCancel: true, optionText);
+        var confirmed = await ShowAsync(dialog, owner);
+        return (confirmed, confirmed && dialog._option?.IsChecked == true);
+    }
 
     /// <summary>A message with only an "OK" button.</summary>
     public static Task ShowMessageAsync(Window? owner, string title, string message) =>

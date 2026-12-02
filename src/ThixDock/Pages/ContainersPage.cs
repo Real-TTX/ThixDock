@@ -13,7 +13,8 @@ namespace ThixDock.Pages;
 
 /// <summary>
 /// "Container": the containers of the engine shown – the toolbar above the table (search, state, sort, grouped by stack), the actions below
-/// (Container ausführen, Öffnen, Starten, Stoppen, Neu starten, Pausieren, Terminal … Löschen, Aufräumen), the details of one container
+/// (Container ausführen, Öffnen, Starten, Stoppen, Beenden erzwingen, Neu starten, Pausieren, Terminal … Löschen – with the anonymous volumes when
+/// asked –, Aufräumen), the details of one container
 /// (<see cref="ContainerDetailView"/>) and the form "Container ausführen" (<see cref="RunForm"/>). A selected stack row acts on all its
 /// containers. The list follows the events of the engine.
 /// </summary>
@@ -30,6 +31,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
     private readonly Button _openButton = PageLayout.Button("eye", "Öffnen");
     private readonly Button _startButton = PageLayout.Button("play", "Starten");
     private readonly Button _stopButton = PageLayout.Button("stop", "Stoppen");
+    private readonly Button _killButton = PageLayout.Button("power", "Beenden erzwingen");
     private readonly Button _restartButton = PageLayout.Button("refresh", "Neu starten");
     private readonly Button _pauseButton = PageLayout.Button("pause", "Pausieren");
     private readonly Button _terminalButton = PageLayout.Button("terminal", "Terminal");
@@ -122,7 +124,16 @@ public sealed class ContainersPage : UserControl, IEnginePage
 
     public Button StopButton => _stopButton;
 
+    public Button KillButton => _killButton;
+
     public Button DeleteButton => _deleteButton;
+
+    /// <summary>The check box of the question "Container löschen?" (docker rm -v).</summary>
+    internal const string AnonymousVolumesOption = "Anonyme Volumes mitlöschen (Volumes ohne Namen, die Docker für diesen Container angelegt hat)";
+
+    /// <summary>The question of "Beenden erzwingen".</summary>
+    internal static string KillQuestion(string what, int count) =>
+        $"{what} {(count == 1 ? "wird" : "werden")} sofort beendet (SIGKILL), ohne aufzuräumen – für einen Container, der auf „Stoppen“ nicht reagiert. Ungespeicherte Daten darin gehen verloren.";
 
     /// <summary>The containers loaded last (tests).</summary>
     public IReadOnlyList<ContainerInfo> Containers => _containers;
@@ -275,6 +286,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
         };
         _startButton.Click += async (_, _) => await ActAsync(ids => ContainerService.StartAsync(ids), "gestartet");
         _stopButton.Click += async (_, _) => await ActAsync(ids => ContainerService.StopAsync(ids), "gestoppt");
+        _killButton.Click += async (_, _) => await KillAsync();
         _restartButton.Click += async (_, _) => await ActAsync(ids => ContainerService.RestartAsync(ids), "neu gestartet");
         _pauseButton.Click += async (_, _) =>
         {
@@ -299,7 +311,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
         _deleteButton.Click += async (_, _) => await DeleteAsync();
         _pruneButton.Click += async (_, _) => await PruneAsync();
 
-        var actions = new ActionBar { Children = { runButton, _openButton, _startButton, _stopButton, _restartButton, _pauseButton, _terminalButton, _deleteButton, _pruneButton } };
+        var actions = new ActionBar { Children = { runButton, _openButton, _startButton, _stopButton, _killButton, _restartButton, _pauseButton, _terminalButton, _deleteButton, _pruneButton } };
         return PageLayout.List("Container",
             "Alle Container der gewählten Engine. Container eines Compose-Stacks stehen unter ihrem Stack – wählst du den Stack, gilt eine Aktion für alle seine Container.",
             _toolbar, _message, _table, actions, _count);
@@ -334,6 +346,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
         _terminalButton.IsEnabled = one && selected[0].IsRunning && canChange;
         _startButton.IsEnabled = canChange && selected.Any(container => !container.IsRunning && container.State != ContainerState.Paused);
         _stopButton.IsEnabled = canChange && selected.Any(container => container.IsRunning || container.State == ContainerState.Paused);
+        _killButton.IsEnabled = canChange && selected.Any(container => container.IsRunning);
         _restartButton.IsEnabled = canChange && selected.Count > 0;
         _pauseButton.IsEnabled = canChange && selected.Count > 0 && (selected.All(container => container.State == ContainerState.Paused) || selected.Any(container => container.State == ContainerState.Running));
         _pauseButton.Content = new IconLabel
@@ -345,9 +358,9 @@ public sealed class ContainersPage : UserControl, IEnginePage
         _pruneButton.IsEnabled = canChange && _containers.Any(container => !container.IsRunning && container.State != ContainerState.Paused);
     }
 
-    private async Task ActAsync(Func<IReadOnlyList<string>, Task> action, string done)
+    private async Task ActAsync(Func<IReadOnlyList<string>, Task> action, string done, List<ContainerInfo>? only = null)
     {
-        var selected = Selected();
+        var selected = only ?? Selected();
         if (selected.Count == 0)
         {
             return;
@@ -377,14 +390,33 @@ public sealed class ContainersPage : UserControl, IEnginePage
 
         var running = selected.Count(container => container.IsRunning);
         var what = selected.Count == 1 ? $"„{selected[0].Name}“" : $"{selected.Count} Container";
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Container löschen?",
-                $"{what} {(selected.Count == 1 ? "wird" : "werden")} gelöscht{(running > 0 ? " – laufende werden vorher gestoppt" : "")}. Volumes mit Namen bleiben erhalten, ebenso das Image.",
-                "Löschen", isDestructive: true))
+        var (confirmed, withVolumes) = await ConfirmDialog.AskWithOptionAsync(Ui.WindowOf(this), "Container löschen?",
+            $"{what} {(selected.Count == 1 ? "wird" : "werden")} gelöscht{(running > 0 ? " – laufende werden vorher gestoppt" : "")}. Volumes mit Namen bleiben erhalten, ebenso das Image.",
+            "Löschen", AnonymousVolumesOption, isDestructive: true);
+        if (!confirmed)
         {
             return;
         }
 
-        await ActAsync(ids => ContainerService.RemoveAsync(ids), "gelöscht");
+        await ActAsync(ids => ContainerService.RemoveAsync(ids, removeVolumes: withVolumes), "gelöscht");
+    }
+
+    /// <summary>"Beenden erzwingen": docker kill of the running containers of the selection.</summary>
+    private async Task KillAsync()
+    {
+        var running = Selected().Where(container => container.IsRunning).ToList();
+        if (running.Count == 0)
+        {
+            return;
+        }
+
+        var what = running.Count == 1 ? $"„{running[0].Name}“" : $"{running.Count} laufende Container";
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Beenden erzwingen?", KillQuestion(what, running.Count), "Beenden erzwingen", isDestructive: true, icon: "power"))
+        {
+            return;
+        }
+
+        await ActAsync(ids => ContainerService.KillAsync(ids), "beendet", running);
     }
 
     private async Task PruneAsync()

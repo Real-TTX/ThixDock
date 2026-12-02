@@ -38,12 +38,14 @@ public sealed class LogView : Border
         Padding = new Thickness(10, 8),
     };
 
-    private readonly HashSet<int> _errorLines = [];
-    private readonly Dictionary<int, LineMarks> _marks = [];
+    // keyed by the absolute number of a line (the lines dropped so far + its number in the document): dropping the oldest lines never rewrites them
+    private readonly HashSet<long> _errorLines = [];
+    private readonly Dictionary<long, LineMarks> _marks = [];
     private readonly Dictionary<string, int> _sourceColors = new(StringComparer.Ordinal);
     private readonly LineColorizer _colorizer;
     private int _sourceWidth;
     private int _lines;
+    private long _dropped;
 
     public LogView(string name)
     {
@@ -78,10 +80,13 @@ public sealed class LogView : Border
     public int LineCount => _lines;
 
     /// <summary>Whether line <paramref name="number"/> (from 1) of the document is coloured as error output (tests).</summary>
-    internal bool IsErrorLine(int number) => _errorLines.Contains(number);
+    internal bool IsErrorLine(int number) => _errorLines.Contains(_dropped + number);
 
     /// <summary>The coloured pieces of line <paramref name="number"/> (from 1; offsets within the line, tests).</summary>
-    internal IReadOnlyList<AnsiRun> RunsOf(int number) => _marks.TryGetValue(number, out var marks) ? marks.Runs : [];
+    internal IReadOnlyList<AnsiRun> RunsOf(int number) => _marks.TryGetValue(_dropped + number, out var marks) ? marks.Runs : [];
+
+    /// <summary>How many lines carry an error mark or marks (tests: what goes with the oldest lines goes from these too).</summary>
+    internal int MarkedLineCount => _errorLines.Count + _marks.Count;
 
     /// <summary>The palette index of a source of a merged log, or null when it has none yet (tests).</summary>
     internal int? SourceColorOf(string source) => _sourceColors.TryGetValue(source, out var index) ? index : null;
@@ -106,6 +111,7 @@ public sealed class LogView : Border
         _errorLines.Clear();
         _marks.Clear();
         _lines = 0;
+        _dropped = 0;
     }
 
     /// <summary>Shows a whole text (an inspect, a finished output).</summary>
@@ -142,7 +148,7 @@ public sealed class LogView : Border
                 _lines++;
                 if (line.IsError)
                 {
-                    _errorLines.Add(_lines);
+                    _errorLines.Add(_dropped + _lines);
                 }
 
                 var start = text.Length;
@@ -175,7 +181,7 @@ public sealed class LogView : Border
                 if (sourceLength > 0 || parsed.Runs.Count > 0)
                 {
                     var runs = offset == 0 ? parsed.Runs : parsed.Runs.Select(run => run with { Start = run.Start + offset }).ToList();
-                    _marks[_lines] = new LineMarks(line.Source, sourceLength, runs);
+                    _marks[_dropped + _lines] = new LineMarks(line.Source, sourceLength, runs);
                 }
             }
         }
@@ -229,16 +235,15 @@ public sealed class LogView : Border
         var drop = _lines - MaxLines;
         var end = _editor.Document.GetLineByNumber(drop + 1).Offset;
         _editor.Document.Remove(0, end);
-        var shifted = _errorLines.Where(line => line > drop).Select(line => line - drop).ToList();
-        _errorLines.Clear();
-        _errorLines.UnionWith(shifted);
-        var kept = _marks.Where(entry => entry.Key > drop).ToList();
-        _marks.Clear();
-        foreach (var (line, marks) in kept)
+
+        // only the dropped lines lose their marks: the work is the lines dropped, not the lines kept
+        for (var line = _dropped + 1; line <= _dropped + drop; line++)
         {
-            _marks[line - drop] = marks;
+            _errorLines.Remove(line);
+            _marks.Remove(line);
         }
 
+        _dropped += drop;
         _lines = MaxLines;
     }
 
@@ -271,13 +276,14 @@ public sealed class LogView : Border
                 return;
             }
 
-            if (owner._errorLines.Contains(line.LineNumber)
+            var number = owner._dropped + line.LineNumber;
+            if (owner._errorLines.Contains(number)
                 && owner.TryFindResource("Mat.DangerText", owner.ActualThemeVariant, out var value) && value is IBrush danger)
             {
                 ChangeLinePart(line.Offset, line.EndOffset, element => element.TextRunProperties.SetForegroundBrush(danger));
             }
 
-            if (!owner._marks.TryGetValue(line.LineNumber, out var marks))
+            if (!owner._marks.TryGetValue(number, out var marks))
             {
                 return;
             }
@@ -293,10 +299,23 @@ public sealed class LogView : Border
                 });
             }
 
-            foreach (var run in marks.Runs)
+            ColorRuns(line, marks.Runs, dark);
+        }
+
+        /// <summary>
+        /// The pieces of the escape sequences in one pass over the elements of the line: the runs are in order and never overlap, so each element
+        /// is visited once (ChangeLinePart per run would scan the line from its start every time – a line of thousands of colours froze the
+        /// window). An element that cannot be split and only partly lies in a run stays as it is, like ChangeLinePart leaves it.
+        /// </summary>
+        private void ColorRuns(DocumentLine line, IReadOnlyList<AnsiRun> runs, bool dark)
+        {
+            var elements = CurrentElements;
+            var lineStart = line.Offset - CurrentContext.VisualLine.FirstDocumentLine.Offset; // relative to the visual line
+            var index = 0;
+            foreach (var run in runs)
             {
-                var start = line.Offset + run.Start;
-                var end = Math.Min(line.EndOffset, start + run.Length);
+                var start = lineStart + run.Start;
+                var end = lineStart + Math.Min(line.Length, run.Start + run.Length);
                 if (start >= end)
                 {
                     continue;
@@ -304,8 +323,26 @@ public sealed class LogView : Border
 
                 var style = run.Style;
                 var brush = style.Color == AnsiText.DefaultColor ? null : AnsiBrush(style.Color, style.Bold, dark);
-                ChangeLinePart(start, end, element =>
+                while (index < elements.Count && elements[index].RelativeTextOffset + elements[index].DocumentLength <= start)
                 {
+                    index++;
+                }
+
+                for (; index < elements.Count && elements[index].RelativeTextOffset < end; index++)
+                {
+                    var element = elements[index];
+                    if (element.RelativeTextOffset < start)
+                    {
+                        // the first part stays before the run; the next round takes the second
+                        TrySplit(elements, index, start);
+                        continue;
+                    }
+
+                    if (element.RelativeTextOffset + element.DocumentLength > end && !TrySplit(elements, index, end))
+                    {
+                        break;
+                    }
+
                     if (brush is not null)
                     {
                         element.TextRunProperties.SetForegroundBrush(brush);
@@ -315,8 +352,22 @@ public sealed class LogView : Border
                     {
                         element.TextRunProperties.SetTypeface(Bold(element.TextRunProperties.Typeface));
                     }
-                });
+                }
             }
+        }
+
+        /// <summary>Splits the element at <paramref name="index"/> at a text offset (relative to the visual line) inside it, when it can be split there.</summary>
+        private static bool TrySplit(IList<VisualLineElement> elements, int index, int relativeOffset)
+        {
+            var element = elements[index];
+            var column = element.GetVisualColumn(relativeOffset);
+            if (!element.CanSplit || column <= element.VisualColumn || column >= element.VisualColumn + element.VisualLength)
+            {
+                return false;
+            }
+
+            element.Split(column, elements, index);
+            return true;
         }
 
         private static Typeface Bold(Typeface typeface) => new(typeface.FontFamily, typeface.Style, FontWeight.Bold, typeface.Stretch);

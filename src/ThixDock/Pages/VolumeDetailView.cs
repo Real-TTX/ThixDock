@@ -40,9 +40,9 @@ public sealed partial class VolumeDetailView : UserControl
     private readonly Button _emptyButton = PageLayout.Button("broom", "Leeren …");
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
+    private readonly HashSet<string> _running = new(StringComparer.Ordinal);
     private VolumeDetails? _details;
     private string? _name;
-    private bool _busy;
 
     public VolumeDetailView()
     {
@@ -92,9 +92,16 @@ public sealed partial class VolumeDetailView : UserControl
         };
         EngineEvents.Happened += (_, engineEvent) =>
         {
-            if (engineEvent.Type is "volume" or "container" && !_busy)
+            if (engineEvent.Type is "volume" or "container")
             {
-                Ui.Post(ScheduleRefresh);
+                // the helpers of an action on the volume shown come and go: no reload for each of them
+                Ui.Post(() =>
+                {
+                    if (!IsBusyHere)
+                    {
+                        ScheduleRefresh();
+                    }
+                });
             }
         };
         BuildNewVolume();
@@ -131,8 +138,14 @@ public sealed partial class VolumeDetailView : UserControl
 
     public VolumeDetails? Details => _details;
 
-    /// <summary>Whether an export, import, clone or empty runs (tests).</summary>
-    internal bool IsBusy => _busy;
+    /// <summary>Whether an export, import, clone or empty runs – for any volume (tests).</summary>
+    internal bool IsBusy => _running.Count > 0;
+
+    /// <summary>Whether an action runs for the volume the page shows (its buttons wait).</summary>
+    private bool IsBusyHere => _name is { } name && _running.Contains(name);
+
+    /// <summary>Whether the page still shows <paramref name="volume"/> (an action that ends speaks only to its own volume's page).</summary>
+    private bool StillShowing(string volume) => !_isNew && _name == volume;
 
     public void Load(string name)
     {
@@ -269,7 +282,7 @@ public sealed partial class VolumeDetailView : UserControl
 
     private void UpdateActions()
     {
-        var canChange = AccessGuard.CanChange && _details is not null && !_busy;
+        var canChange = AccessGuard.CanChange && _details is not null && !IsBusyHere;
         var unused = _details?.Volume.UsedBy.Count == 0;
         _runButton.IsEnabled = _exportButton.IsEnabled = _importButton.IsEnabled = _cloneButton.IsEnabled = _emptyButton.IsEnabled = canChange;
         _deleteButton.IsEnabled = canChange && unused;
@@ -300,7 +313,7 @@ public sealed partial class VolumeDetailView : UserControl
     /// <summary>"key=value" lines.</summary>
     internal static string Pairs(IReadOnlyDictionary<string, string> pairs) => string.Join("\n", pairs.OrderBy(pair => pair.Key, StringComparer.Ordinal).Select(pair => $"{pair.Key}={pair.Value}"));
 
-    private string ShownName => _details is { } details ? VolumesPage.Short(details.Volume.Name) : "";
+    // Every action keeps the volume it started for (volume, shown): the page may show another volume or a new one when it ends.
 
     private async Task ExportAsync()
     {
@@ -309,16 +322,18 @@ public sealed partial class VolumeDetailView : UserControl
             return;
         }
 
-        var target = await FileDialogs.SaveAsync(this, "Volume exportieren", $"{ShownName}.tar.gz", "Tar-Archiv (gzip)", "*.tar.gz", "*.tgz");
+        var volume = details.Volume.Name;
+        var shown = VolumesPage.Short(volume);
+        var target = await FileDialogs.SaveAsync(this, "Volume exportieren", $"{shown}.tar.gz", "Tar-Archiv (gzip)", "*.tar.gz", "*.tgz");
         if (string.IsNullOrEmpty(target))
         {
             return;
         }
 
-        await RunAsync($"„{ShownName}“ wird exportiert …", async () =>
+        await RunAsync(volume, $"„{shown}“ wird exportiert …", async () =>
         {
-            await VolumeService.ExportAsync(details.Volume.Name, target);
-            _message.Show($"„{ShownName}“ ist exportiert: {target}", InfoSeverity.Success);
+            await VolumeService.ExportAsync(volume, target);
+            ShowIfStill(volume, $"„{shown}“ ist exportiert: {target}");
         });
     }
 
@@ -329,6 +344,8 @@ public sealed partial class VolumeDetailView : UserControl
             return;
         }
 
+        var volume = details.Volume.Name;
+        var shown = VolumesPage.Short(volume);
         var files = await FileDialogs.OpenAsync(this, "Archiv in das Volume importieren", allowMultiple: false, "Tar-Archiv", "*.tar", "*.tar.gz", "*.tgz");
         if (files.Count == 0)
         {
@@ -336,16 +353,18 @@ public sealed partial class VolumeDetailView : UserControl
         }
 
         if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Archiv importieren?",
-                $"{Path.GetFileName(files[0])} wird in „{ShownName}“ ausgepackt. Dateien gleichen Namens werden ersetzt, alle anderen bleiben.", "Importieren", icon: "upload"))
+                $"{Path.GetFileName(files[0])} wird in „{shown}“ ausgepackt. Dateien gleichen Namens werden ersetzt, alle anderen bleiben.", "Importieren", icon: "upload"))
         {
             return;
         }
 
-        await RunAsync($"{Path.GetFileName(files[0])} wird importiert …", async () =>
+        await RunAsync(volume, $"{Path.GetFileName(files[0])} wird importiert …", async () =>
         {
-            await VolumeService.ImportAsync(details.Volume.Name, files[0]);
-            _message.Show($"{Path.GetFileName(files[0])} ist in „{ShownName}“ ausgepackt.", InfoSeverity.Success);
-            LoadData();
+            await VolumeService.ImportAsync(volume, files[0]);
+            if (ShowIfStill(volume, $"{Path.GetFileName(files[0])} ist in „{shown}“ ausgepackt."))
+            {
+                LoadData();
+            }
         });
     }
 
@@ -356,19 +375,27 @@ public sealed partial class VolumeDetailView : UserControl
             return;
         }
 
+        var volume = details.Volume.Name;
+        var shown = VolumesPage.Short(volume);
         var name = await NameDialog.AskAsync(Ui.WindowOf(this), "Volume klonen",
-            $"Ein neues Volume bekommt eine Kopie von allem in „{ShownName}“. Nutzt ein Container das Volume gerade, stoppe ihn vorher, damit die Kopie stimmt.",
-            "Name des neuen Volumes", $"{ShownName}-kopie", "Klonen", "copy");
+            $"Ein neues Volume bekommt eine Kopie von allem in „{shown}“. Nutzt ein Container das Volume gerade, stoppe ihn vorher, damit die Kopie stimmt.",
+            "Name des neuen Volumes", $"{shown}-kopie", "Klonen", "copy");
         if (name is null)
         {
             return;
         }
 
-        await RunAsync($"„{ShownName}“ wird nach „{name}“ kopiert …", async () =>
+        await RunAsync(volume, $"„{shown}“ wird nach „{name}“ kopiert …", async () =>
         {
-            var clone = await VolumeService.CloneAsync(details.Volume.Name, name);
+            var clone = await VolumeService.CloneAsync(volume, name);
+            if (!StillShowing(volume))
+            {
+                // the page shows another volume or a new one meanwhile: the clone is in the list, the page stays
+                return;
+            }
+
             Load(clone.Name);
-            _message.Show($"„{clone.Name}“ ist eine Kopie von „{details.Volume.Name}“.", InfoSeverity.Success);
+            _message.Show($"„{clone.Name}“ ist eine Kopie von „{volume}“.", InfoSeverity.Success);
         });
     }
 
@@ -379,25 +406,44 @@ public sealed partial class VolumeDetailView : UserControl
             return;
         }
 
+        var volume = details.Volume.Name;
+        var shown = VolumesPage.Short(volume);
         var users = details.Volume.UsedBy.Count > 0 ? $" Es wird von {string.Join(", ", details.Volume.UsedBy)} genutzt – stoppe die Container vorher." : "";
         if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Volume leeren?",
-                $"Alles in „{ShownName}“ wird gelöscht; das Volume bleibt.{users} Das lässt sich nicht rückgängig machen.", "Leeren", isDestructive: true, icon: "broom"))
+                $"Alles in „{shown}“ wird gelöscht; das Volume bleibt.{users} Das lässt sich nicht rückgängig machen.", "Leeren", isDestructive: true, icon: "broom"))
         {
             return;
         }
 
-        await RunAsync($"„{ShownName}“ wird geleert …", async () =>
+        await RunAsync(volume, $"„{shown}“ wird geleert …", async () =>
         {
-            await VolumeService.EmptyAsync(details.Volume.Name);
-            _message.Show($"„{ShownName}“ ist leer.", InfoSeverity.Success);
-            LoadData();
+            await VolumeService.EmptyAsync(volume);
+            if (ShowIfStill(volume, $"„{shown}“ ist leer."))
+            {
+                LoadData();
+            }
         });
     }
 
-    /// <summary>One data action at a time: the buttons wait, the message says what runs and how it ended.</summary>
-    private async Task RunAsync(string running, Func<Task> action)
+    /// <summary>The success of an action on <paramref name="volume"/>, only while the page shows it; true when shown.</summary>
+    private bool ShowIfStill(string volume, string text)
     {
-        _busy = true;
+        if (!StillShowing(volume))
+        {
+            return false;
+        }
+
+        _message.Show(text, InfoSeverity.Success);
+        return true;
+    }
+
+    /// <summary>
+    /// One data action per volume at a time: the buttons of that volume wait, the message says what runs and how it ended – on the page of that
+    /// volume only (the page may show another one or a new one by then).
+    /// </summary>
+    private async Task RunAsync(string volume, string running, Func<Task> action)
+    {
+        _running.Add(volume);
         UpdateActions();
         _message.Show(running, InfoSeverity.Info);
         try
@@ -406,11 +452,14 @@ public sealed partial class VolumeDetailView : UserControl
         }
         catch (BusinessException exception)
         {
-            _message.Show(exception.Message, InfoSeverity.Error);
+            if (StillShowing(volume))
+            {
+                _message.Show(exception.Message, InfoSeverity.Error);
+            }
         }
         finally
         {
-            _busy = false;
+            _running.Remove(volume);
             UpdateActions();
         }
     }

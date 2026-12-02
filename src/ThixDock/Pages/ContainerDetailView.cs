@@ -67,6 +67,7 @@ public sealed class ContainerDetailView : UserControl
     private readonly Button _templateButton = PageLayout.Button("template", "Als Vorlage speichern");
     private readonly Button _deleteButton = PageLayout.Delete();
     private ContainerDetails? _details;
+    private Dictionary<ContainerMount, string> _hostPaths = [];
     private string? _id;
     private CancellationTokenSource? _stream;
     private CancellationTokenSource? _opening;
@@ -200,6 +201,7 @@ public sealed class ContainerDetailView : UserControl
         Leave();
         _id = id;
         _details = null;
+        _hostPaths = [];
         _title.Text = "Container";
         _subtitle.Text = "";
         _message.Hide();
@@ -285,6 +287,14 @@ public sealed class ContainerDetailView : UserControl
             if (restart || !keepTab)
             {
                 StartStreams();
+            }
+
+            // the folders of this computer are checked in the background (a drive of the network that is gone waits for seconds): links then
+            var hostPaths = await ContainerFileService.HostPathsAsync(details.Mounts);
+            if (ReferenceEquals(_details, details))
+            {
+                _hostPaths = details.Mounts.Zip(hostPaths).Where(pair => pair.Second is not null).ToDictionary(pair => pair.First, pair => pair.Second!);
+                ShowMounts(details);
             }
         }
         catch (BusinessException exception)
@@ -373,16 +383,7 @@ public sealed class ContainerDetailView : UserControl
             _networks.Children.Add(new TextBlock { Text = network.IpAddress.Length > 0 ? $"{network.Name} · {network.IpAddress}" : network.Name });
         }
 
-        _mounts.Children.Clear();
-        foreach (var mount in details.Mounts)
-        {
-            _mounts.Children.Add(MountLine(mount));
-        }
-
-        if (details.Mounts.Count == 0)
-        {
-            _mounts.Children.Add(new TextBlock { Text = "Keine Volumes." }.Themed("MatText.Muted"));
-        }
+        ShowMounts(details);
 
         _environment.Children.Clear();
         foreach (var variable in details.Environment)
@@ -423,11 +424,26 @@ public sealed class ContainerDetailView : UserControl
         };
     }
 
+    /// <summary>The mounts of the overview with the folders of this computer known so far (<see cref="_hostPaths"/>, checked in the background).</summary>
+    private void ShowMounts(ContainerDetails details)
+    {
+        _mounts.Children.Clear();
+        foreach (var mount in details.Mounts)
+        {
+            _mounts.Children.Add(MountLine(mount, _hostPaths.GetValueOrDefault(mount)));
+        }
+
+        if (details.Mounts.Count == 0)
+        {
+            _mounts.Children.Add(new TextBlock { Text = "Keine Volumes." }.Themed("MatText.Muted"));
+        }
+    }
+
     /// <summary>
     /// A mount of the overview: a volume opens its page, a folder of this computer opens in Explorer or Finder (only when the engine is on this
-    /// computer and the folder is there); anything else is text.
+    /// computer and the folder is there: <paramref name="hostPath"/>); anything else is text.
     /// </summary>
-    private Control MountLine(ContainerMount mount)
+    private Control MountLine(ContainerMount mount, string? hostPath)
     {
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         var target = new TextBlock { Text = $"→ {mount.Destination}{(mount.ReadOnly ? " (nur lesen)" : "")}", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
@@ -438,16 +454,16 @@ public sealed class ContainerDetailView : UserControl
             volume.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowVolumes(mount.Name);
             line.Children.Add(volume);
         }
-        else if (ContainerFileService.HostPathOf(mount) is { } hostPath)
+        else if (hostPath is not null)
         {
             var folder = new Button { Content = new IconLabel { Icon = "folder-open", Text = hostPath }, Padding = new Thickness(0) }.Themed("MatButton.Link");
-            ToolTip.SetTip(folder, OperatingSystem.IsMacOS() ? "Im Finder öffnen" : "Im Explorer öffnen");
+            ToolTip.SetTip(folder, OperatingSystem.IsMacOS() ? "Im Finder zeigen" : "Im Explorer öffnen");
             AutomationProperties.SetName(folder, $"Ordner {hostPath} öffnen");
-            folder.Click += (_, _) =>
+            folder.Click += async (_, _) =>
             {
                 try
                 {
-                    ContainerFileService.OpenHostPath(mount);
+                    await ContainerFileService.OpenHostPathAsync(mount);
                 }
                 catch (BusinessException exception)
                 {

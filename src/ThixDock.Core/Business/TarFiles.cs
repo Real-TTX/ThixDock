@@ -230,10 +230,9 @@ internal static class TarFiles
     private static FileStream TemporaryFile() => new(Path.Combine(Path.GetTempPath(), $"thixdock-{Guid.NewGuid():N}.tar"), FileMode.CreateNew, FileAccess.ReadWrite,
         FileShare.None, 81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
 
-    /// <summary>"./data/a/" → "data/a"; "/" and "." → "".</summary>
+    /// <summary>"./data/a/" → "data/a"; "/" and "." → "". A backslash stays: the engine's archives separate with "/", and Linux allows "\" in a name.</summary>
     internal static string CleanName(string name)
     {
-        name = name.Replace('\\', '/');
         while (name.StartsWith("./", StringComparison.Ordinal))
         {
             name = name[2..];

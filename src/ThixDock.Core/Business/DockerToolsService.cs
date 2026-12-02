@@ -126,7 +126,9 @@ public static partial class DockerToolsService
         AccessPolicy.EnsureEngineSetupAllowed();
         if (OperatingSystem.IsWindows())
         {
-            await InstallWindowsAsync(progress, cancellationToken);
+            // on a worker thread: extracting, copying ~170 MB, hashing and the PATH broadcast never hold the UI thread (the progress still
+            // reaches the UI: a Progress<T> posts to the context it was made on)
+            await Task.Run(() => InstallWindowsAsync(progress, cancellationToken), cancellationToken);
         }
         else if (OperatingSystem.IsMacOS())
         {
@@ -172,15 +174,12 @@ public static partial class DockerToolsService
             var buildxHash = ParseChecksum(await http.GetStringAsync(buildxRelease + "/checksums.txt", cancellationToken), buildxFile);
             var buildx = await DownloadCheckedAsync(http, $"{buildxRelease}/{buildxFile}", buildxHash, Path.Combine(staging, "docker-buildx.exe"), progress, cancellationToken);
 
-            // all three are checked: only now anything is placed
+            // all three are checked: only now anything is placed – each file goes into the record as soon as it is in place, so a failure
+            // halfway (a plugin that runs right now) still leaves a record of everything placed, which the uninstall removes
             progress?.Report("Lege die Programme ab …");
-            var placed = new List<string>
-            {
-                Place(docker, InstalledDocker),
-                Place(compose, Path.Combine(PluginsFolder, "docker-compose.exe")),
-                Place(buildx, Path.Combine(PluginsFolder, "docker-buildx.exe")),
-            };
-            WriteRecord(placed);
+            Place(docker, InstalledDocker);
+            Place(compose, ComposePlugin);
+            Place(buildx, BuildxPlugin);
 
             progress?.Report($"Nehme {BinFolder} in den PATH auf …");
             UserPath.AddFolder(BinFolder);
@@ -190,6 +189,20 @@ public static partial class DockerToolsService
         catch (HttpRequestException exception)
         {
             throw new BusinessException($"Der Download ist fehlgeschlagen: {exception.Message}");
+        }
+        catch (IOException exception)
+        {
+            // HttpIOException: the connection ended in the middle of a file; or the disk is full while saving it
+            throw new BusinessException($"Der Download ist fehlgeschlagen: {exception.Message}");
+        }
+        catch (JsonException)
+        {
+            throw new BusinessException("GitHub hat keine lesbare Antwort geschickt – fängt ein Proxy oder eine Anmeldeseite im Netz die Anfrage ab?");
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // nobody cancelled: the time of the HttpClient ran out
+            throw new BusinessException($"Der Download hat zu lange gedauert und wurde abgebrochen – prüfe die Internetverbindung und versuche es noch einmal ({exception.Message}).");
         }
         finally
         {
@@ -307,33 +320,63 @@ public static partial class DockerToolsService
         }
     }
 
-    /// <summary>Puts the file in place (a program that runs right now keeps its file: then the user is told) and returns the place.</summary>
-    private static string Place(string source, string target)
+    private static string ComposePlugin => Path.Combine(PluginsFolder, "docker-compose.exe");
+
+    private static string BuildxPlugin => Path.Combine(PluginsFolder, "docker-buildx.exe");
+
+    /// <summary>Every file ThixDock places (Windows).</summary>
+    private static string[] PlacedFiles => [InstalledDocker, ComposePlugin, BuildxPlugin];
+
+    /// <summary>
+    /// Puts the file in place and records it at once (a program that runs right now keeps its file: then the user is told, and the half-copied
+    /// "&lt;file&gt;.new" goes again).
+    /// </summary>
+    private static void Place(string source, string target)
     {
+        var next = target + ".new";
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(target)!);
-            var next = target + ".new";
             File.Copy(source, next, overwrite: true);
             File.Move(next, target, overwrite: true);
-            return target;
+            Record(target);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
+            DeleteFileQuietly(next);
             throw new BusinessException($"{Path.GetFileName(target)} konnte nicht abgelegt werden – läuft es gerade? ({exception.Message})");
         }
     }
 
-    private static void WriteRecord(IEnumerable<string> files)
+    /// <summary>The record gets (or renews) the line of this file: its SHA-256 as it is now; the lines of the other files stay.</summary>
+    private static void Record(string file)
     {
-        var lines = new List<string>();
-        foreach (var file in files)
+        string hash;
+        using (var stream = File.OpenRead(file))
         {
-            using var stream = File.OpenRead(file);
-            lines.Add($"{Convert.ToHexStringLower(SHA256.HashData(stream))} {file}");
+            hash = Convert.ToHexStringLower(SHA256.HashData(stream));
         }
 
+        var lines = ReadRecord()
+            .Where(entry => !string.Equals(entry.File, file, StringComparison.OrdinalIgnoreCase))
+            .Select(entry => $"{entry.Hash} {entry.File}")
+            .Append($"{hash} {file}")
+            .ToList();
+        Directory.CreateDirectory(BinFolder);
         File.WriteAllLines(RecordFile, lines);
+    }
+
+    /// <summary>The lines of the record (SHA-256, a space, the path); none when there is no record.</summary>
+    private static List<(string Hash, string File)> ReadRecord()
+    {
+        if (!File.Exists(RecordFile))
+        {
+            return [];
+        }
+
+        return [.. File.ReadAllLines(RecordFile)
+            .Where(line => line.IndexOf(' ', StringComparison.Ordinal) == 64)
+            .Select(line => (line[..64], line[65..]))];
     }
 
     // ---- macOS --------------------------------------------------------------------------------------------------------
@@ -354,14 +397,16 @@ public static partial class DockerToolsService
 
     /// <summary>
     /// macOS: Homebrew puts the plugins (compose, buildx) in its own folder, where "docker compose" looks only when ~/.docker/config.json names it
-    /// in "cliPluginsExtraDirs". It is added there; every other key of the file stays.
+    /// in "cliPluginsExtraDirs". It is added there; every other key of the file stays. The file keeps its mode (registry logins may be in it: a new
+    /// one is 0600, a new ~/.docker 0700, as the docker client makes them), and a config.json that is a link (dotfiles) stays a link: its target
+    /// is written.
     /// </summary>
     internal static async Task ConfigureMacPluginsAsync(string brew, IProgress<string>? progress, CancellationToken cancellationToken)
     {
         var prefix = await ProcessRunner.RunAsync(brew, ["--prefix"], environment: MacEnvironment(), cancellationToken: cancellationToken);
         var root = prefix.Succeeded && prefix.Output.Trim().StartsWith('/') ? prefix.Output.Trim() : Path.GetDirectoryName(Path.GetDirectoryName(brew)) ?? "/opt/homebrew";
         var folder = root.TrimEnd('/') + "/lib/docker/cli-plugins";
-        var file = DockerConfigFile;
+        var file = WrittenConfigFile(DockerConfigFile);
         var existing = File.Exists(file) ? await File.ReadAllTextAsync(file, cancellationToken) : null;
         if (MergeCliPluginsFolder(existing, folder) is not { } merged)
         {
@@ -369,10 +414,54 @@ public static partial class DockerToolsService
         }
 
         progress?.Report($"Trage {folder} in {file} ein …");
-        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        var directory = Path.GetDirectoryName(file)!;
+        if (!Directory.Exists(directory))
+        {
+            if (OperatingSystem.IsWindows())
+            {
+                Directory.CreateDirectory(directory);
+            }
+            else
+            {
+                Directory.CreateDirectory(directory, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            }
+        }
+
         var next = file + ".thixdock";
-        await File.WriteAllTextAsync(next, merged, cancellationToken);
+        File.Delete(next); // a leftover of an earlier run: the new file is created with the mode below
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows())
+        {
+            options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        }
+
+        await using (var stream = new FileStream(next, options))
+        await using (var writer = new StreamWriter(stream))
+        {
+            await writer.WriteAsync(merged.AsMemory(), cancellationToken);
+        }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            File.SetUnixFileMode(next, File.Exists(file) ? File.GetUnixFileMode(file) : UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        }
+
         File.Move(next, file, overwrite: true);
+    }
+
+    /// <summary>The file that is written for the docker configuration: the configuration itself, or – when it is a link – the file the link ends at.</summary>
+    internal static string WrittenConfigFile(string file)
+    {
+        try
+        {
+            var info = new FileInfo(file);
+            return info.LinkTarget is not null && info.ResolveLinkTarget(returnFinalTarget: true) is { } target ? target.FullName : file;
+        }
+        catch (IOException exception)
+        {
+            Log.Warning($"Could not follow the link {file}: {exception.Message}");
+            return file;
+        }
     }
 
     /// <summary>
@@ -419,21 +508,25 @@ public static partial class DockerToolsService
     /// </summary>
     public static void RemoveInstalled(Action<string> log)
     {
-        if (!OperatingSystem.IsWindows() || !File.Exists(RecordFile))
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        // a placement that ended halfway may have left its copy beside the file ("<file>.new" is only ever ThixDock's)
+        foreach (var leftover in PlacedFiles.Select(file => file + ".new").Where(File.Exists))
+        {
+            DeleteFileQuietly(leftover);
+        }
+
+        if (!File.Exists(RecordFile))
         {
             return;
         }
 
         UserPath.RemoveFolder(BinFolder);
-        foreach (var line in File.ReadAllLines(RecordFile))
+        foreach (var (hash, file) in ReadRecord())
         {
-            var space = line.IndexOf(' ', StringComparison.Ordinal);
-            if (space != 64)
-            {
-                continue;
-            }
-
-            var (hash, file) = (line[..space], line[(space + 1)..]);
             if (File.Exists(file) && HashOf(file) == hash)
             {
                 DeleteFileQuietly(file);

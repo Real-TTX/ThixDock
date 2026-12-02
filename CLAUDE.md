@@ -189,7 +189,7 @@ tests/ThixDock.Tests  CoreTests, SyncTests, UiTests, PlatformTests; FakeCloud = 
 - `.github/workflows/desktop.yml` (every branch – others build local packages as artifacts only): Windows (test, publish win-x64 single file =
   `ThixDockSetup.exe`, self test), macOS on the Intel runner `macos-15-intel` (test, publish osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip),
   publish on main/dev (manifest `thixdock-update.json` with `installer`, rolling releases `release-channel` / `nightly-channel`: build-named
-  copies first, then the fixed names, the manifest last; versioned release `v<version>` on main). `scripts/update-channel.sh` does the channel: an older run never publishes over a
+  copies first – the dmg too, because the store on thixapps.de links the manifest's zip as .dmg –, then the fixed names, the manifest last; versioned release `v<version>` on main). `scripts/update-channel.sh` does the channel: an older run never publishes over a
   newer channel, and the clean-up never deletes what the manifest in the release names.
 - **Never test against the Docker Desktop of the owner's machine** (many sessions share it; parallel test runs crashed it): DemoEngine and fakes. GitHub Actions must be enabled for the repository
   (Settings › Actions › General) before the first push builds anything.

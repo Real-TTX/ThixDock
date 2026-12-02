@@ -12,7 +12,7 @@
 #       build (a client may still hold its manifest). Without a readable manifest that names files nothing goes.
 set -eu
 
-pattern='^(ThixDockSetup|ThixDock-macOS-arm64|ThixDock-macOS-x64)-([0-9]+\.[0-9]+)\.(exe|zip)$'
+pattern='^(ThixDockSetup|ThixDock-macOS-arm64|ThixDock-macOS-x64)-([0-9]+\.[0-9]+)\.(exe|zip|dmg)$'
 
 published_build() {
   manifest="$1"

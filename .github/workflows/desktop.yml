@@ -293,11 +293,17 @@ jobs:
             exit 0
           fi
 
-          # 1. the packages the manifest names: copies under the name of this build
+          # 1. the packages the manifest names: copies under the name of this build; the disk images too, because the store on
+          #    thixapps.de links the first installation of a Mac as the manifest's zip with .dmg (ThixDock-macOS-arm64-<id>.dmg)
           mkdir -p channel
           cp artifacts/ThixDockSetup.exe "channel/ThixDockSetup-${id}.exe"
-          for arch in arm64 x64; do cp "artifacts/ThixDock-macOS-${arch}.zip" "channel/ThixDock-macOS-${arch}-${id}.zip"; done
-          gh release upload "$tag" "channel/ThixDockSetup-${id}.exe" "channel/ThixDock-macOS-arm64-${id}.zip" "channel/ThixDock-macOS-x64-${id}.zip"
+          for arch in arm64 x64; do
+            cp "artifacts/ThixDock-macOS-${arch}.zip" "channel/ThixDock-macOS-${arch}-${id}.zip"
+            cp "artifacts/ThixDock-macOS-${arch}.dmg" "channel/ThixDock-macOS-${arch}-${id}.dmg"
+          done
+          gh release upload "$tag" "channel/ThixDockSetup-${id}.exe" \
+            "channel/ThixDock-macOS-arm64-${id}.zip" "channel/ThixDock-macOS-x64-${id}.zip" \
+            "channel/ThixDock-macOS-arm64-${id}.dmg" "channel/ThixDock-macOS-x64-${id}.dmg"
 
           # 2. the fixed names for a download by hand
           gh release upload "$tag" artifacts/ThixDockSetup.exe artifacts/ThixDock-macOS-*.zip artifacts/ThixDock-macOS-*.dmg --clobber

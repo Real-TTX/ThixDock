@@ -178,8 +178,12 @@ public sealed class ReviewFixesCoreTests : IDisposable
         Assert.Equal("", RunChannelScript(bash, assets, "cleanup", Path.Combine(_data.Folder, "none.json"), "52.1"));
     }
 
+    /// <summary>The packages of one build in the channel: the ones the manifest names and the disk images the store on thixapps.de links.</summary>
     private static string[] Packages(string id) =>
-        [$"ThixDockSetup-{id}.exe", $"ThixDock-macOS-arm64-{id}.zip", $"ThixDock-macOS-x64-{id}.zip"];
+    [
+        $"ThixDockSetup-{id}.exe", $"ThixDock-macOS-arm64-{id}.zip", $"ThixDock-macOS-x64-{id}.zip",
+        $"ThixDock-macOS-arm64-{id}.dmg", $"ThixDock-macOS-x64-{id}.dmg",
+    ];
 
     /// <summary>A manifest as the CI writes it (the heredoc of "Write update manifest").</summary>
     private string Manifest(string name, int build, string id)

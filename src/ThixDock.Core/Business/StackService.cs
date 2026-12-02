@@ -395,12 +395,8 @@ internal static class ComposeRunner
     internal static string WslPath(string windowsPath)
     {
         var full = OperatingSystem.IsWindows() ? Path.GetFullPath(windowsPath) : windowsPath;
-        if (full.Length < 3 || !char.IsAsciiLetter(full[0]) || full[1] != ':' || full[2] is not ('\\' or '/'))
-        {
-            throw new BusinessException($"Der Datenordner {full} liegt auf keinem Laufwerk: die ThixDock-Engine (WSL) erreicht nur Ordner auf einem Laufwerk wie C:.");
-        }
-
-        return $"/mnt/{char.ToLowerInvariant(full[0])}{full[2..].Replace('\\', '/')}";
+        return WslPaths.ToWsl(full)
+               ?? throw new BusinessException($"Der Datenordner {full} liegt auf keinem Laufwerk: die ThixDock-Engine (WSL) erreicht nur Ordner auf einem Laufwerk wie C:.");
     }
 
     private static string? DockerProgram() => ProcessRunner.Find("docker",

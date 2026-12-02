@@ -136,7 +136,7 @@ public static partial class ContainerService
             await ImageService.PullAsync(spec.Image, progress, cancellationToken);
         }
 
-        var body = CreateBody(spec);
+        var body = CreateBody(spec, EngineService.Current);
         var id = await EngineService.UseAsync(client => client.CreateContainerAsync(spec.Name, body, cancellationToken), cancellationToken);
         try
         {
@@ -299,9 +299,14 @@ public static partial class ContainerService
         return name;
     }
 
-    /// <summary>The body of "docker create" for a checked spec (the JSON of the Engine API).</summary>
-    internal static JsonObject CreateBody(RunSpec spec)
+    /// <summary>
+    /// The body of "docker create" for a checked spec (the JSON of the Engine API) for <paramref name="engine"/>: on the ThixDock engine of Windows a
+    /// folder of a drive becomes its path in WSL (C:\src → /mnt/c/src), as Docker Desktop does it for its own engine. Every other engine gets the
+    /// folder as it is (Docker Desktop translates it itself, another computer has its own paths).
+    /// </summary>
+    internal static JsonObject CreateBody(RunSpec spec, EngineTarget? engine = null)
     {
+        var translate = SeesDrivesUnderMnt(engine);
         var exposed = new JsonObject();
         var bindings = new JsonObject();
         foreach (var port in spec.Ports)
@@ -316,7 +321,7 @@ public static partial class ContainerService
         var host = new JsonObject
         {
             ["PortBindings"] = bindings,
-            ["Binds"] = new JsonArray(spec.Mounts.Select(mount => (JsonNode)$"{mount.Source}:{mount.Target}{(mount.ReadOnly ? ":ro" : "")}").ToArray()),
+            ["Binds"] = new JsonArray(spec.Mounts.Select(mount => (JsonNode)$"{HostSource(mount, translate)}:{mount.Target}{(mount.ReadOnly ? ":ro" : "")}").ToArray()),
             ["RestartPolicy"] = new JsonObject
             {
                 ["Name"] = spec.Restart switch
@@ -389,8 +394,25 @@ public static partial class ContainerService
         return body;
     }
 
+    /// <summary>
+    /// True for the ThixDock engine of Windows (dockerd in WSL): it sees the drives of Windows under /mnt and takes no "C:\…" in a bind. Not for a
+    /// connection to another computer, Docker Desktop or the ThixDock engine of macOS (Colima mounts the folders of the Mac as they are).
+    /// </summary>
+    internal static bool SeesDrivesUnderMnt(EngineTarget? engine) =>
+        engine is { Source: EngineSource.ThixEngine, Endpoint.Kind: EndpointKind.Wsl };
+
+    /// <summary>The source of a bind as the engine takes it: a drive folder in its WSL path where the engine needs that.</summary>
+    private static string HostSource(MountSpec mount, bool translate) =>
+        translate && mount.Kind == MountKind.Bind && WslPaths.ToWsl(mount.Source) is { } wslPath ? wslPath : mount.Source;
+
     /// <summary>The spec of an existing container ("Als Vorlage speichern", "Duplizieren"): image, ports, variables, volumes … without its name.</summary>
-    public static RunSpec SpecOf(ContainerDetails details) => new()
+    public static RunSpec SpecOf(ContainerDetails details) => SpecOf(details, EngineService.Current);
+
+    /// <summary>
+    /// The spec of a container of <paramref name="engine"/>: on the ThixDock engine of Windows a folder under /mnt/&lt;drive&gt; is shown as the folder
+    /// of Windows again (/mnt/c/src → C:\src), the way it was given.
+    /// </summary>
+    internal static RunSpec SpecOf(ContainerDetails details, EngineTarget? engine) => new()
     {
         Image = details.Info.Image,
         Command = "",
@@ -403,7 +425,7 @@ public static partial class ContainerService
             .Select(mount => new MountSpec
             {
                 Kind = mount.Type == "bind" ? MountKind.Bind : MountKind.Volume,
-                Source = mount.Type == "bind" ? mount.Source : mount.Name,
+                Source = mount.Type == "bind" ? ShownSource(mount.Source, engine) : mount.Name,
                 Target = mount.Destination,
                 ReadOnly = mount.ReadOnly,
             })
@@ -548,12 +570,15 @@ public static partial class ContainerService
         return terminal;
     }
 
+    /// <summary>The source of a bind as the user gave it: on the ThixDock engine of Windows "/mnt/c/src" is "C:\src".</summary>
+    private static string ShownSource(string source, EngineTarget? engine) =>
+        SeesDrivesUnderMnt(engine) && WslPaths.ToWindows(source) is { } windowsPath ? windowsPath : source;
+
     /// <summary>
     /// A folder as Docker takes it in a bind: an absolute path of the engine's computer ("/srv/data"), or a drive path ("C:\data", "C:/data")
-    /// that Docker Desktop translates. Relative paths, "./data" and "~/data" are none.
+    /// that Docker Desktop and the ThixDock engine (<see cref="CreateBody"/>) translate. Relative paths, "./data" and "~/data" are none.
     /// </summary>
-    private static bool IsAbsoluteHostPath(string source) =>
-        source.StartsWith('/') || (source.Length >= 3 && char.IsAsciiLetter(source[0]) && source[1] == ':' && source[2] is '\\' or '/');
+    private static bool IsAbsoluteHostPath(string source) => source.StartsWith('/') || WslPaths.IsDrivePath(source);
 
     /// <summary>Docker's rule for names (RestrictedNamePattern): at least two characters.</summary>
     [GeneratedRegex("^[a-zA-Z0-9][a-zA-Z0-9_.-]+$")]

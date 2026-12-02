@@ -8,6 +8,8 @@ namespace ThixDock.Core.Infrastructure.Docker;
 /// talks to it, like with Docker Desktop. Every connection to the pipe gets its own connection to the engine (WSL, docker system dial-stdio), and
 /// the bytes go both ways until one side closes. When the client only ends its input (piped stdin of "docker exec -i"), the engine's input ends
 /// too and its answer still goes back to the client. Only while the pipe is free (Docker Desktop not running) and the setting is on.
+/// Like Docker Desktop, "docker run -v C:\src:/app" and the binds of compose work: the one request "POST /containers/create" gets the drive paths
+/// of its binds as WSL sees them (C:\src → /mnt/c/src, <see cref="RequestRelay"/>, <see cref="WslPaths"/>); every other byte goes on as it is.
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed class EngineBridge : IDisposable
@@ -83,7 +85,7 @@ internal sealed class EngineBridge : IDisposable
             await using (engine)
             {
                 using var done = CancellationTokenSource.CreateLinkedTokenSource(_stop.Token);
-                var up = CopyAsync(client, engine, done.Token);
+                var up = RequestRelay.RelayAsync(client, engine, WslPaths.TranslateCreateBody, done.Token);
                 var down = CopyAsync(engine, client, done.Token);
                 if (await Task.WhenAny(up, down) == up && await up && client.IsConnected)
                 {

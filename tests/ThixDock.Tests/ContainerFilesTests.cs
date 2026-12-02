@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ThixDock.Controls;
 using ThixDock.Core.Business;
+using ThixDock.Core.Infrastructure;
 using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
 using ThixDock.Pages;
@@ -227,6 +228,8 @@ public sealed class ContainerFilesTests
     public async Task A_helper_left_behind_is_removed_and_never_listed()
     {
         using var data = new TestData();
+        // a helper of no owner counts as left behind only when it is old and does not run (another ThixDock may use a young one)
+        AppClock.Pin(DateTimeOffset.UtcNow.AddDays(-2));
         var leftover = await ContainerService.RunAsync(new RunSpec
         {
             Image = "alpine:3.21",
@@ -234,6 +237,7 @@ public sealed class ContainerFilesTests
             Mounts = [new MountSpec { Source = "mailpit-data", Target = "/v" }],
             Labels = [new EnvironmentVariable(VolumeService.HelperLabel, "true")],
         });
+        AppClock.Pin(null);
         Assert.DoesNotContain(await ContainerService.ListAsync(), container => container.Id == leftover);
         Assert.DoesNotContain("thixdock-helper-left", (await VolumeService.GetAsync("mailpit-data")).Volume.UsedBy);
         Assert.Contains("thixdock-helper-left", DemoEngine.Shared.ContainerNames);
@@ -418,7 +422,10 @@ public sealed class ContainerFilesTests
         var folder = details.MountLinks.Single(link => link.Content is IconLabel { Icon: "folder-open" });
         Assert.Equal(site, ((IconLabel)folder.Content!).Text);
         Click(folder);
-        Assert.Contains(("open", site), data.Actions);
+        // Finder shows a folder chosen in its parent (a bundle is never started); Explorer opens it
+        var shown = (OperatingSystem.IsMacOS() ? "reveal" : "open", site);
+        WaitUntil(window, () => data.Actions.Contains(shown));
+        Assert.Contains(shown, data.Actions);
 
         var volume = details.MountLinks.Single(link => link.Content is IconLabel { Icon: "hard-drive" });
         Click(volume);

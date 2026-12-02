@@ -142,11 +142,11 @@ public sealed class FileBrowserView : UserControl
             if (e.Key == Key.Enter)
             {
                 e.Handled = true;
-                await NavigateAsync(_path.Text ?? "/");
+                await NavigateAsync(TypedPath());
             }
         };
-        _upButton.Click += async (_, _) => await NavigateAsync(ContainerFileService.Parent(_listing?.Path ?? _path.Text ?? "/"));
-        _goButton.Click += async (_, _) => await NavigateAsync(_path.Text ?? "/");
+        _upButton.Click += async (_, _) => await NavigateAsync(ContainerFileService.Parent(_listing?.Path ?? TypedPath()));
+        _goButton.Click += async (_, _) => await NavigateAsync(TypedPath());
         _toolbar.Changed += (_, _) => Show();
         _openButton.Click += async (_, _) =>
         {
@@ -263,7 +263,13 @@ public sealed class FileBrowserView : UserControl
         _loading = null;
     }
 
-    /// <summary>Lists a folder (an older load still running is dropped).</summary>
+    /// <summary>What is typed in the path box, cleaned up (backslashes, "." and ".." of a person's typing).</summary>
+    private string TypedPath() => ContainerFileService.NormalizePath(_path.Text ?? "/");
+
+    /// <summary>
+    /// Lists a folder (an older load still running is dropped). The path is taken as it is – a folder of the list keeps its name exactly, even
+    /// " " or "a\b"; what a person typed comes through <see cref="TypedPath"/>.
+    /// </summary>
     public async Task NavigateAsync(string path)
     {
         if (_source is not { } source)
@@ -273,7 +279,7 @@ public sealed class FileBrowserView : UserControl
 
         _loading?.Cancel();
         var loading = _loading = new CancellationTokenSource();
-        var directory = ContainerFileService.NormalizePath(path);
+        var directory = string.IsNullOrEmpty(path) ? "/" : path;
         _path.Text = directory;
         try
         {

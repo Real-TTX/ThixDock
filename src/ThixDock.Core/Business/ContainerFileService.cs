@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using ThixDock.Core.Infrastructure;
 using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
 using ThixDock.Core.Platform;
@@ -22,13 +23,22 @@ public static class ContainerFileService
     private static readonly TimeSpan ListTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan DeleteTimeout = TimeSpan.FromMinutes(30);
 
-    /// <summary>The script that lists a folder: one line "mode in hex|size|modified (seconds)|name" per entry, hidden ones too; exit 3: no folder.</summary>
-    private const string ListScript = "cd -- \"$1\" || exit 3; stat -c '%f|%s|%Y|%n' -- .[!.]* ..?* * 2>/dev/null; exit 0";
+    /// <summary>
+    /// The script that lists a folder: one line "mode in hex|size|modified (seconds)|name" per entry, hidden ones too. Exit 3: no folder, 4: a
+    /// folder that cannot be read, 127: no stat (the archive has to do). With a find that knows -mindepth, -maxdepth and "-exec … {} +" the
+    /// names go to stat in portions below the limit of a command line (a folder of 100 000 files); without one the shell's patterns do, and a
+    /// stat that cannot start (126, 127) is passed on instead of an empty folder.
+    /// </summary>
+    internal const string ListScript =
+        "cd -- \"$1\" || exit 3; [ -r . ] || exit 4; command -v stat >/dev/null 2>&1 || exit 127; " +
+        "if command -v find >/dev/null 2>&1 && find . -mindepth 0 -maxdepth 0 -exec true {} + >/dev/null 2>&1; then " +
+        "exec find . -mindepth 1 -maxdepth 1 -exec stat -c '%f|%s|%Y|%n' -- {} +; fi; " +
+        "stat -c '%f|%s|%Y|%n' -- .[!.]* ..?* * 2>/dev/null; s=$?; [ $s -ge 126 ] && exit $s; exit 0";
 
     /// <summary>The entries of a folder of a running container (folders first), each marked when it changed since the container was created.</summary>
     public static async Task<FileListing> ListAsync(string containerId, string path, CancellationToken cancellationToken = default)
     {
-        var directory = NormalizePath(path);
+        var directory = EnginePath(path);
         await EnsureRunningAsync(containerId, cancellationToken);
         var changes = await ChangesAsync(containerId, cancellationToken);
         var entries = await ListByShellAsync(containerId, directory, cancellationToken);
@@ -39,21 +49,22 @@ public static class ContainerFileService
     }
 
     /// <summary>Downloads a file (its content) or a folder (a tar archive, gzipped when the name ends in .gz or .tgz) to <paramref name="targetFile"/>.</summary>
-    public static Task DownloadAsync(string containerId, string path, string targetFile, CancellationToken cancellationToken = default) =>
-        DownloadPathAsync(containerId, NormalizePath(path), targetFile, cancellationToken);
+    public static async Task DownloadAsync(string containerId, string path, string targetFile, CancellationToken cancellationToken = default) =>
+        await DownloadPathAsync(containerId, EnginePath(path), targetFile, cancellationToken);
 
     /// <summary>A small text file (up to <see cref="MaxTextSize"/>) to read.</summary>
     public static async Task<string> ReadTextAsync(string containerId, string path, CancellationToken cancellationToken = default)
     {
+        path = EnginePath(path);
         await EnsureRunningAsync(containerId, cancellationToken);
-        return await ReadTextPathAsync(containerId, NormalizePath(path), cancellationToken);
+        return await ReadTextPathAsync(containerId, path, cancellationToken);
     }
 
     /// <summary>Copies files and folders of this computer into the folder <paramref name="directory"/> of the container (same names are replaced).</summary>
     public static async Task UploadAsync(string containerId, string directory, IReadOnlyList<string> localPaths, CancellationToken cancellationToken = default)
     {
         AccessGuard.EnsureWritable();
-        directory = NormalizePath(directory);
+        directory = EnginePath(directory);
         if (localPaths.Count == 0)
         {
             throw new BusinessException("Bitte zuerst Dateien wählen.");
@@ -73,7 +84,7 @@ public static class ContainerFileService
     public static async Task DeleteAsync(string containerId, string path, CancellationToken cancellationToken = default)
     {
         AccessGuard.EnsureWritable();
-        path = NormalizePath(path);
+        path = EnginePath(path);
         if (path == "/")
         {
             throw new BusinessException("Das Wurzelverzeichnis lässt sich nicht löschen.");
@@ -105,14 +116,33 @@ public static class ContainerFileService
             return null;
         }
 
-        return Directory.Exists(path) || File.Exists(path) ? path : null;
+        return Exists(path) ? path : null;
     }
+
+    /// <summary>
+    /// <see cref="HostPathOf"/> of every mount, in their order, away from the caller's thread: a drive of the network that is gone (VPN off) lets
+    /// the check of a folder wait many seconds, and the details page must not freeze meanwhile.
+    /// </summary>
+    public static Task<IReadOnlyList<string?>> HostPathsAsync(IReadOnlyList<ContainerMount> mounts) =>
+        Task.Run(() => (IReadOnlyList<string?>)mounts.Select(HostPathOf).ToList());
 
     /// <summary>Opens the folder of a bind mount in Explorer or Finder (a file: the folder around it with the file chosen).</summary>
     public static void OpenHostPath(ContainerMount mount)
     {
         var path = HostPathOf(mount) ?? throw new BusinessException($"{mount.Source} gibt es auf diesem Computer nicht.");
-        if (Directory.Exists(path))
+        ShowHostPath(path, Directory.Exists(path), OperatingSystem.IsMacOS());
+    }
+
+    /// <summary><see cref="OpenHostPath"/> away from the caller's thread (the folder is checked again: its drive may be gone meanwhile).</summary>
+    public static Task OpenHostPathAsync(ContainerMount mount) => Task.Run(() => OpenHostPath(mount));
+
+    /// <summary>
+    /// A folder opens in Explorer; on macOS Finder shows it chosen in its parent (open -R): a plain "open" of a folder that is a bundle
+    /// (Tool.app, a .workflow) would start it. A file: the folder around it with the file chosen.
+    /// </summary>
+    internal static void ShowHostPath(string path, bool isDirectory, bool macOS)
+    {
+        if (isDirectory && !macOS)
         {
             FileSystemActions.Open(path);
         }
@@ -121,6 +151,11 @@ public static class ContainerFileService
             FileSystemActions.Reveal(path);
         }
     }
+
+    /// <summary>Tests see which paths are checked on which thread.</summary>
+    internal static Func<string, bool>? ExistsForTests { get; set; }
+
+    private static bool Exists(string path) => ExistsForTests is { } test ? test(path) : Directory.Exists(path) || File.Exists(path);
 
     /// <summary>The path of this computer for a source of a bind as the engine shows it (null: none of this computer).</summary>
     internal static string? LocalPathOf(string source)
@@ -162,7 +197,10 @@ public static class ContainerFileService
 
     // ---- Paths ----------------------------------------------------------------------------------------------------------
 
-    /// <summary>A path of the container as "/a/b": slashes, no "." or "..", no slash at the end; empty is "/".</summary>
+    /// <summary>
+    /// A path a person typed (the path box of the browser) as "/a/b": backslashes are slashes, "." and ".." are resolved, no slash at the end;
+    /// empty is "/". Never for a path built from the names the engine lists: Linux allows a name " " or "a\..".
+    /// </summary>
     public static string NormalizePath(string path)
     {
         var parts = new List<string>();
@@ -188,15 +226,31 @@ public static class ContainerFileService
         return "/" + string.Join('/', parts);
     }
 
-    /// <summary>The folder a path is in ("/" stays "/").</summary>
-    public static string Parent(string path)
+    /// <summary>
+    /// A path of an entry or a listing (built from the engine's names) as it is: only "/" separates, empty segments go, nothing is trimmed and a
+    /// backslash stays part of a name; "." and ".." are refused instead of resolved (a delete must never reach the folder above).
+    /// </summary>
+    public static string EnginePath(string path)
     {
-        path = NormalizePath(path);
-        var slash = path.LastIndexOf('/');
-        return slash <= 0 ? "/" : path[..slash];
+        var parts = (path ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Any(part => part is "." or ".."))
+        {
+            throw new BusinessException($"Der Pfad {path} enthält „.“ oder „..“ – öffne den Ordner über die Liste oder gib ihn ohne sie ein.");
+        }
+
+        return "/" + string.Join('/', parts);
     }
 
-    public static string Combine(string directory, string name) => NormalizePath(directory.TrimEnd('/') + "/" + name);
+    /// <summary>The folder a path is in ("/" stays "/"); the names are kept as they are.</summary>
+    public static string Parent(string path)
+    {
+        var trimmed = (path ?? "").TrimEnd('/');
+        var slash = trimmed.LastIndexOf('/');
+        return slash <= 0 ? "/" : trimmed[..slash];
+    }
+
+    /// <summary>The path of an entry <paramref name="name"/> (a name of the engine, never with a "/") in <paramref name="directory"/>: put together as it is.</summary>
+    public static string Combine(string directory, string name) => directory.TrimEnd('/') + "/" + name;
 
     // ---- Shared with the volumes --------------------------------------------------------------------------------------------
 
@@ -214,9 +268,8 @@ public static class ContainerFileService
             throw new BusinessException($"{path} ist eine Verknüpfung{(stat.LinkTarget.Length > 0 ? $" auf {stat.LinkTarget}" : "")} – lade ihr Ziel herunter.");
         }
 
-        try
+        await WriteLocalFileAsync(targetFile, async target =>
         {
-            await using var target = File.Create(targetFile);
             if (stat.Kind == FileKind.Directory)
             {
                 var gzip = targetFile.EndsWith(".gz", StringComparison.OrdinalIgnoreCase) || targetFile.EndsWith(".tgz", StringComparison.OrdinalIgnoreCase);
@@ -232,18 +285,45 @@ public static class ContainerFileService
             {
                 throw new BusinessException($"{path} ist keine Datei, die sich herunterladen lässt.");
             }
-        }
-        catch (Exception exception) when (exception is not BusinessException and (IOException or UnauthorizedAccessException))
+        });
+    }
+
+    /// <summary>
+    /// Writes a file of this computer through <paramref name="write"/>: into a temporary file beside it, which replaces
+    /// <paramref name="targetFile"/> only when everything arrived – a failure (the engine, the helper, a full disk) keeps the file that was there
+    /// and leaves no half one. A write error of this computer is "… lässt sich nicht schreiben", never "the engine does not answer".
+    /// </summary>
+    internal static async Task WriteLocalFileAsync(string targetFile, Func<Stream, Task> write)
+    {
+        var temporary = targetFile + PartSuffix;
+        try
         {
-            TryDelete(targetFile);
+            await using (var file = File.Create(temporary))
+            {
+                await write(new LocalWriteStream(file));
+            }
+
+            File.Move(temporary, targetFile, overwrite: true);
+        }
+        catch (LocalWriteException exception)
+        {
+            TryDelete(temporary);
+            throw new BusinessException($"{targetFile} lässt sich nicht schreiben: {exception.Message}");
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            TryDelete(temporary);
             throw new BusinessException($"{targetFile} lässt sich nicht schreiben: {exception.Message}");
         }
         catch
         {
-            TryDelete(targetFile);
+            TryDelete(temporary);
             throw;
         }
     }
+
+    /// <summary>The ending of the temporary file of a download or an export while it is written.</summary>
+    internal const string PartSuffix = ".thixdock-part";
 
     internal static async Task<string> ReadTextPathAsync(string containerId, string path, CancellationToken cancellationToken)
     {
@@ -324,6 +404,15 @@ public static class ContainerFileService
             return null;
         }
 
+        return ReadListing(result, directory);
+    }
+
+    /// <summary>
+    /// What <see cref="ListScript"/> answered: the entries, null when the archive has to do (no shell, no stat, a stat that could not start), or
+    /// a BusinessException – never an empty folder for a failure.
+    /// </summary>
+    internal static List<FileEntry>? ReadListing(ExecOutput result, string directory)
+    {
         if (IsMissingProgram(result))
         {
             return null;
@@ -334,7 +423,12 @@ public static class ContainerFileService
             throw new BusinessException($"{directory} ist kein Ordner oder lässt sich nicht lesen.");
         }
 
-        if (result.ExitCode != 0)
+        if (result.ExitCode == 4)
+        {
+            throw new BusinessException($"Der Ordner {directory} lässt sich nicht lesen: keine Leserechte für den Benutzer des Containers.");
+        }
+
+        if (result.ExitCode != 0 && !OnlyVanished(result))
         {
             throw new BusinessException($"Der Ordner {directory} lässt sich nicht lesen: {FirstLine(result.Error, $"Code {result.ExitCode}")}");
         }
@@ -342,13 +436,29 @@ public static class ContainerFileService
         return ParseListing(result.Output, directory);
     }
 
-    /// <summary>The lines of <see cref="ListScript"/> as entries ("41ed|4096|1764512345|conf.d").</summary>
+    /// <summary>
+    /// stat found some entries no more (a busy folder: sessions, caches – deleted between find and stat): the others are the listing. Any other
+    /// failure of stat is an error, never an empty folder.
+    /// </summary>
+    private static bool OnlyVanished(ExecOutput result)
+    {
+        var errors = result.Error.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return result.ExitCode == 1 && result.Output.Length > 0 && errors.Length > 0
+               && errors.All(line => line.Contains("No such file or directory", StringComparison.OrdinalIgnoreCase));
+    }
+
+    /// <summary>The lines of <see cref="ListScript"/> as entries ("41ed|4096|1764512345|conf.d"; find writes "./conf.d").</summary>
     internal static List<FileEntry> ParseListing(string output, string directory)
     {
         var entries = new List<FileEntry>();
         foreach (var line in output.Split('\n'))
         {
             var parts = line.TrimEnd('\r').Split('|', 4);
+            if (parts.Length == 4 && parts[3].StartsWith("./", StringComparison.Ordinal))
+            {
+                parts[3] = parts[3][2..];
+            }
+
             if (parts.Length < 4 || parts[3] is "" or "." or ".." || parts[3].Contains('/', StringComparison.Ordinal)
                 || !uint.TryParse(parts[0], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var mode))
             {

@@ -62,6 +62,9 @@ internal sealed partial class DemoEngine : IDockerTransport
     /// <summary>The query of the last build (POST /build: t, dockerfile, target, platform, buildargs, labels, pull, nocache, version …), decoded (tests).</summary>
     public IReadOnlyDictionary<string, string>? LastBuild { get; private set; }
 
+    /// <summary>While set, "wait for a container" answers only when it completes (a long copy of a helper, tests).</summary>
+    public TaskCompletionSource? HoldWaitForTests { get; set; }
+
     public HttpMessageHandler CreateHandler() => new DemoHandler(this);
 
     public Task<Stream> ConnectAsync(CancellationToken cancellationToken) => Task.FromResult<Stream>(new DemoShellStream(this));
@@ -267,6 +270,11 @@ internal sealed partial class DemoEngine : IDockerTransport
             await MeasureAsync(cancellationToken);
         }
 
+        if (post && parts is ["containers", _, "wait"] && HoldWaitForTests is { } hold)
+        {
+            await hold.Task.WaitAsync(cancellationToken);
+        }
+
         lock (_gate)
         {
             switch (parts)
@@ -289,7 +297,7 @@ internal sealed partial class DemoEngine : IDockerTransport
                 case ["containers", "create"] when post:
                     return CreateContainer(query["name"] ?? "", body);
                 case ["containers", "prune"] when post:
-                    return PruneContainers();
+                    return PruneContainers(query["filters"]);
                 case ["containers", var id, "json"] when get:
                     return Find(id) is { } inspected ? Json(inspected.Inspect(this)) : NoSuchContainer(id);
                 case ["containers", var id, "logs"] when get:
@@ -641,9 +649,13 @@ internal sealed partial class DemoEngine : IDockerTransport
         return Json(new JsonObject { ["Id"] = container.Id, ["Warnings"] = new JsonArray() }, HttpStatusCode.Created);
     }
 
-    private HttpResponseMessage PruneContainers()
+    /// <summary>docker container prune; the filter "label!" (key=value) keeps the containers with that label.</summary>
+    private HttpResponseMessage PruneContainers(string? filters)
     {
-        var stopped = _containers.Where(container => container.State is "exited" or "created" or "dead").ToList();
+        var kept = (filters is { Length: > 0 } ? JsonNode.Parse(filters)?["label!"] as JsonArray : null)?.Select(node => node?.GetValue<string>() ?? "").ToList() ?? [];
+        var stopped = _containers.Where(container => container.State is "exited" or "created" or "dead"
+                                                     && !kept.Any(label => label.Split('=', 2) is var pair && container.Labels.TryGetValue(pair[0], out var value)
+                                                                                                              && (pair.Length == 1 || value == pair[1]))).ToList();
         foreach (var container in stopped)
         {
             _containers.Remove(container);

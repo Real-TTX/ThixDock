@@ -188,9 +188,14 @@ internal sealed partial class DockerClient
         return document.RootElement.Str("Id");
     }
 
+    /// <summary>
+    /// docker container prune: every stopped container but the helpers of ThixDock (label thixdock.helper=true) – a helper is created and never
+    /// started while a volume is read, and its owner (perhaps another ThixDock) removes it.
+    /// </summary>
     public async Task<PruneResult> PruneContainersAsync(CancellationToken cancellationToken)
     {
-        using var document = await SendJsonAsync(HttpMethod.Post, "containers/prune", null, cancellationToken, TimeSpan.FromMinutes(5));
+        var filters = Escape("""{"label!":["thixdock.helper=true"]}""");
+        using var document = await SendJsonAsync(HttpMethod.Post, $"containers/prune?filters={filters}", null, cancellationToken, TimeSpan.FromMinutes(5));
         return new PruneResult(document.RootElement.Arr("ContainersDeleted").Count(), document.RootElement.Long("SpaceReclaimed"));
     }
 

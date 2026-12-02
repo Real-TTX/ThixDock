@@ -9,7 +9,8 @@ namespace ThixDock.Core.Business;
 /// The data in a volume: browse and download, export to a .tar.gz, import a tar or tar.gz, clone into a new volume, empty. Docker has no call for
 /// the files of a volume, so a helper container does it: busybox with the volume mounted, labelled <see cref="HelperLabel"/>, never in the lists.
 /// Browse, download, export and import only create it (the archive calls work on a container that never ran); clone and empty start it once.
-/// It is always removed afterwards, and helpers left behind (ThixDock ended meanwhile) are removed before the next one is created. Every call
+/// It is always removed afterwards, and helpers left behind (ThixDock ended meanwhile) are removed before the next one is created – each helper
+/// carries its owner (<see cref="HelperOwnerLabel"/>), so one another ThixDock on the same engine uses is never taken. Every call
 /// checks <see cref="AccessGuard.EnsureWritable"/> first: a helper is a container created on the engine.
 /// </summary>
 public static partial class VolumeService
@@ -27,6 +28,15 @@ public static partial class VolumeService
     private static readonly HashSet<string> ActiveHelpers = new(StringComparer.Ordinal);
     private static readonly TimeSpan HelperRunTimeout = TimeSpan.FromHours(2);
 
+    /// <summary>The label with the ThixDock (this process: <see cref="InstanceId"/>) a helper belongs to.</summary>
+    public const string HelperOwnerLabel = "thixdock.helper.owner";
+
+    /// <summary>This ThixDock among others on the same engine.</summary>
+    internal static readonly string InstanceId = Guid.NewGuid().ToString("N");
+
+    /// <summary>How old a helper of another ThixDock must be before it counts as left behind (far longer than any export or copy).</summary>
+    internal static readonly TimeSpan ForeignHelperGrace = TimeSpan.FromHours(24);
+
     /// <summary>Whether a container is a helper of ThixDock (the lists leave them out).</summary>
     public static bool IsHelper(ContainerInfo container) => container.Labels.TryGetValue(HelperLabel, out var value) && value == "true";
 
@@ -34,7 +44,7 @@ public static partial class VolumeService
     public static async Task<FileListing> ListFilesAsync(string volume, string path, CancellationToken cancellationToken = default)
     {
         AccessGuard.EnsureWritable();
-        var directory = ContainerFileService.NormalizePath(path);
+        var directory = ContainerFileService.EnginePath(path);
         await EnsureExistsAsync(volume, cancellationToken);
         var entries = await WithHelperAsync([$"{volume}:{HelperRoot}:ro"], ["true"], start: false,
             helper => ContainerFileService.ListByArchiveAsync(helper, InHelper(directory), cancellationToken, directory), cancellationToken);
@@ -46,7 +56,7 @@ public static partial class VolumeService
     {
         AccessGuard.EnsureWritable();
         await EnsureExistsAsync(volume, cancellationToken);
-        var inHelper = InHelper(ContainerFileService.NormalizePath(path));
+        var inHelper = InHelper(ContainerFileService.EnginePath(path));
         await WithHelperAsync([$"{volume}:{HelperRoot}:ro"], ["true"], start: false, async helper =>
         {
             await ContainerFileService.DownloadPathAsync(helper, inHelper, targetFile, cancellationToken);
@@ -59,7 +69,7 @@ public static partial class VolumeService
     {
         AccessGuard.EnsureWritable();
         await EnsureExistsAsync(volume, cancellationToken);
-        var inHelper = InHelper(ContainerFileService.NormalizePath(path));
+        var inHelper = InHelper(ContainerFileService.EnginePath(path));
         return await WithHelperAsync([$"{volume}:{HelperRoot}:ro"], ["true"], start: false,
             helper => ContainerFileService.ReadTextPathAsync(helper, inHelper, cancellationToken), cancellationToken);
     }
@@ -74,26 +84,13 @@ public static partial class VolumeService
         }
 
         await EnsureExistsAsync(volume, cancellationToken);
-        try
+        await WithHelperAsync([$"{volume}:{HelperRoot}:ro"], ["true"], start: false, async helper =>
         {
-            await WithHelperAsync([$"{volume}:{HelperRoot}:ro"], ["true"], start: false, async helper =>
-            {
-                await using var target = File.Create(targetFile);
-                await EngineService.UseAsync(client => client.GetArchiveAsync(helper, HelperRoot, (tar, token) => TarFiles.RebaseAsync(tar, target, gzip: true, token),
-                    cancellationToken), cancellationToken);
-                return true;
-            }, cancellationToken);
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            TryDelete(targetFile);
-            throw new BusinessException($"{targetFile} lässt sich nicht schreiben: {exception.Message}");
-        }
-        catch
-        {
-            TryDelete(targetFile);
-            throw;
-        }
+            // a temporary file replaces the target only at the end: a failure keeps the export that was there
+            await ContainerFileService.WriteLocalFileAsync(targetFile, target => EngineService.UseAsync(client =>
+                client.GetArchiveAsync(helper, HelperRoot, (tar, token) => TarFiles.RebaseAsync(tar, target, gzip: true, token), cancellationToken), cancellationToken));
+            return true;
+        }, cancellationToken);
     }
 
     /// <summary>Unpacks a tar or tar.gz of this computer into the volume (files of the same name are replaced, the rest stays).</summary>
@@ -195,7 +192,7 @@ public static partial class VolumeService
             {
                 ["Image"] = HelperImage,
                 ["Cmd"] = new JsonArray(command.Select(part => (JsonNode)part).ToArray()),
-                ["Labels"] = new JsonObject { [HelperLabel] = "true" },
+                ["Labels"] = new JsonObject { [HelperLabel] = "true", [HelperOwnerLabel] = InstanceId },
                 ["NetworkDisabled"] = true,
                 ["HostConfig"] = new JsonObject
                 {
@@ -237,18 +234,22 @@ public static partial class VolumeService
         }
     }
 
-    /// <summary>The helpers of an earlier run (ThixDock ended while one existed): every labelled container that is not in use here.</summary>
+    /// <summary>The helpers of an earlier run (ThixDock ended while one existed) – never one in use here or by another ThixDock (see <see cref="IsLeftover"/>).</summary>
     private static async Task RemoveLeftoverHelpersAsync(CancellationToken cancellationToken)
     {
         var containers = await EngineService.UseAsync(client => client.ListContainersAsync(cancellationToken), cancellationToken);
+        var now = AppClock.UtcNow;
         foreach (var container in containers.Where(IsHelper))
         {
+            bool active;
             lock (ActiveHelpers)
             {
-                if (ActiveHelpers.Contains(container.Id))
-                {
-                    continue;
-                }
+                active = ActiveHelpers.Contains(container.Id);
+            }
+
+            if (!IsLeftover(container, active, now))
+            {
+                continue;
             }
 
             try
@@ -283,14 +284,19 @@ public static partial class VolumeService
         }
     }
 
-    private static void TryDelete(string path)
+    /// <summary>
+    /// Whether a helper was left behind: one of this ThixDock that no call uses any more, or – another ThixDock on the same engine (a second
+    /// computer, an own data folder) may use its helpers for hours (an export, a clone) – one of another or of no owner that does not run and
+    /// is older than <see cref="ForeignHelperGrace"/>.
+    /// </summary>
+    internal static bool IsLeftover(ContainerInfo helper, bool activeHere, DateTimeOffset now)
     {
-        try
+        if (helper.Labels.GetValueOrDefault(HelperOwnerLabel) == InstanceId)
         {
-            File.Delete(path);
+            return !activeHere;
         }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-        }
+
+        var running = helper.State is ContainerState.Running or ContainerState.Paused or ContainerState.Restarting;
+        return !running && now - helper.Created > ForeignHelperGrace;
     }
 }

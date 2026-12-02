@@ -543,9 +543,9 @@ public static class ThixEngineService
                 return;
             }
 
-            if (_daemon is { HasExited: true } ended)
+            if ((_daemon is { HasExited: true } ended ? ended.ExitCode : _daemonExitForTests) is { } exitCode)
             {
-                SetState(ThixEngineState.Failed, $"dockerd hat sich beendet (Code {ended.ExitCode}). Details im Protokoll der Engine ({EngineLogFile}).");
+                SetState(ThixEngineState.Failed, $"dockerd hat sich beendet (Code {exitCode}). Details im Protokoll der Engine ({EngineLogFile}).");
                 throw new BusinessException(_message);
             }
 
@@ -568,7 +568,9 @@ public static class ThixEngineService
         string[] arguments = ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", Script(StartScript), "sh", EngineLogFileInWsl()];
         if (ProcessRunner.ForTests is { } fake)
         {
-            fake(wsl, arguments);
+            // tests: a start the fake fails is a dockerd that ended at once
+            var result = fake(wsl, arguments);
+            _daemonExitForTests = result.Succeeded ? null : result.ExitCode;
             return;
         }
 
@@ -924,14 +926,23 @@ public static class ThixEngineService
 
     /// <summary>
     /// Writes the configuration (standard input) beside the old one, lets dockerd check it (--validate: unknown keys, wrong values) and only then
-    /// puts it in place – a configuration dockerd would not start with never replaces the one that works.
+    /// puts it in place – a configuration --validate refuses never replaces the one that works. The one before is kept as daemon.json.bak (none
+    /// when there was no file): --validate does not set up storage drivers, networks or TLS files, so a configuration may still keep dockerd from
+    /// starting – then <see cref="RestoreConfigScript"/> puts the one before back.
     /// </summary>
     internal const string WriteConfigScript = """
         set -e
         mkdir -p /etc/docker
         cat > /etc/docker/daemon.json.new
         if ! dockerd --validate --config-file /etc/docker/daemon.json.new; then rm -f /etc/docker/daemon.json.new; exit 3; fi
+        if [ -f /etc/docker/daemon.json ]; then cp -p /etc/docker/daemon.json /etc/docker/daemon.json.bak; else rm -f /etc/docker/daemon.json.bak; fi
         mv /etc/docker/daemon.json.new /etc/docker/daemon.json
+        """;
+
+    /// <summary>The configuration before the last write back in place (no backup: there was no file before, so there is none again).</summary>
+    internal const string RestoreConfigScript = """
+        set -e
+        if [ -f /etc/docker/daemon.json.bak ]; then mv -f /etc/docker/daemon.json.bak /etc/docker/daemon.json; else rm -f /etc/docker/daemon.json; fi
         """;
 
     /// <summary>The configuration of dockerd as it is in the distribution.</summary>
@@ -986,7 +997,8 @@ public static class ThixEngineService
 
     /// <summary>
     /// Writes the configuration (dockerd checks it first) and restarts a running engine in order, so it applies; a stopped engine reads it at its next
-    /// start. Returns whether the engine was restarted. Policy: as a restart (<see cref="AccessPolicy.EnsureEngineStartStopAllowed"/>).
+    /// start. When dockerd does not come up with it, the configuration before goes back in place and the engine starts with that one (the error says
+    /// so). Returns whether the engine was restarted. Policy: as a restart (<see cref="AccessPolicy.EnsureEngineStartStopAllowed"/>).
     /// </summary>
     public static async Task<bool> WriteDaemonConfigAsync(string text, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
     {
@@ -1012,8 +1024,47 @@ public static class ThixEngineService
             return false;
         }
 
-        await RestartCoreAsync(progress, cancellationToken);
+        try
+        {
+            await RestartCoreAsync(progress, cancellationToken);
+        }
+        catch (BusinessException exception) when (State == ThixEngineState.Failed)
+        {
+            await RestoreDaemonConfigAsync(exception, progress);
+        }
+
         return true;
+    }
+
+    /// <summary>
+    /// dockerd did not come up with the new configuration: the one before goes back (daemon.json.bak) and the engine starts with it. Always ends in a
+    /// <see cref="BusinessException"/> at the editor – the configuration in it was not taken.
+    /// </summary>
+    private static async Task RestoreDaemonConfigAsync(BusinessException failure, IProgress<string>? progress)
+    {
+        const string field = "DaemonConfig";
+        Log.Warning($"ThixDock engine: dockerd did not start with the new daemon.json ({failure.Message}); the one before is restored");
+        progress?.Report("dockerd startet mit der neuen Konfiguration nicht – ThixDock stellt die vorige wieder her …");
+        var restore = await ProcessRunner.RunAsync(WslPath() ?? "wsl.exe", ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", Script(RestoreConfigScript)],
+            cancellationToken: CancellationToken.None);
+        if (!restore.Succeeded)
+        {
+            throw new BusinessException($"dockerd startet mit der neuen Konfiguration nicht ({failure.Message}), und die vorige ließ sich nicht wiederherstellen: " +
+                                        $"{restore.Message}. Sie liegt in {DaemonConfigPath}.bak.", field);
+        }
+
+        try
+        {
+            await StartCoreAsync(progress, CancellationToken.None);
+        }
+        catch (BusinessException again)
+        {
+            throw new BusinessException($"dockerd startet mit der neuen Konfiguration nicht ({failure.Message}). Die vorige ist wiederhergestellt, aber auch mit ihr " +
+                                        $"startet die Engine nicht: {again.Message}", field);
+        }
+
+        throw new BusinessException($"dockerd startet mit dieser Konfiguration nicht ({failure.Message}) – ThixDock hat die vorige wiederhergestellt, die Engine " +
+                                    "läuft wieder damit.", field);
     }
 
     private static void EnsureDaemonConfigEditable()
@@ -1151,8 +1202,12 @@ public static class ThixEngineService
 
         _state = state ?? ThixEngineState.Unsupported;
         _answersForTests = state is null ? null : false;
+        _daemonExitForTests = null;
         _daemon = null;
     }
+
+    /// <summary>Tests: the exit code of a faked dockerd start that failed (null: it runs).</summary>
+    private static int? _daemonExitForTests;
 
     /// <summary>Tests: whether the engine answers a ping (set after <see cref="UseStateForTests"/>).</summary>
     internal static bool AnswersForTests

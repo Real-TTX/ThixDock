@@ -162,12 +162,28 @@ public static class InstallerOptions
     /// <summary>
     /// macOS has no setup (the bundle is dragged into "Programme"): the first start of an installed bundle applies the defaults of
     /// installer.json once, as the Windows setup does. Started from the disk image or from a translocated copy it waits for the start
-    /// from "Programme".
+    /// from "Programme" – and the settings that run begins never count as an earlier installation.
     /// </summary>
     public static void ApplyOnFirstStart(string executable, Action<string> log)
     {
-        if (!OperatingSystem.IsMacOS() || MacAppBundle.BundleOf(executable) is not { } bundle || !MacAppBundle.IsInstalledLocation(bundle))
+        if (OperatingSystem.IsMacOS())
         {
+            ApplyOnFirstStartOfBundle(executable, log);
+        }
+    }
+
+    /// <summary>The first start of the bundle <paramref name="executable"/> runs from (macOS; tests call it on every system).</summary>
+    internal static void ApplyOnFirstStartOfBundle(string executable, Action<string> log)
+    {
+        if (MacAppBundle.BundleOf(executable) is not { } bundle)
+        {
+            return;
+        }
+
+        if (!MacAppBundle.IsInstalledLocation(bundle))
+        {
+            // a try from the disk image: what it saves (window size, menu, engine) is no reason to skip the defaults later
+            SettingsService.RememberTrialRun();
             return;
         }
 
@@ -175,8 +191,8 @@ public static class InstallerOptions
     }
 
     /// <summary>
-    /// The defaults of installer.json, once per computer: a ThixDock that has run here before (its settings exist) keeps what the user
-    /// chose since, and only remembers that the options are set.
+    /// The defaults of installer.json, once per computer: a ThixDock that has run here before (its settings exist, and not only from a try
+    /// out of the disk image) keeps what the user chose since, and only remembers that the options are set.
     /// </summary>
     internal static void ApplyDefaultsOnce(string executable, Action<string> log)
     {
@@ -185,7 +201,7 @@ public static class InstallerOptions
             return;
         }
 
-        if (SettingsService.HasSavedSettings)
+        if (SettingsService.HasSavedSettings && !SettingsService.Get().CreatedByTrialRun)
         {
             SettingsService.RememberInstallOptionsApplied();
             return;

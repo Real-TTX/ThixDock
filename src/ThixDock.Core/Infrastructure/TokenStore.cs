@@ -108,12 +108,38 @@ internal static class TokenStore
     private static string Unprotect(byte[] data) =>
         Encoding.UTF8.GetString(ProtectedData.Unprotect(data, Entropy, DataProtectionScope.CurrentUser));
 
-    /// <summary>The line "security -i" reads from its input to store <paramref name="secret"/> in the Keychain (replacing an older one).</summary>
-    internal static string KeychainAddCommand(string account, string secret) =>
-        $"add-generic-password -U -a {QuoteForSecurity(account)} -s {QuoteForSecurity(KeychainService)} -w {QuoteForSecurity(secret)}";
+    /// <summary>
+    /// The line "security -i" reads from its input to store <paramref name="secret"/> in the Keychain (replacing an older one). The secret goes
+    /// hex-encoded (-X): only 0-9 and a-f, nothing in it can end the word or the line. A value with a control character (a line break would start
+    /// a second security command) is refused – the account here, the secret too, as the Keychain would not give it back the same.
+    /// </summary>
+    internal static string KeychainAddCommand(string account, string secret)
+    {
+        EnsureNoControlCharacters(secret);
+        return $"add-generic-password -U -a {QuoteForSecurity(account)} -s {QuoteForSecurity(KeychainService)} -X {Convert.ToHexStringLower(Encoding.UTF8.GetBytes(secret))}";
+    }
 
-    /// <summary>A word of a "security -i" line: in double quotes, a backslash and a double quote escaped with a backslash.</summary>
-    internal static string QuoteForSecurity(string value) => "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    /// <summary>
+    /// A word of a "security -i" line: in double quotes, a backslash and a double quote escaped with a backslash. A control character (line
+    /// break, NUL, …) is refused: the line parser of security cannot carry it.
+    /// </summary>
+    internal static string QuoteForSecurity(string value)
+    {
+        EnsureNoControlCharacters(value);
+        return "\"" + value.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"";
+    }
+
+    /// <summary>True when <paramref name="value"/> holds a control character (line break, tab, NUL, …).</summary>
+    internal static bool HasControlCharacters(string value) => value.Any(char.IsControl);
+
+    private static void EnsureNoControlCharacters(string value)
+    {
+        if (HasControlCharacters(value))
+        {
+            // never the value itself in the message: it may be the secret
+            throw new InvalidOperationException("The value cannot be stored in the Keychain (it contains a line break or another control character).");
+        }
+    }
 
     /// <summary>
     /// Runs one command of "security" in its interactive mode: the command (with the secret) goes through the standard input, so it never shows

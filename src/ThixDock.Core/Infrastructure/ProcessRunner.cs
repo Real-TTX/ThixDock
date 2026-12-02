@@ -25,11 +25,15 @@ internal static class ProcessRunner
     /// <summary>Tests: answers instead of real programs (file, arguments → result).</summary>
     internal static Func<string, IReadOnlyList<string>, ProcessResult>? ForTests { get; set; }
 
+    /// <summary>Tests: sees what a faked program would have got on its standard input.</summary>
+    internal static Action<string?>? StandardInputForTests { get; set; }
+
     public static async Task<ProcessResult> RunAsync(string fileName, IReadOnlyList<string> arguments, Action<string>? onLine = null, string? standardInput = null,
         IReadOnlyDictionary<string, string>? environment = null, string? workingDirectory = null, CancellationToken cancellationToken = default)
     {
         if (ForTests is { } fake)
         {
+            StandardInputForTests?.Invoke(standardInput);
             var result = fake(fileName, arguments);
             foreach (var line in result.Output.Split('\n', StringSplitOptions.RemoveEmptyEntries))
             {

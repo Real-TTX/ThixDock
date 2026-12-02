@@ -12,7 +12,7 @@ namespace ThixDock.Core.Business;
 /// The published ThixDock.exe is the setup: started from anywhere else it copies itself to
 /// %LocalAppData%\Programs\ThixDock (per user, no administrator rights), creates the Start menu entry, the entry in
 /// "Installierte Apps" and – as the install options say (InstallerOptions, SETUP-08) – the autostart, a desktop shortcut
-/// and automatic updates. "--uninstall" removes every one of them.
+/// and automatic updates. "--uninstall" removes every one of them, and the docker programs ThixDock set up (DockerToolsService).
 /// User data (%LocalAppData%\ThixDock: history, settings) stays unless the user explicitly deletes it while uninstalling.
 /// </summary>
 [SupportedOSPlatform("windows")]
@@ -120,6 +120,9 @@ public static class InstallService
         log("Verknüpfungen entfernt");
         Registry.CurrentUser.DeleteSubKeyTree(UninstallKeyPath, throwOnMissingSubKey: false);
         log("Eintrag unter „Installierte Apps“ entfernt");
+
+        // the docker programs ThixDock set up (Einstellungen › Engine): out of the PATH, their files gone – before the program folder with the record
+        DockerToolsService.RemoveInstalled(log);
 
         if (deleteUserData)
         {

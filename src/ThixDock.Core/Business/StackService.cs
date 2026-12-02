@@ -382,7 +382,7 @@ internal static class ComposeRunner
 
         if (docker is null)
         {
-            throw new BusinessException("Für Stacks auf dieser Engine braucht es das Programm docker mit compose auf diesem Computer (z. B. aus Docker Desktop oder „winget install Docker.DockerCLI“).");
+            throw new BusinessException("Für Stacks auf dieser Engine braucht es das Programm docker mit compose auf diesem Computer (Einstellungen › Engine › „docker-Programme einrichten …“).");
         }
 
         return (docker, ["compose", "-f", composeFile, .. command]);
@@ -399,7 +399,9 @@ internal static class ComposeRunner
                ?? throw new BusinessException($"Der Datenordner {full} liegt auf keinem Laufwerk: die ThixDock-Engine (WSL) erreicht nur Ordner auf einem Laufwerk wie C:.");
     }
 
+    /// <summary>The docker program: the one ThixDock set up (it is in the user PATH only for programs started after that), Docker Desktop's, Homebrew's.</summary>
     private static string? DockerProgram() => ProcessRunner.Find("docker",
+        OperatingSystem.IsWindows() ? DockerToolsService.InstalledDocker : "/opt/homebrew/bin/docker",
         @"C:\Program Files\Docker\Docker\resources\bin\docker.exe", "/usr/local/bin/docker", "/opt/homebrew/bin/docker");
 
     private static string? StandaloneComposeProgram() => ProcessRunner.Find("docker-compose", "/opt/homebrew/bin/docker-compose", "/usr/local/bin/docker-compose");

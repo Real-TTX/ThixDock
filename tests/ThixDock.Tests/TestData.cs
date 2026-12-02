@@ -32,6 +32,11 @@ internal sealed class TestData : IDisposable
         ProcessRunner.ForTests = (_, _) => new ProcessResult(0, "", "");
         ThixEngineService.UseStateForTests(ThixEngineState.NotInstalled);
 
+        // the docker programs: never the real user PATH, ~/.docker or a download
+        UserPath.ForTests = new FakeUserPath(null);
+        DockerToolsService.UseLocationsForTests(Path.Combine(Folder, "docker-bin"), Path.Combine(Folder, "cli-plugins"), Path.Combine(Folder, "docker-config.json"));
+        DockerToolsService.HttpHandlerForTests = () => throw new InvalidOperationException("Tests download nothing.");
+
         // no engine of the real computer is found or offered (its pipes, sockets, Docker Desktop installed)
         EngineService.DetectForTests = () => [];
         LocalEngineService.InstalledForTests = () => [];
@@ -47,6 +52,10 @@ internal sealed class TestData : IDisposable
         SyncService.Stop();
         EngineService.UseDemo(demoOnly: false);
         ProcessRunner.ForTests = null;
+        ProcessRunner.StandardInputForTests = null;
+        UserPath.ForTests = null;
+        DockerToolsService.UseLocationsForTests(null);
+        DockerToolsService.HttpHandlerForTests = null;
         ThixEngineService.UseStateForTests(null);
         EngineService.DetectForTests = null;
         LocalEngineService.InstalledForTests = null;

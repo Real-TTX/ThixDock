@@ -85,6 +85,12 @@ public partial class SettingsPage : UserControl
         Load();
     }
 
+    /// <summary>Engine: the configuration of dockerd (daemon.json) of the ThixDock engine.</summary>
+    public DaemonConfigSection DaemonConfigSection => DaemonConfig;
+
+    /// <summary>Engine: the docker programs of this computer (docker, compose, buildx).</summary>
+    public DockerToolsSection DockerToolsSection => DockerTools;
+
     /// <summary>A sign-in in the browser is waiting for its confirmation (the main window stays open meanwhile).</summary>
     public bool IsSigningInInBrowser => _browserSignIn is not null;
 
@@ -146,6 +152,7 @@ public partial class SettingsPage : UserControl
             CheckUpdatesSwitch.IsEnabled = UpdateService.CanUpdate && !locked;
             AutoInstallSwitch.IsEnabled = UpdateService.CanUpdate && !locked && settings.CheckForUpdates;
 
+            DaemonConfig.Update();
             DataFolderRow.Description = AppPaths.DataDirectory;
             LogFolderRow.Description = AppPaths.LogDirectory;
             LoadCloud();

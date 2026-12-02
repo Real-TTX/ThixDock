@@ -3,6 +3,8 @@ using System.Formats.Tar;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ThixDock.Core.Infrastructure;
 using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
@@ -34,7 +36,9 @@ public sealed record EngineRequirements(bool IsMet, string Message, bool CanInst
 ///            so the docker program of a terminal reaches it too.
 ///   macOS:   a Colima machine "thixdock" (Lima, Apple's virtualization): colima, docker and docker-compose from Homebrew; CPUs, memory and disk
 ///            from the settings. The socket is ~/.colima/thixdock/docker.sock.
-/// Setting up and removing need the policy to allow it (DisableEngineSetup).
+/// Setting up and removing need the policy to allow it (DisableEngineSetup); a person's start, stop and restart and a change of its configuration
+/// (daemon.json, Windows) also ReadOnlyEngines off (AccessPolicy.EnsureEngineStartStopAllowed). The device's own settings "Mit ThixDock starten" and
+/// "Beim Beenden stoppen" are no person's start or stop: they run without that check.
 /// </summary>
 public static class ThixEngineService
 {
@@ -224,7 +228,8 @@ public static class ThixEngineService
             throw new BusinessException($"Die Einrichtung ist fehlgeschlagen: {exception.Message}");
         }
 
-        await StartAsync(progress, cancellationToken);
+        // the setup was allowed (DisableEngineSetup checked above): its start is part of it
+        await StartCoreAsync(progress, cancellationToken);
     }
 
     private static async Task InstallWslDistributionAsync(IProgress<string>? progress, CancellationToken cancellationToken)
@@ -429,13 +434,16 @@ public static class ThixEngineService
         if (ColimaPath() is null)
         {
             var brew = BrewPath() ?? throw new BusinessException("Homebrew fehlt (brew.sh).");
-            progress?.Report("Installiere colima, docker und docker-compose mit Homebrew …");
-            var install = await ProcessRunner.RunAsync(brew, ["install", "colima", "docker", "docker-compose"], line => progress?.Report(line), environment: MacEnvironment(),
-                cancellationToken: cancellationToken);
+            progress?.Report("Installiere colima, docker, docker-compose und docker-buildx mit Homebrew …");
+            var install = await ProcessRunner.RunAsync(brew, ["install", "colima", "docker", "docker-compose", "docker-buildx"], line => progress?.Report(line),
+                environment: MacEnvironment(), cancellationToken: cancellationToken);
             if (!install.Succeeded)
             {
                 throw new BusinessException($"Homebrew konnte Colima nicht installieren: {install.Message}");
             }
+
+            // "docker compose" and "docker buildx" find Homebrew's plugins only through ~/.docker/config.json
+            await DockerToolsService.ConfigureMacPluginsAsync(brew, progress, cancellationToken);
         }
 
         progress?.Report("Lege die virtuelle Maschine „thixdock“ an …");
@@ -443,8 +451,21 @@ public static class ThixEngineService
 
     // ---- Start and stop ----------------------------------------------------------------------------------------------
 
-    /// <summary>Starts the engine and waits until it answers (at most two minutes).</summary>
+    /// <summary>
+    /// Starts the engine and waits until it answers (at most two minutes) – a person's start (the card, the tray), so the policy decides first
+    /// (<see cref="AccessPolicy.EnsureEngineStartStopAllowed"/>).
+    /// </summary>
     public static async Task StartAsync(IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureEngineStartStopAllowed();
+        await StartCoreAsync(progress, cancellationToken);
+    }
+
+    /// <summary>
+    /// The start itself, without the policy: for the paths that checked it already (the setup, a restart) and the one the device's own setting
+    /// asks for (<see cref="StartWithAppAsync"/>).
+    /// </summary>
+    private static async Task StartCoreAsync(IProgress<string>? progress, CancellationToken cancellationToken)
     {
         // macOS: the machine of Colima exists only after its first start
         if (!IsInstalled && !(OperatingSystem.IsMacOS() && ColimaPath() is not null))
@@ -626,9 +647,20 @@ public static class ThixEngineService
 
     /// <summary>
     /// Stops the engine: dockerd first stops every container in order (as Docker Desktop and "colima stop" do), then the distribution
-    /// (or the machine of Colima) ends.
+    /// (or the machine of Colima) ends. A person's stop (the card, the tray): the policy decides first
+    /// (<see cref="AccessPolicy.EnsureEngineStartStopAllowed"/>).
     /// </summary>
     public static async Task StopAsync(CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureEngineStartStopAllowed();
+        await StopCoreAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The stop itself, without the policy: for the paths that checked it already (removing, a restart) and for ending ThixDock, where the
+    /// device's own setting decides (<see cref="StopOnExit"/>).
+    /// </summary>
+    private static async Task StopCoreAsync(CancellationToken cancellationToken)
     {
         if (!IsInstalled)
         {
@@ -747,7 +779,8 @@ public static class ThixEngineService
 
     /// <summary>
     /// Ends with ThixDock ("Beenden", when the setting says so). The stop runs off the calling thread – the UI thread waits here, and no step of
-    /// the stop may need it – and at most <see cref="ExitStopTime"/>.
+    /// the stop may need it – and at most <see cref="ExitStopTime"/>. No policy check: it is no person's stop but the setting of this device
+    /// ("Beim Beenden stoppen", which an administrator locks with LockConfiguration) – an engine ThixDock runs ends with ThixDock as it always did.
     /// </summary>
     public static void StopOnExit()
     {
@@ -759,7 +792,7 @@ public static class ThixEngineService
 
         try
         {
-            if (!Task.Run(() => StopAsync()).Wait(ExitStopTime))
+            if (!Task.Run(() => StopCoreAsync(CancellationToken.None)).Wait(ExitStopTime))
             {
                 Log.Warning($"Stopping the ThixDock engine on exit took longer than {ExitStopTime.TotalSeconds:0} s: ThixDock ends without it");
             }
@@ -792,7 +825,7 @@ public static class ThixEngineService
             return;
         }
 
-        await StopAsync(cancellationToken);
+        await StopCoreAsync(cancellationToken);
         SetState(ThixEngineState.Removing, "Die ThixDock-Engine wird entfernt …");
         var result = OperatingSystem.IsWindows()
             ? await ProcessRunner.RunAsync(WslPath() ?? "wsl.exe", ["--unregister", DistributionName], cancellationToken: cancellationToken)
@@ -819,7 +852,10 @@ public static class ThixEngineService
         EngineService.Kick();
     }
 
-    /// <summary>At start: is the engine running already (ThixDock was ended without stopping it)? Starts it when the setting says so.</summary>
+    /// <summary>
+    /// At start: is the engine running already (ThixDock was ended without stopping it)? Starts it when the setting says so – the device's own
+    /// setting ("Mit ThixDock starten"), no person's start: no policy check, as for <see cref="StopOnExit"/>.
+    /// </summary>
     public static async Task StartWithAppAsync()
     {
         if (!IsInstalled)
@@ -842,7 +878,7 @@ public static class ThixEngineService
 
         try
         {
-            await StartAsync();
+            await StartCoreAsync(null, CancellationToken.None);
         }
         catch (BusinessException exception)
         {
@@ -861,6 +897,152 @@ public static class ThixEngineService
         catch (IOException)
         {
             return -1;
+        }
+    }
+
+    /// <summary>
+    /// Restarts the engine (stop in order, then start; a stopped engine just starts) – a person's restart, so the policy decides first. dockerd reads
+    /// its configuration (<see cref="DaemonConfigPath"/>) only when it starts.
+    /// </summary>
+    public static async Task RestartAsync(IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureEngineStartStopAllowed();
+        await RestartCoreAsync(progress, cancellationToken);
+    }
+
+    private static async Task RestartCoreAsync(IProgress<string>? progress, CancellationToken cancellationToken)
+    {
+        if (State is ThixEngineState.Running or ThixEngineState.Starting)
+        {
+            progress?.Report("Stoppe die ThixDock-Engine …");
+            await StopCoreAsync(cancellationToken);
+        }
+
+        progress?.Report("Starte die ThixDock-Engine …");
+        await StartCoreAsync(progress, cancellationToken);
+    }
+
+    // ---- The configuration of dockerd (daemon.json) -------------------------------------------------------------------
+
+    /// <summary>Where dockerd reads its configuration in the distribution.</summary>
+    public const string DaemonConfigPath = "/etc/docker/daemon.json";
+
+    /// <summary>
+    /// Whether the configuration of the engine is edited here: Windows (the file in the distribution). macOS: Colima keeps dockerd's configuration in
+    /// the "docker:" part of its own colima.yaml and writes daemon.json from it at every start ("colima start --edit") – ThixDock does not edit it.
+    /// </summary>
+    public static bool CanEditDaemonConfig => OperatingSystem.IsWindows();
+
+    /// <summary>The keys ThixDock sets itself: dockerd answers on the socket the start names, and the stop finds it by its pid file.</summary>
+    internal static readonly string[] DaemonKeysOfThixDock = ["hosts", "pidfile"];
+
+    /// <summary>Reads the configuration (no file yet: "{}").</summary>
+    internal const string ReadConfigScript = "cat /etc/docker/daemon.json 2>/dev/null || true";
+
+    /// <summary>
+    /// Writes the configuration (standard input) beside the old one, lets dockerd check it (--validate: unknown keys, wrong values) and only then
+    /// puts it in place – a configuration dockerd would not start with never replaces the one that works.
+    /// </summary>
+    internal const string WriteConfigScript = """
+        set -e
+        mkdir -p /etc/docker
+        cat > /etc/docker/daemon.json.new
+        if ! dockerd --validate --config-file /etc/docker/daemon.json.new; then rm -f /etc/docker/daemon.json.new; exit 3; fi
+        mv /etc/docker/daemon.json.new /etc/docker/daemon.json
+        """;
+
+    /// <summary>The configuration of dockerd as it is in the distribution.</summary>
+    public static async Task<string> ReadDaemonConfigAsync(CancellationToken cancellationToken = default)
+    {
+        EnsureDaemonConfigEditable();
+        var result = await ProcessRunner.RunAsync(WslPath() ?? "wsl.exe", ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", ReadConfigScript],
+            cancellationToken: cancellationToken);
+        if (!result.Succeeded)
+        {
+            throw new BusinessException($"Die Engine-Konfiguration konnte nicht gelesen werden: {result.Message}");
+        }
+
+        var text = result.Output.Replace("\0", "", StringComparison.Ordinal).Trim();
+        return text.Length == 0 ? "{}" : text;
+    }
+
+    /// <summary>
+    /// Checks the configuration before it goes to dockerd: JSON (as dockerd reads it: no comments, no comma at the end), an object, every key once, none of
+    /// the keys ThixDock sets itself. Returns the text to write (line ends of Unix, one at the end).
+    /// </summary>
+    public static string ValidateDaemonConfig(string text)
+    {
+        const string field = "DaemonConfig";
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            throw new BusinessException("Die Konfiguration ist leer – eine leere Konfiguration ist {}.", field);
+        }
+
+        JsonObject config;
+        try
+        {
+            config = JsonNode.Parse(text) as JsonObject ?? throw new BusinessException("Die Konfiguration muss ein JSON-Objekt sein: { … }.", field);
+            _ = config.Count; // reads every key: a key twice fails here
+        }
+        catch (JsonException exception)
+        {
+            throw new BusinessException($"Das ist kein gültiges JSON: {exception.Message}", field);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new BusinessException($"Ein Schlüssel steht doppelt in der Konfiguration ({exception.Message}).", field);
+        }
+
+        if (DaemonKeysOfThixDock.FirstOrDefault(config.ContainsKey) is { } own)
+        {
+            throw new BusinessException($"„{own}“ legt ThixDock selbst fest (die Engine antwortet über WSL und die Pipe; der Stopp findet dockerd über seine PID-Datei).", field);
+        }
+
+        return text.ReplaceLineEndings("\n").Trim() + "\n";
+    }
+
+    /// <summary>
+    /// Writes the configuration (dockerd checks it first) and restarts a running engine in order, so it applies; a stopped engine reads it at its next
+    /// start. Returns whether the engine was restarted. Policy: as a restart (<see cref="AccessPolicy.EnsureEngineStartStopAllowed"/>).
+    /// </summary>
+    public static async Task<bool> WriteDaemonConfigAsync(string text, IProgress<string>? progress = null, CancellationToken cancellationToken = default)
+    {
+        AccessPolicy.EnsureEngineStartStopAllowed();
+        EnsureDaemonConfigEditable();
+        var config = ValidateDaemonConfig(text);
+        if (State is ThixEngineState.Installing or ThixEngineState.Removing or ThixEngineState.Starting or ThixEngineState.Stopping)
+        {
+            throw new BusinessException("Die ThixDock-Engine ist gerade beschäftigt – versuche es gleich noch einmal.");
+        }
+
+        progress?.Report($"dockerd prüft die Konfiguration und ThixDock schreibt {DaemonConfigPath} …");
+        var write = await ProcessRunner.RunAsync(WslPath() ?? "wsl.exe", ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", Script(WriteConfigScript)],
+            line => progress?.Report(line), standardInput: config, cancellationToken: cancellationToken);
+        if (!write.Succeeded)
+        {
+            throw new BusinessException($"dockerd nimmt die Konfiguration nicht an: {write.Message}", "DaemonConfig");
+        }
+
+        Log.Info("ThixDock engine: daemon.json written");
+        if (State != ThixEngineState.Running)
+        {
+            return false;
+        }
+
+        await RestartCoreAsync(progress, cancellationToken);
+        return true;
+    }
+
+    private static void EnsureDaemonConfigEditable()
+    {
+        if (!CanEditDaemonConfig)
+        {
+            throw new BusinessException("Die Engine-Konfiguration der ThixDock-Engine lässt sich hier nur unter Windows bearbeiten (macOS: „colima start --edit thixdock“).");
+        }
+
+        if (!IsInstalled)
+        {
+            throw new BusinessException("Die ThixDock-Engine ist noch nicht eingerichtet.");
         }
     }
 

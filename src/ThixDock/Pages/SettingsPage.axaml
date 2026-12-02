@@ -2,6 +2,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:mat="using:MatDesktop"
              xmlns:controls="using:ThixDock.Controls"
+             xmlns:pages="using:ThixDock.Pages"
              x:Class="ThixDock.Pages.SettingsPage">
   <!-- Settings in tabs: Allgemein | Engine | Container | Cloud | Updates | Erweitert. A switch applies at once (like macOS). -->
   <Border Background="{DynamicResource Mat.Surface}">
@@ -60,6 +61,9 @@
               <mat:MatFormField controls:FormErrors.Field="EngineCpus" Margin="0" />
               <mat:MatFormField controls:FormErrors.Field="EngineMemoryGb" Margin="0" />
               <mat:MatFormField controls:FormErrors.Field="EngineDiskGb" Margin="0" />
+              <!-- dockerd's daemon.json (Windows, while the engine is set up) and the docker programs of this computer -->
+              <pages:DaemonConfigSection x:Name="DaemonConfig" />
+              <pages:DockerToolsSection x:Name="DockerTools" />
             </StackPanel>
           </TabItem>
 

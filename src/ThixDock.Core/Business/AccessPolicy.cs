@@ -86,6 +86,22 @@ public static class AccessPolicy
         }
     }
 
+    /// <summary>
+    /// Whether a person may start, stop or restart the ThixDock engine (and change its configuration, which restarts it): not when an
+    /// administrator provides the engine (DisableEngineSetup), and not when ThixDock only looks (ReadOnlyEngines) – stopping dockerd stops
+    /// every container in it.
+    /// </summary>
+    public static bool CanStartStopEngine => !IsEngineSetupDisabled && !AreEnginesReadOnly;
+
+    public static void EnsureEngineStartStopAllowed()
+    {
+        EnsureEngineSetupAllowed();
+        if (AreEnginesReadOnly)
+        {
+            throw new BusinessException("Änderungen an Engines wurden von einem Administrator gesperrt (Richtlinie ReadOnlyEngines): die ThixDock-Engine wird nicht gestartet oder gestoppt.");
+        }
+    }
+
     /// <summary>Tests replace the registry with their own answers.</summary>
     internal static void UsePolicyReaderForTests(Func<string, bool>? reader) => _readPolicy = reader ?? ReadMachinePolicy;
 

@@ -13,9 +13,9 @@ namespace ThixDock.Pages;
 /// <summary>
 /// The card "ThixDock-Engine" on top of the engines page: its state (dot and word), what it is on this system (Windows: a WSL 2 distribution,
 /// macOS: a Colima machine), whether the computer can carry it, its disk and pipe, and the buttons of its state – Einrichten (the steps in a log
-/// inside the card), WSL installieren …, Starten, Stoppen, Protokoll öffnen, Abbrechen (ends a running set-up or start) … Entfernen – positive to
-/// negative, Entfernen with its gap. Hidden where the engine does not exist;
-/// setting up and removing are off when the policy says so.
+/// inside the card), WSL installieren …, Starten, Neu starten, Stoppen, Protokoll öffnen, Abbrechen (ends a running set-up or start) … Entfernen –
+/// positive to negative, Entfernen with its gap. Hidden where the engine does not exist; setting up and removing are off under DisableEngineSetup,
+/// starting, restarting and stopping also under ReadOnlyEngines (as the tray and the business layer decide: AccessPolicy.CanStartStopEngine).
 /// </summary>
 public sealed class ThixEngineCard : Border
 {
@@ -32,6 +32,7 @@ public sealed class ThixEngineCard : Border
     private readonly Button _installWslButton = PageLayout.Button("shield", "WSL installieren …");
     private readonly Button _prerequisiteLinkButton = PageLayout.Button("external", "Homebrew installieren …");
     private readonly Button _startButton = PageLayout.Primary("play", "Starten");
+    private readonly Button _restartButton = PageLayout.Button("refresh", "Neu starten");
     private readonly Button _stopButton = PageLayout.Button("stop", "Stoppen");
     private readonly Button _cancelButton = PageLayout.Button("x", "Abbrechen");
     private readonly Button _logButton = PageLayout.Button("file-text", "Protokoll öffnen");
@@ -45,7 +46,6 @@ public sealed class ThixEngineCard : Border
         this.Themed("MatCard");
         _description.Themed("MatText.Muted");
         _policyNote.Themed("MatText.Muted");
-        _policyNote.Text = "Einrichten und Entfernen der ThixDock-Engine sind durch eine Richtlinie deines Unternehmens abgeschaltet.";
         _description.Text = OperatingSystem.IsMacOS()
             ? "Colima-Maschine „thixdock“"
             : "WSL-2-Distribution „ThixDock“ mit docker und docker compose (Alpine Linux)";
@@ -65,6 +65,8 @@ public sealed class ThixEngineCard : Border
         };
         _startButton.Click += async (_, _) => await RunAsync(
             (progress, token) => ThixEngineService.StartAsync(progress, token), "Die ThixDock-Engine läuft.", "Der Start wurde abgebrochen.");
+        _restartButton.Click += async (_, _) => await RunAsync(
+            (progress, token) => ThixEngineService.RestartAsync(progress, token), "Die ThixDock-Engine wurde neu gestartet und läuft.", "Der Neustart wurde abgebrochen.");
         _stopButton.Click += async (_, _) => await RunAsync(
             (_, token) => ThixEngineService.StopAsync(token), "Die ThixDock-Engine ist gestoppt.", null, showLog: false);
         _cancelButton.Click += (_, _) => _working?.Cancel();
@@ -91,7 +93,7 @@ public sealed class ThixEngineCard : Border
                 _policyNote,
                 new ActionBar
                 {
-                    Children = { _setUpButton, _installWslButton, _prerequisiteLinkButton, _startButton, _stopButton, _logButton, _cancelButton, _removeButton },
+                    Children = { _setUpButton, _installWslButton, _prerequisiteLinkButton, _startButton, _restartButton, _stopButton, _logButton, _cancelButton, _removeButton },
                 },
             },
         };
@@ -113,6 +115,10 @@ public sealed class ThixEngineCard : Border
     public Button StartButton => _startButton;
 
     public Button StopButton => _stopButton;
+
+    public Button RestartButton => _restartButton;
+
+    public TextBlock PolicyNote => _policyNote;
 
     public Button RemoveButton => _removeButton;
 
@@ -158,7 +164,11 @@ public sealed class ThixEngineCard : Border
 
         _facts.Facts = Facts(state);
         _facts.IsVisible = _facts.Facts.Count > 0;
-        _policyNote.IsVisible = !setupAllowed;
+        var startStopAllowed = AccessPolicy.CanStartStopEngine;
+        _policyNote.IsVisible = !startStopAllowed;
+        _policyNote.Text = setupAllowed
+            ? "Starten und Stoppen der ThixDock-Engine sind durch eine Richtlinie deines Unternehmens abgeschaltet (ThixDock zeigt nur an)."
+            : "Einrichten, Starten, Stoppen und Entfernen der ThixDock-Engine sind durch eine Richtlinie deines Unternehmens abgeschaltet.";
 
         _setUpButton.IsVisible = notInstalled || state == ThixEngineState.Installing;
         _setUpButton.IsEnabled = setupAllowed && requirementsMet && !working && state is ThixEngineState.NotInstalled or ThixEngineState.Failed;
@@ -166,9 +176,11 @@ public sealed class ThixEngineCard : Border
         _installWslButton.IsEnabled = setupAllowed && !working;
         _prerequisiteLinkButton.IsVisible = notInstalled && _requirements is { IsMet: false } && _requirements.PrerequisiteAction.StartsWith("http", StringComparison.OrdinalIgnoreCase);
         _startButton.IsVisible = !notInstalled && state is ThixEngineState.Stopped or ThixEngineState.Failed or ThixEngineState.Starting;
-        _startButton.IsEnabled = !working && state is ThixEngineState.Stopped or ThixEngineState.Failed;
+        _startButton.IsEnabled = startStopAllowed && !working && state is ThixEngineState.Stopped or ThixEngineState.Failed;
+        _restartButton.IsVisible = state == ThixEngineState.Running;
+        _restartButton.IsEnabled = startStopAllowed && !working;
         _stopButton.IsVisible = state is ThixEngineState.Running or ThixEngineState.Stopping;
-        _stopButton.IsEnabled = !working && state == ThixEngineState.Running;
+        _stopButton.IsEnabled = startStopAllowed && !working && state == ThixEngineState.Running;
         _cancelButton.IsVisible = working;
         _logButton.IsVisible = OperatingSystem.IsWindows() && !notInstalled;
         _removeButton.IsVisible = !notInstalled;

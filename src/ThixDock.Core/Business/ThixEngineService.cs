@@ -364,7 +364,7 @@ public static class ThixEngineService
         hostname=thixdock
         CONF
         apk update
-        apk add --no-cache docker docker-cli-compose iptables ip6tables ca-certificates
+        apk add --no-cache docker docker-cli-compose docker-cli-buildx iptables ip6tables ca-certificates
         mkdir -p /etc/docker
         cat > /etc/docker/daemon.json <<'JSON'
         {

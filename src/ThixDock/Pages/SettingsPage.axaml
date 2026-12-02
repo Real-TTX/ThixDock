@@ -44,7 +44,7 @@
               <mat:MatSettingRow Title="Beim Beenden stoppen" Description="„Beenden“ stoppt auch die ThixDock-Engine (und alle Container in ihr). Aus: sie läuft weiter.">
                 <ToggleSwitch x:Name="StopEngineSwitch" OnContent="" OffContent="" AutomationProperties.Name="Beim Beenden stoppen" />
               </mat:MatSettingRow>
-              <mat:MatSettingRow x:Name="PipeRow" Title="Für das docker-Programm bereitstellen" Description="Windows: die Engine antwortet unter \.pipedocker_engine – „docker ps“ im Terminal erreicht sie, solange Docker Desktop nicht läuft.">
+              <mat:MatSettingRow x:Name="PipeRow" Title="Für das docker-Programm bereitstellen" Description="Windows: die Engine antwortet unter \\.\pipe\docker_engine – „docker ps“ im Terminal erreicht sie, solange Docker Desktop nicht läuft.">
                 <ToggleSwitch x:Name="PipeSwitch" OnContent="" OffContent="" AutomationProperties.Name="Für das docker-Programm bereitstellen" />
               </mat:MatSettingRow>
               <StackPanel x:Name="MacResources">

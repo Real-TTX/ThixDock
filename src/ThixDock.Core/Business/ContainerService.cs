@@ -219,7 +219,7 @@ public static partial class ContainerService
             // Docker reads a source that is no absolute path as the name of a volume: "data" would become an empty new volume, not the folder
             if (mount.Kind == MountKind.Bind && !IsAbsoluteHostPath(source))
             {
-                throw new BusinessException($"Der Ordner „{source}“ muss ein absoluter Pfad auf dem Rechner der Engine sein (z. B. /srv/data).", nameof(RunSpec.Mounts));
+                throw new BusinessException($"Der Ordner „{source}“ muss ein absoluter Pfad auf dem Rechner der Engine sein (z. B. /srv/data, unter Windows auch C:\\Daten).", nameof(RunSpec.Mounts));
             }
 
             mounts.Add(mount with { Source = source, Target = target });

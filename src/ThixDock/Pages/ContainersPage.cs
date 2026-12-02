@@ -516,11 +516,14 @@ public sealed class ContainersPage : UserControl, IEnginePage
 
         var actions = new ActionBar { Children = { runButton, _openButton, _startButton, _stopButton, _killButton, _restartButton, _pauseButton, _terminalButton, _deleteButton, _pruneButton } };
         return PageLayout.List("Container",
-            "Alle Container der gewählten Engine. Container eines Compose-Stacks stehen unter ihrem Stack – wählst du den Stack, gilt eine Aktion für alle seine Container.",
+            "Alle Container der gewählten Engine. Container eines Compose-Stacks stehen unter ihrem Stack – wählst du den Stack, gilt eine Aktion für alle seine Container, die die Liste zeigt.",
             _toolbar, _message, _table, actions, _count);
     }
 
-    /// <summary>The containers of the selection (a stack row stands for its containers).</summary>
+    /// <summary>
+    /// The containers of the selection: a heading stands for the containers shown under it (on every page) – never for ones the search or the
+    /// filter hides, whatever else the stack has.
+    /// </summary>
     private List<ContainerInfo> Selected()
     {
         var selected = new List<ContainerInfo>();
@@ -532,7 +535,7 @@ public sealed class ContainersPage : UserControl, IEnginePage
                     selected.Add(container.Info);
                     break;
                 case TableGroup group:
-                    selected.AddRange(_containers.Where(container => container.Stack == group.Key));
+                    selected.AddRange(_table.Items.OfType<ContainerRow>().Select(shown => shown.Info).Where(container => container.Stack == group.Key));
                     break;
             }
         }

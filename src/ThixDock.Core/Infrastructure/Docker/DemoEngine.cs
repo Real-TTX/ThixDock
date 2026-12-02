@@ -25,6 +25,7 @@ internal sealed partial class DemoEngine : IDockerTransport
     private readonly List<Channel<string>> _eventListeners = [];
     private readonly Dictionary<string, string> _execs = [];
     private int _counter = 100;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> _logReads = new(StringComparer.Ordinal);
     private int _statsRequests;
     private int _statsRunning;
     private int _mostStatsAtOnce;
@@ -265,6 +266,11 @@ internal sealed partial class DemoEngine : IDockerTransport
         if (get && parts is ["containers", _, "stats"] && query["stream"] == "false")
         {
             await MeasureAsync(cancellationToken);
+        }
+
+        if (get && parts is ["containers", var logId, "logs"])
+        {
+            await DelayLogAsync(logId, cancellationToken);
         }
 
         lock (_gate)
@@ -770,6 +776,32 @@ internal sealed partial class DemoEngine : IDockerTransport
             },
             ["pids_stats"] = new JsonObject { ["current"] = running ? seed % 20 + 1 : 0 },
         };
+    }
+
+    /// <summary>How long the log of a container (by name) takes to answer – a big json-file log, a slow connection (tests; set before reading).</summary>
+    public Dictionary<string, TimeSpan> LogDelays { get; } = [];
+
+    /// <summary>How often the log of a container (by name) was asked for (tests).</summary>
+    public int LogReadsOf(string name) => _logReads.GetValueOrDefault(name);
+
+    private async Task DelayLogAsync(string id, CancellationToken cancellationToken)
+    {
+        string? name;
+        lock (_gate)
+        {
+            name = Find(id)?.Name;
+        }
+
+        if (name is null)
+        {
+            return;
+        }
+
+        _logReads.AddOrUpdate(name, 1, (_, count) => count + 1);
+        if (LogDelays.TryGetValue(name, out var delay))
+        {
+            await Task.Delay(delay, cancellationToken);
+        }
     }
 
     /// <summary>How long one measurement (stats?stream=false) takes – a real engine needs one or two seconds (tests).</summary>

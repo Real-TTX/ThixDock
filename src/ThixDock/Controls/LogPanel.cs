@@ -29,11 +29,7 @@ public sealed class LogPanel : DockPanel
         _copy.Click += async (_, _) => await Ui.CopyTextAsync(this, _view.Text);
         _clear.Click += (_, _) => _view.Clear();
         ToolTip.SetTip(_search, $"{Ui.CommandKey.Name}+F");
-        _search.Click += (_, _) =>
-        {
-            _view.Editor.Focus();
-            AvaloniaEdit.Search.SearchPanel.Install(_view.Editor).Open();
-        };
+        _search.Click += (_, _) => OpenSearch();
 
         var bar = new WrapPanel { Margin = new Thickness(0, 12, 0, 10), Orientation = Orientation.Horizontal };
         foreach (var control in new Control[] { _search, _times, _follow, _copy, _clear })
@@ -63,6 +59,24 @@ public sealed class LogPanel : DockPanel
 
     /// <summary>Whether the times stand in front of the lines.</summary>
     public bool ShowTimes => _times.IsChecked == true;
+
+    public Button SearchButton => _search;
+
+    /// <summary>
+    /// Opens the search of the editor – the one panel the editor installs itself (Strg+F opens it too); installing another per click would stack
+    /// panels and search handlers that never go.
+    /// </summary>
+    private void OpenSearch()
+    {
+        _view.Editor.Focus();
+        if (_view.Editor.SearchPanel is not { } panel)
+        {
+            return; // not shown yet
+        }
+
+        panel.Open();
+        panel.Reactivate();
+    }
 
     /// <summary>Empties the log for a new reading, with the times as the box says.</summary>
     public void Restart()

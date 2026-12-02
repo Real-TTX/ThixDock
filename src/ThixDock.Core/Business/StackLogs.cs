@@ -12,7 +12,7 @@ public static partial class StackService
     /// The logs of all containers of the stack <paramref name="name"/> merged by their times; every line carries its service in
     /// <see cref="LogLine.Source"/> ("web", or "web-2" for a second replica). First the last lines of the settings of each container, in the order
     /// of their times; with <paramref name="follow"/> then every new line of the running ones, and a container that starts meanwhile (a new
-    /// replica, one that restarts) joins with what it writes from then on – until the token ends it. Without <paramref name="follow"/> it ends
+    /// replica, one that restarts, one that was paused) joins with what it writes from then on – until the token ends it. Without <paramref name="follow"/> it ends
     /// when every log is read. A container that goes meanwhile simply ends its part.
     /// </summary>
     public static async Task ReadLogsAsync(string name, bool follow, Action<IReadOnlyList<LogLine>> onLines, CancellationToken cancellationToken = default)
@@ -32,7 +32,8 @@ public static partial class StackService
 
         void OnEvent(object? sender, EngineEvent engineEvent)
         {
-            if (engineEvent.Type == "container" && engineEvent.Action == "start")
+            // a paused container was read once (its last lines): unpaused, it joins again like one that starts; a restart too
+            if (engineEvent.Type == "container" && engineEvent.Action is "start" or "unpause" or "restart")
             {
                 _ = log.AttachStartedAsync(engineEvent.Id, reading.Token);
             }
@@ -81,6 +82,9 @@ public static partial class StackService
         private readonly Dictionary<string, DateTimeOffset?> _lastTimes = [];
         private readonly HashSet<string> _reading = [];
         private readonly Dictionary<string, string> _sources = [];
+
+        // the containers read from the start that have not sent their last lines yet (nor ended)
+        private readonly HashSet<string> _initialWaiting = [];
         private long _order;
         private int _initialOpen;
         private long _lastArrival = Environment.TickCount64;
@@ -101,6 +105,7 @@ public static partial class StackService
                 if (initial)
                 {
                     _initialOpen++;
+                    _initialWaiting.Add(container.Id);
                 }
 
                 // a container keeps its name in the log when it starts again, even if replicas came meanwhile
@@ -162,12 +167,12 @@ public static partial class StackService
                 if (history)
                 {
                     // the last lines of every container first, all in one order: until each has sent them – a log that is followed never ends,
-                    // so there until nothing came for a moment (or it takes too long)
+                    // so there until every container has answered (or ended) and then nothing came for a moment (or it takes too long)
                     lock (_gate)
                     {
                         var now = Environment.TickCount64;
-                        var quiet = _pending.Count > 0 && now - _lastArrival > Quiet.TotalMilliseconds;
-                        if (_initialOpen > 0 && (!follow || (!quiet && now - begun < HistoryLimit.TotalMilliseconds)))
+                        var waiting = _initialWaiting.Count > 0 || now - _lastArrival <= Quiet.TotalMilliseconds;
+                        if (_initialOpen > 0 && (!follow || (waiting && now - begun < HistoryLimit.TotalMilliseconds)))
                         {
                             continue;
                         }
@@ -206,7 +211,7 @@ public static partial class StackService
         {
             try
             {
-                await ContainerService.ReadLogsAsync(container.Id, follow, lines => Add(container.Id, source, lines), tail: since is null ? null : 0,
+                await ContainerService.ReadLogsAsync(container.Id, follow, lines => Add(container.Id, source, lines, initial), tail: since is null ? null : 0,
                     cancellationToken: cancellationToken, since: since);
             }
             catch (Exception exception) when (exception is BusinessException or OperationCanceledException)
@@ -221,15 +226,21 @@ public static partial class StackService
                     if (initial)
                     {
                         _initialOpen--;
+                        _initialWaiting.Remove(container.Id);
                     }
                 }
             }
         }
 
-        private void Add(string id, string source, IReadOnlyList<LogLine> lines)
+        private void Add(string id, string source, IReadOnlyList<LogLine> lines, bool initial)
         {
             lock (_gate)
             {
+                if (initial)
+                {
+                    _initialWaiting.Remove(id);
+                }
+
                 var now = Environment.TickCount64;
                 foreach (var line in lines)
                 {

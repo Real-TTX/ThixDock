@@ -30,8 +30,11 @@ public sealed record BuildRequest(
     bool NoCache,
     BuilderKind Builder);
 
-/// <summary>What a Dockerfile tells before a build: its named stages (FROM … AS name) and the first thing in it only BuildKit can do (or null).</summary>
-public sealed record DockerfileFacts(IReadOnlyList<string> Stages, string? BuildKitFeature)
+/// <summary>
+/// What a Dockerfile tells before a build: its named stages (FROM … AS name), the first thing in it only BuildKit can do – the classic builder fails
+/// on it – (or null), and whether it starts with a "# syntax=" directive (it picks BuildKit's frontend; the classic builder passes over it).
+/// </summary>
+public sealed record DockerfileFacts(IReadOnlyList<string> Stages, string? BuildKitFeature, bool HasSyntaxDirective = false)
 {
     public static readonly DockerfileFacts None = new([], null);
 }
@@ -39,7 +42,7 @@ public sealed record DockerfileFacts(IReadOnlyList<string> Stages, string? Build
 /// <summary>The builder an engine runs a build with.</summary>
 public enum BuilderKind
 {
-    /// <summary>The classic builder of dockerd (deprecated: no RUN --mount, no heredocs, no "# syntax=").</summary>
+    /// <summary>The classic builder of dockerd (deprecated: no RUN --mount, no heredocs, no COPY/ADD --chmod or --link; "# syntax=" is ignored).</summary>
     Classic,
 
     /// <summary>BuildKit, the builder of "docker build" since Docker 23.</summary>

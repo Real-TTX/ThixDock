@@ -106,46 +106,44 @@ internal static class Snapshot
         {
         }
 
-        // the sample folders of the pictures (outside the data folder: their path is in a picture)
-        foreach (var sample in SampleFolders)
-        {
-            try
-            {
-                Directory.Delete(sample, recursive: true);
-            }
-            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-            {
-            }
-        }
-
         return exitCode;
     }
 
     /// <summary>
     /// Draws every picture into <paramref name="folder"/> (Avalonia must run headless, the data folder must be a fresh
-    /// one: the command and the UI tests take care of both). Existing files of the same names are replaced.
+    /// one: the command and the UI tests take care of both). Existing files of the same names are replaced. The sample folder of the build form
+    /// is made in <paramref name="sampleRoot"/> (null: the shared folder of every user, see <see cref="SampleBuildFolder"/>) and goes again at the end.
     /// </summary>
-    public static SnapshotReport Render(string folder)
+    public static SnapshotReport Render(string folder, string? sampleRoot = null)
     {
         Directory.CreateDirectory(folder);
         var report = new SnapshotReport();
         var previousTheme = Application.Current!.RequestedThemeVariant;
-        using (Isolate())
+        _sampleRoot = sampleRoot;
+        try
         {
-            SampleData.Create();
-            Task.Run(() => EngineService.ConnectOnceAsync()).GetAwaiter().GetResult();
-            foreach (var theme in Themes)
+            using (Isolate())
             {
-                Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
-                RenderSetup(folder, theme, report);
-                RenderMainWindow(folder, theme, report);
-                RenderToast(folder, theme, report);
-            }
+                SampleData.Create();
+                Task.Run(() => EngineService.ConnectOnceAsync()).GetAwaiter().GetResult();
+                foreach (var theme in Themes)
+                {
+                    Application.Current.RequestedThemeVariant = theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
+                    RenderSetup(folder, theme, report);
+                    RenderMainWindow(folder, theme, report);
+                    RenderToast(folder, theme, report);
+                }
 
-            RenderTrayIcons(folder, report);
+                RenderTrayIcons(folder, report);
+            }
+        }
+        finally
+        {
+            Application.Current.RequestedThemeVariant = previousTheme;
+            _sampleRoot = null;
+            RemoveSampleFolders();
         }
 
-        Application.Current.RequestedThemeVariant = previousTheme;
         return report;
     }
 
@@ -332,7 +330,7 @@ internal static class Snapshot
                          window.ShowImages();
                          window.ImagesPage.ShowBuild();
                          var form = window.ImagesPage.BuildForm;
-                         form.FolderBox.Text = SampleBuildFolder();
+                         form.FolderBox.Text = SampleBuildFolder(_sampleRoot);
                          form.TagBox.Text = "shop-web:2.0";
                          form.TargetBox.SelectedIndex = form.TargetBox.ItemCount - 1;
                          form.PlatformBox.SelectedIndex = 1;
@@ -420,18 +418,35 @@ internal static class Snapshot
         }
     }
 
-    /// <summary>Lets the dispatcher, the layout and the render timer run; longer for the background image decoding and animations.</summary>
-    /// <summary>
-    /// A folder with a multi-stage Dockerfile for the picture of the build form. Its path is in the picture, so it lies in a folder of every
-    /// user (Windows: PublicDocuments, macOS: /Users/Shared) – never one that names the user drawing the pictures; it goes again at the end.
-    /// </summary>
+    /// <summary>The folders the snapshot made for its samples (each one new, never one that was there before); they go again at the end of Render.</summary>
     private static readonly List<string> SampleFolders = [];
 
-    private static string SampleBuildFolder()
+    /// <summary>Where Render makes its sample folder (null: the shared folder of every user).</summary>
+    private static string? _sampleRoot;
+
+    /// <summary>
+    /// A folder "shop-web" with a multi-stage Dockerfile for the picture of the build form. Its path is in the picture, so it lies in a folder of
+    /// every user (Windows: PublicDocuments, macOS: /Users/Shared; <paramref name="root"/> instead when given) – never one that names the user
+    /// drawing the pictures. It lies in a folder of the snapshot's own ("thixdock-snapshot", or with a random ending when that name is taken)
+    /// that did not exist before: nothing of the user is overwritten, and only that folder is removed again (<see cref="RemoveSampleFolders"/>).
+    /// </summary>
+    internal static string SampleBuildFolder(string? root = null)
     {
-        var shared = OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments) : "/Users/Shared";
-        var folder = Path.Combine(Directory.Exists(shared) ? shared : Path.GetTempPath(), "shop-web");
-        SampleFolders.Add(folder);
+        root ??= OperatingSystem.IsWindows() ? Environment.GetFolderPath(Environment.SpecialFolder.CommonDocuments) : "/Users/Shared";
+        if (!Directory.Exists(root))
+        {
+            root = Path.GetTempPath();
+        }
+
+        var own = Path.Combine(root, "thixdock-snapshot");
+        while (Directory.Exists(own) || File.Exists(own))
+        {
+            own = Path.Combine(root, $"thixdock-snapshot-{Guid.NewGuid():N}");
+        }
+
+        Directory.CreateDirectory(own);
+        SampleFolders.Add(own);
+        var folder = Path.Combine(own, "shop-web");
         Directory.CreateDirectory(folder);
         File.WriteAllText(Path.Combine(folder, "Dockerfile"),
             "FROM node:22-alpine AS build\nWORKDIR /app\nCOPY package*.json ./\nRUN --mount=type=cache,target=/root/.npm npm ci\nCOPY . .\nRUN npm run build\n\n" +
@@ -439,6 +454,24 @@ internal static class Snapshot
         return folder;
     }
 
+    /// <summary>Removes the folders <see cref="SampleBuildFolder"/> made – nothing else.</summary>
+    internal static void RemoveSampleFolders()
+    {
+        foreach (var sample in SampleFolders)
+        {
+            try
+            {
+                Directory.Delete(sample, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        SampleFolders.Clear();
+    }
+
+    /// <summary>Lets the dispatcher, the layout and the render timer run; longer for the background image decoding and animations.</summary>
     private static void Settle(TopLevel topLevel, bool waitLonger = false)
     {
         for (var round = 0; round < (waitLonger ? 40 : 8); round++)

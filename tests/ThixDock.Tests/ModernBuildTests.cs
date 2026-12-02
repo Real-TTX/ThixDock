@@ -38,7 +38,8 @@ public sealed class ModernBuildTests
     {
         var facts = ImageService.ParseDockerfile(MultiStage);
         Assert.Equal(["deps", "Build"], facts.Stages);
-        Assert.Equal("# syntax=", facts.BuildKitFeature);
+        Assert.Null(facts.BuildKitFeature); // "# syntax=" only picks BuildKit's frontend: the classic builder passes over it
+        Assert.True(facts.HasSyntaxDirective);
 
         Assert.Empty(ImageService.ParseDockerfile("FROM alpine:3.21\nRUN echo hi\n").Stages);
         Assert.Null(ImageService.ParseDockerfile("FROM alpine:3.21\nRUN echo hi\n").BuildKitFeature);
@@ -57,7 +58,7 @@ public sealed class ModernBuildTests
     [InlineData("FROM alpine\nCOPY --link app /app\n", "COPY --link")]
     [InlineData("FROM alpine\nADD --checksum=sha256:abc https://example.com/x /x\n", "ADD --checksum")]
     [InlineData("FROM alpine\nRUN <<EOF\napk add curl\nEOF\n", "Heredocs (<<EOF)")]
-    [InlineData("#syntax=docker/dockerfile:1.7\nFROM alpine\n", "# syntax=")]
+    [InlineData("#syntax=docker/dockerfile:1.7\nFROM alpine\n", null)]
     [InlineData("FROM alpine\nRUN cat <<<\"text\"\nCOPY --chown=app . /app\n", null)]
     [InlineData("FROM alpine\n# syntax=docker/dockerfile:1 (no directive below an instruction)\n", null)]
     public void What_only_BuildKit_can_do_is_found(string dockerfile, string? feature) =>
@@ -235,15 +236,16 @@ public sealed class ModernBuildTests
         Assert.Equal(["Plattform der Engine", "linux/amd64", "linux/arm64"], form.PlatformBox.Items.OfType<string>());
 
         form.FolderBox.Text = single;
-        Settle(window);
+        WaitForDockerfile(window, form);
         Assert.False(form.TargetField.IsVisible);
         Assert.False(form.FeatureWarning.IsVisible);
 
         form.FolderBox.Text = folder;
-        Settle(window);
+        WaitForDockerfile(window, form);
         Assert.True(form.TargetField.IsVisible);
         Assert.Equal(["Letzte Stufe", "deps", "Build"], form.TargetBox.Items.OfType<string>());
-        Assert.True(form.FeatureWarning.IsVisible);
+        Assert.True(form.FeatureWarning.IsVisible); // a note only: the classic builder passes over "# syntax="
+        Assert.Equal(ThixDock.Controls.InfoSeverity.Info, form.FeatureWarning.Severity);
         Assert.Contains("„# syntax=“", form.FeatureWarning.Text, StringComparison.Ordinal);
 
         form.TagBox.Text = "shop-web:2.0";
@@ -269,7 +271,7 @@ public sealed class ModernBuildTests
 
         // another Dockerfile without that stage: the choice goes back to the last stage
         form.FolderBox.Text = single;
-        Settle(window);
+        WaitForDockerfile(window, form);
         Assert.Equal("", form.Read().Target);
         window.Close();
     }
@@ -314,7 +316,8 @@ public sealed class ModernBuildTests
         second.Load();
         first.FolderBox.Text = cached;
         second.FolderBox.Text = staged;
-        Settle(window);
+        WaitForDockerfile(window, first);
+        WaitForDockerfile(window, second);
         Assert.Contains("„RUN --mount“", first.FeatureWarning.Text, StringComparison.Ordinal);
         Assert.Equal(["Letzte Stufe", "base"], first.TargetBox.Items.OfType<string>());
         Assert.Equal(["Letzte Stufe", "deps", "Build"], second.TargetBox.Items.OfType<string>());
@@ -361,6 +364,14 @@ public sealed class ModernBuildTests
         {
             Settle(window);
         }
+    }
+
+    /// <summary>Waits until the form has read its Dockerfile (it reads after a pause and in the background).</summary>
+    private static void WaitForDockerfile(Window window, BuildForm form)
+    {
+        Settle(window);
+        WaitUntil(window, () => form.DockerfileRead.IsCompleted);
+        Settle(window);
     }
 
     private static void Settle(Window window)

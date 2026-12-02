@@ -204,7 +204,11 @@ public sealed class UiTests
     {
         using var data = new TestData();
         var folder = Path.Combine(data.Folder, "snapshot");
-        var report = Snapshot.Render(folder);
+        var samples = Directory.CreateDirectory(Path.Combine(data.Folder, "samples")).FullName;
+        var report = Snapshot.Render(folder, samples);
+
+        // the sample of the build form lay in the test's own folder (never in Public Documents) and went again
+        Assert.Empty(Directory.EnumerateFileSystemEntries(samples));
 
         // Every picture is written – only the setup assistant is left out where it does not exist (macOS).
         Assert.Equal(Snapshot.FileNames.Order(), report.Written.Concat(report.Skipped.Select(skipped => skipped.File)).Order());

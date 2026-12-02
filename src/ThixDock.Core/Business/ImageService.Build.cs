@@ -88,21 +88,22 @@ public static partial class ImageService
 
     /// <summary>
     /// Reads a Dockerfile as Docker does: the parser directives at its top ("# syntax=", "# escape="), instructions over several lines (the escape
-    /// character at the end), comments, and heredocs (their lines are no instructions). Returns its named stages in order and the first thing only
-    /// BuildKit can do.
+    /// character at the end), comments, and heredocs (their lines are no instructions). Returns its named stages in order, the first thing only
+    /// BuildKit can do and whether it has a "# syntax=" directive – no BuildKit feature: the classic builder passes over that line.
     /// </summary>
     public static DockerfileFacts ParseDockerfile(string text)
     {
         var lines = text.ReplaceLineEndings("\n").Split('\n');
         var index = 0;
         var escape = '\\';
+        var syntax = false;
         string? feature = null;
         for (; index < lines.Length && Directive().Match(lines[index]) is { Success: true } directive; index++)
         {
             var name = directive.Groups["name"].Value.ToLowerInvariant();
             if (name == "syntax")
             {
-                feature ??= "# syntax=";
+                syntax = true;
             }
             else if (name == "escape" && directive.Groups["value"].Value.Trim() == "`")
             {
@@ -143,7 +144,7 @@ public static partial class ImageService
             }
         }
 
-        return new DockerfileFacts(stages, feature);
+        return new DockerfileFacts(stages, feature, syntax);
     }
 
     /// <summary>The Dockerfile's path in the context ("./build/Dockerfile" → "build/Dockerfile"): the engine looks for it in the context it gets.</summary>
@@ -268,7 +269,8 @@ public static partial class ImageService
     [GeneratedRegex(@"^RUN\s+(--\S+\s+)*--(?<flag>mount|network|security)[=\s]", RegexOptions.IgnoreCase)]
     private static partial Regex RunFlag();
 
-    [GeneratedRegex(@"^(?<instruction>COPY|ADD)\s+(--\S+\s+)*--(?<flag>link|exclude|parents|checksum)\b", RegexOptions.IgnoreCase)]
+    /// <summary>The flags of COPY/ADD dockerd's classic builder refuses ("the --chmod option requires BuildKit"); --chown and --from it knows.</summary>
+    [GeneratedRegex(@"^(?<instruction>COPY|ADD)\s+(--\S+\s+)*--(?<flag>chmod|link|exclude|parents|checksum)\b", RegexOptions.IgnoreCase)]
     private static partial Regex CopyFlag();
 
     [GeneratedRegex(@"^(RUN|COPY|ADD)\s", RegexOptions.IgnoreCase)]

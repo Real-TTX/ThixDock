@@ -306,7 +306,7 @@ public sealed class BusinessFixTests : IDisposable
 
         // a Dockerfile outside of the folder could never be in its context
         File.WriteAllText(Path.Combine(_data.Folder, "Dockerfile.outside"), "FROM alpine");
-        Assert.Equal("Dockerfile", (await Assert.ThrowsAsync<BusinessException>(() => ImageService.BuildAsync(folder, "app:1", "../Dockerfile.outside"))).Field);
+        Assert.Equal("Dockerfile", (await Assert.ThrowsAsync<BusinessException>(() => ImageService.BuildAsync(new BuildInput(folder, "app:1", "../Dockerfile.outside")))).Field);
     }
 
     // ---- Helpers ---------------------------------------------------------------------------------------------------------------

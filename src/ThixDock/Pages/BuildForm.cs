@@ -2,6 +2,7 @@ using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using MatDesktop;
@@ -12,21 +13,36 @@ using ThixDock.Core.Models;
 namespace ThixDock.Pages;
 
 /// <summary>
-/// "Image bauen": a folder with a Dockerfile (the build context, without what .dockerignore names), the Dockerfile, the tag and the switches
-/// "Basis-Images neu ziehen" and "Ohne Cache"; "Bauen" streams the output of the build into a log below the fields.
+/// "Image bauen": the tabs Allgemein (a folder with a Dockerfile – the build context, without what .dockerignore names –, the Dockerfile, the tag,
+/// the stage to stop at – offered from the Dockerfile's "FROM … AS name", hidden when it has none –, the platform, the switches "Basis-Images neu
+/// ziehen" and "Ohne Cache", and which builder runs), Argumente (build arguments), Labels and Ausgabe (shown with the first build: its output live).
+/// The business layer checks everything; an error shows at its field (on its tab).
 /// </summary>
 public sealed partial class BuildForm : UserControl
 {
+    private const string LastStage = "Letzte Stufe";
+    private const string EnginePlatform = "Plattform der Engine";
+
     private readonly TextBlock _title = new() { Text = "Image bauen" };
     private readonly TextBlock _subtitle = new() { Text = "Baut ein Image aus einem Ordner mit Dockerfile. Der ganze Ordner geht an die Engine – ohne das, was .dockerignore nennt." };
     private readonly InfoBar _message = new();
+    private readonly TabControl _tabs = new();
+    private readonly TabItem _generalTab;
+    private readonly TabItem _outputTab;
     private readonly TextBox _folder = FormFields.TextBox("Ordner mit dem Dockerfile");
     private readonly Button _chooseButton = PageLayout.Button("folder-open", "Wählen …");
     private readonly TextBox _dockerfile = FormFields.TextBox("Dockerfile", mono: true);
     private readonly TextBox _tag = FormFields.TextBox("z. B. meine-app:1.0");
+    private readonly ComboBox _target = new() { MinWidth = 220, ItemsSource = new[] { LastStage }, SelectedIndex = 0 };
+    private readonly MatFormField _targetField;
+    private readonly ComboBox _platform = new() { MinWidth = 220, ItemsSource = new[] { EnginePlatform }.Concat(ImageService.BuildPlatforms).ToList(), SelectedIndex = 0 };
     private readonly CheckBox _pull = FormFields.Check("Basis-Images neu ziehen (die neueste Version ihrer Tags)");
     private readonly CheckBox _noCache = FormFields.Check("Ohne Cache (jeden Schritt neu ausführen)");
-    private readonly LogView _output = new("Ausgabe") { IsVisible = false, MinHeight = 160 };
+    private readonly TextBlock _builder = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly InfoBar _feature = new();
+    private readonly RowsEditor<EnvironmentVariable> _buildArgs = Editors.KeyValues("Argument hinzufügen", "NAME", "Wert");
+    private readonly RowsEditor<EnvironmentVariable> _labels = Editors.KeyValues("Label hinzufügen", "schlüssel", "Wert");
+    private readonly LogView _output = new("Ausgabe") { MinHeight = 160 };
     private readonly Button _buildButton = PageLayout.Primary("wrench", "Bauen");
     private CancellationTokenSource? _building;
 
@@ -36,7 +52,15 @@ public sealed partial class BuildForm : UserControl
         AutomationProperties.SetName(_folder, "Ordner");
         AutomationProperties.SetName(_dockerfile, "Dockerfile");
         AutomationProperties.SetName(_tag, "Tag");
+        AutomationProperties.SetName(_target, "Stufe");
+        AutomationProperties.SetName(_platform, "Plattform");
+        _builder.Themed("MatText.Muted");
+        _builder.Text = ImageService.Builder == BuilderKind.BuildKit
+            ? "Es baut BuildKit."
+            : "Es baut der klassische Builder der Engine, nicht BuildKit: RUN --mount, Heredocs (<<EOF) und „# syntax=“ gehen damit nicht.";
         _chooseButton.Click += async (_, _) => await ChooseFolderAsync();
+        _folder.TextChanged += (_, _) => ReadDockerfile();
+        _dockerfile.TextChanged += (_, _) => ReadDockerfile();
         _buildButton.IsDefault = true;
         _buildButton.Click += async (_, _) => await BuildAsync();
         var back = PageLayout.Back();
@@ -51,28 +75,69 @@ public sealed partial class BuildForm : UserControl
         _chooseButton.Margin = new Thickness(8, 0, 0, 0);
         folderRow.Children.Add(_chooseButton);
         folderRow.Children.Add(_folder);
-        var fields = FormFields.Column(
-            FormFields.Field("Ordner", folderRow, "Folder"),
-            FormFields.Field("Dockerfile", _dockerfile, "Dockerfile", "Der Pfad im Ordner; leer: „Dockerfile“."),
-            FormFields.Field("Tag", _tag, "Tag", "Der Name des neuen Images mit „:Version“."),
+        _targetField = FormFields.Field("Stufe", _target, nameof(BuildInput.Target), "Bis zu welcher Stufe („FROM … AS name“) gebaut wird.");
+        var platformField = FormFields.Field("Plattform", _platform, nameof(BuildInput.Platform), "Eine fremde Plattform bildet die Engine nach (langsamer).");
+        _targetField.Width = platformField.Width = 330;
+        _target.HorizontalAlignment = _platform.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
+        _generalTab = PageLayout.Tab("Allgemein", FormFields.Column(
+            FormFields.Field("Ordner", folderRow, nameof(BuildInput.Folder)),
+            FormFields.Field("Dockerfile", _dockerfile, nameof(BuildInput.Dockerfile), "Der Pfad im Ordner; leer: „Dockerfile“."),
+            _feature,
+            FormFields.Field("Tag", _tag, nameof(BuildInput.Tag), "Der Name des neuen Images mit „:Version“."),
+            new StackPanel { Orientation = Avalonia.Layout.Orientation.Horizontal, Spacing = 16, Children = { _targetField, platformField } },
             _pull,
-            _noCache);
-        var body = new DockPanel();
-        DockPanel.SetDock(fields, Dock.Top);
-        body.Children.Add(fields);
-        _output.Margin = new Thickness(0, 6, 0, 0);
-        body.Children.Add(_output);
-        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle), _message, body, new ActionBar { Children = { _buildButton, back } });
+            _noCache,
+            _builder));
+        _tabs.ItemsSource = new[]
+        {
+            _generalTab,
+            PageLayout.Tab("Argumente", FormFields.Column(
+                Hint("Build-Argumente füllen die ARG-Zeilen des Dockerfiles (NAME = Wert). Sie stehen in der Historie des Images – keine Passwörter."),
+                FormFields.Field("Build-Argumente", _buildArgs, nameof(BuildInput.BuildArgs)))),
+            PageLayout.Tab("Labels", FormFields.Column(
+                Hint("Labels sind Notizen am Image (Schlüssel = Wert), etwa die Version oder die Quelle – zusätzlich zu den LABEL-Zeilen des Dockerfiles."),
+                FormFields.Field("Labels", _labels, nameof(BuildInput.Labels)))),
+            _outputTab = PageLayout.Tab("Ausgabe", _output.With(view => view.Margin = new Thickness(0, 12, 0, 0)), scroll: false),
+        };
+        _outputTab.IsVisible = false;
+        Content = PageLayout.Form(PageLayout.Header(_title, _subtitle), _message, _tabs, new ActionBar { Children = { _buildButton, back } });
     }
 
     /// <summary>The form was left (the tag built, or null).</summary>
     public event EventHandler<string?>? Closed;
+
+    public TabControl Tabs => _tabs;
+
+    public TabItem OutputTab => _outputTab;
 
     public TextBox FolderBox => _folder;
 
     public TextBox DockerfileBox => _dockerfile;
 
     public TextBox TagBox => _tag;
+
+    /// <summary>The stage to stop at: "Letzte Stufe" first, then the stages of the Dockerfile.</summary>
+    public ComboBox TargetBox => _target;
+
+    /// <summary>The field of the stage: hidden while the Dockerfile has no named stage.</summary>
+    public MatFormField TargetField => _targetField;
+
+    /// <summary>The platform: "Plattform der Engine" first, then <see cref="ImageService.BuildPlatforms"/>.</summary>
+    public ComboBox PlatformBox => _platform;
+
+    public CheckBox PullBox => _pull;
+
+    public CheckBox NoCacheBox => _noCache;
+
+    public RowsEditor<EnvironmentVariable> BuildArgs => _buildArgs;
+
+    public RowsEditor<EnvironmentVariable> Labels => _labels;
+
+    /// <summary>Which builder runs.</summary>
+    public TextBlock BuilderNote => _builder;
+
+    /// <summary>The warning when the Dockerfile needs what only BuildKit can do and BuildKit does not run.</summary>
+    public InfoBar FeatureWarning => _feature;
 
     public LogView Output => _output;
 
@@ -93,14 +158,28 @@ public sealed partial class BuildForm : UserControl
         _message.Hide();
         FormErrors.ShowError(this, null, "");
         _output.Clear();
-        _output.IsVisible = false;
+        _outputTab.IsVisible = false;
+        _tabs.SelectedItem = _generalTab;
         _dockerfile.Text = string.IsNullOrWhiteSpace(_dockerfile.Text) ? "Dockerfile" : _dockerfile.Text;
+        ReadDockerfile();
         _buildButton.IsEnabled = AccessGuard.CanChange;
         Built = null;
         Dispatcher.UIThread.Post(() => _folder.Focus(), DispatcherPriority.Loaded);
     }
 
-    /// <summary>Builds the image; the lines of the build come into the output while it runs.</summary>
+    /// <summary>The build the form asks for.</summary>
+    public BuildInput Read() => new(
+        (_folder.Text ?? "").Trim(),
+        (_tag.Text ?? "").Trim(),
+        _dockerfile.Text ?? "",
+        _target.SelectedIndex > 0 ? _target.SelectedItem as string ?? "" : "",
+        _platform.SelectedIndex > 0 ? _platform.SelectedItem as string ?? "" : "",
+        _buildArgs.Values,
+        _labels.Values,
+        _pull.IsChecked == true,
+        _noCache.IsChecked == true);
+
+    /// <summary>Builds the image; the lines of the build come into the tab Ausgabe while it runs.</summary>
     public async Task BuildAsync()
     {
         FormErrors.ShowError(this, null, "");
@@ -108,19 +187,19 @@ public sealed partial class BuildForm : UserControl
         _buildButton.IsEnabled = false;
         var building = _building = new CancellationTokenSource();
         _output.Clear();
-        _output.IsVisible = true;
-        var tag = (_tag.Text ?? "").Trim();
+        _outputTab.IsVisible = true;
+        _tabs.SelectedItem = _outputTab;
+        var input = Read();
         try
         {
-            await ImageService.BuildAsync((_folder.Text ?? "").Trim(), tag, _dockerfile.Text ?? "", _pull.IsChecked == true, _noCache.IsChecked == true,
-                line => Dispatcher.UIThread.Post(() =>
+            await ImageService.BuildAsync(input, line => Dispatcher.UIThread.Post(() =>
+            {
+                if (!building.IsCancellationRequested)
                 {
-                    if (!building.IsCancellationRequested)
-                    {
-                        _output.AppendLines(line.TrimEnd('\r', '\n'));
-                    }
-                }), building.Token);
-            Built = ImageService.Normalize(tag);
+                    _output.AppendLines(line.TrimEnd('\r', '\n'));
+                }
+            }), building.Token);
+            Built = ImageService.Normalize(input.Tag);
             _message.Show($"Das Image „{Built}“ ist gebaut.", InfoSeverity.Success);
         }
         catch (OperationCanceledException)
@@ -128,13 +207,42 @@ public sealed partial class BuildForm : UserControl
         }
         catch (BusinessException exception)
         {
-            _output.IsVisible = _output.LineCount > 0;
-            PageLayout.ShowError(this, null, _message, exception);
+            _outputTab.IsVisible = _output.LineCount > 0;
+            if (!_outputTab.IsVisible)
+            {
+                _tabs.SelectedItem = _generalTab;
+            }
+
+            PageLayout.ShowError(this, _tabs, _message, exception);
         }
         finally
         {
             _buildButton.IsEnabled = AccessGuard.CanChange;
             _building = null;
+        }
+    }
+
+    /// <summary>Offers the stages of the Dockerfile (keeping the chosen one when it is still there) and warns of what the builder cannot do.</summary>
+    private void ReadDockerfile()
+    {
+        var facts = ImageService.ReadDockerfile(_folder.Text ?? "", _dockerfile.Text ?? "");
+        var chosen = _target.SelectedIndex > 0 ? _target.SelectedItem as string : null;
+        var stages = new List<string> { LastStage };
+        stages.AddRange(facts.Stages);
+        if (!stages.Skip(1).SequenceEqual(((IEnumerable<string>?)_target.ItemsSource ?? []).Skip(1)))
+        {
+            _target.ItemsSource = stages;
+            _target.SelectedIndex = chosen is null ? 0 : Math.Max(0, stages.FindIndex(stage => stage == chosen));
+        }
+
+        _targetField.IsVisible = facts.Stages.Count > 0;
+        if (facts.BuildKitFeature is { } feature && ImageService.Builder == BuilderKind.Classic)
+        {
+            _feature.Show($"Der Dockerfile nutzt „{feature}“ – das kann nur BuildKit. Der klassische Builder der Engine bricht dort ab.", InfoSeverity.Warning);
+        }
+        else
+        {
+            _feature.Hide();
         }
     }
 
@@ -159,6 +267,8 @@ public sealed partial class BuildForm : UserControl
             _tag.Text = name.Length > 0 ? $"{name}:latest" : "";
         }
     }
+
+    private static TextBlock Hint(string text) => new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) }.Themed("MatText.Muted");
 
     [GeneratedRegex("[^a-z0-9._-]+")]
     private static partial Regex NotAllowed();

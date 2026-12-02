@@ -185,7 +185,7 @@ public sealed class ImagesPageTests
         var form = page.BuildForm;
         Settle(window);
         Assert.Equal("Dockerfile", form.DockerfileBox.Text);
-        Assert.False(form.Output.IsVisible);
+        Assert.False(form.OutputTab.IsVisible);
 
         form.FolderBox.Text = folder;
         Click(form.BuildButton);

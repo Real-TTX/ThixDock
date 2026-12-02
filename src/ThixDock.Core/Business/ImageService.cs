@@ -129,42 +129,7 @@ public static partial class ImageService
         return reference;
     }
 
-    // ---- Build -------------------------------------------------------------------------------------------------------
-
-    /// <summary>
-    /// docker build of <paramref name="folder"/> (the build context: every file, without what .dockerignore names) with its Dockerfile, tagged
-    /// <paramref name="tag"/>. The lines of the build go to <paramref name="onOutput"/>; returns the id of the image.
-    /// </summary>
-    public static async Task<string> BuildAsync(string folder, string tag, string dockerfile = "Dockerfile", bool pull = false, bool noCache = false,
-        Action<string>? onOutput = null, CancellationToken cancellationToken = default)
-    {
-        AccessGuard.EnsureWritable();
-        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder))
-        {
-            throw new BusinessException("Bitte einen Ordner wählen, der einen Dockerfile enthält.", "Folder");
-        }
-
-        dockerfile = string.IsNullOrWhiteSpace(dockerfile) ? "Dockerfile" : dockerfile.Trim().Replace('\\', '/');
-        if (!File.Exists(Path.Combine(folder, dockerfile)))
-        {
-            throw new BusinessException($"Im Ordner gibt es keinen „{dockerfile}“.", "Dockerfile");
-        }
-
-        // the engine looks for the Dockerfile in the context it gets: its path there ("./build/Dockerfile" → "build/Dockerfile")
-        var inContext = Path.GetRelativePath(Path.GetFullPath(folder), Path.GetFullPath(Path.Combine(folder, dockerfile))).Replace('\\', '/');
-        if (inContext.StartsWith("../", StringComparison.Ordinal) || inContext == ".." || Path.IsPathRooted(inContext))
-        {
-            throw new BusinessException($"Der „{dockerfile}“ muss im gewählten Ordner liegen.", "Dockerfile");
-        }
-
-        dockerfile = inContext;
-        tag = CheckReference(tag, "Tag");
-        var context = await Task.Run(() => PackContext(folder, dockerfile, cancellationToken), cancellationToken);
-        await using (context)
-        {
-            return await EngineService.UseAsync(client => client.BuildImageAsync(context, tag, dockerfile, pull, noCache, onOutput ?? (_ => { }), cancellationToken), cancellationToken);
-        }
-    }
+    // ---- Build (the rest is in ImageService.Build.cs) ---------------------------------------------------------------------
 
     /// <summary>
     /// The build context as a tar in memory (a temporary file when large), honouring .dockerignore. The chosen Dockerfile (its path in the

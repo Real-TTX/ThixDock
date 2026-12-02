@@ -1,5 +1,7 @@
 using System.Net;
+using System.Text;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using ThixDock.Core.Models;
 
 namespace ThixDock.Core.Infrastructure.Docker;
@@ -162,13 +164,12 @@ internal sealed partial class DockerClient
     }
 
     /// <summary>
-    /// docker build: <paramref name="context"/> is the build context as a tar; every line the build prints goes to <paramref name="onOutput"/>.
-    /// Returns the id of the image.
+    /// docker build: <paramref name="context"/> is the build context as a tar, <paramref name="build"/> says how to build it; every line the build
+    /// prints goes to <paramref name="onOutput"/>. Returns the id of the image.
     /// </summary>
-    public async Task<string> BuildImageAsync(Stream context, string tag, string dockerfile, bool pull, bool noCache, Action<string> onOutput, CancellationToken cancellationToken)
+    public async Task<string> BuildImageAsync(Stream context, BuildRequest build, Action<string> onOutput, CancellationToken cancellationToken)
     {
-        var path = $"build?t={Escape(tag)}&dockerfile={Escape(dockerfile)}&rm=true&forcerm=true{(pull ? "&pull=true" : "")}{(noCache ? "&nocache=true" : "")}";
-        using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = new StreamContent(context) };
+        using var request = new HttpRequestMessage(HttpMethod.Post, BuildPath(build)) { Content = new StreamContent(context) };
         request.Content.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/x-tar");
         using var response = await _http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken);
         await EnsureSuccessAsync(response, cancellationToken);
@@ -180,6 +181,12 @@ internal sealed partial class DockerClient
             if (error.Length > 0)
             {
                 throw new DockerApiException(HttpStatusCode.BadRequest, error.Trim());
+            }
+
+            // BuildKit's progress (aux = base64 protobuf) is not decoded yet: see ImageService.Builder
+            if (element.Str("id") == "moby.buildkit.trace")
+            {
+                continue;
             }
 
             if (element.Obj("aux").Str("ID") is { Length: > 0 } id)
@@ -198,5 +205,52 @@ internal sealed partial class DockerClient
         }
 
         return imageId;
+    }
+
+    /// <summary>
+    /// The address of a build: tag, Dockerfile, the intermediate containers removed, and only what differs from Docker's defaults – the builder
+    /// (version=2 = BuildKit), the stage, the platform, build arguments and labels (JSON objects), pull and no cache.
+    /// </summary>
+    internal static string BuildPath(BuildRequest build)
+    {
+        var path = new StringBuilder($"build?t={Escape(build.Tag)}&dockerfile={Escape(build.Dockerfile)}&rm=true&forcerm=true");
+        if (build.Builder == BuilderKind.BuildKit)
+        {
+            path.Append("&version=2");
+        }
+
+        if (build.Target.Length > 0)
+        {
+            path.Append("&target=").Append(Escape(build.Target));
+        }
+
+        if (build.Platform.Length > 0)
+        {
+            path.Append("&platform=").Append(Escape(build.Platform));
+        }
+
+        if (build.BuildArgs.Count > 0)
+        {
+            path.Append("&buildargs=").Append(Escape(JsonOf(build.BuildArgs)));
+        }
+
+        if (build.Labels.Count > 0)
+        {
+            path.Append("&labels=").Append(Escape(JsonOf(build.Labels)));
+        }
+
+        path.Append(build.Pull ? "&pull=true" : "").Append(build.NoCache ? "&nocache=true" : "");
+        return path.ToString();
+    }
+
+    private static string JsonOf(IReadOnlyDictionary<string, string> pairs)
+    {
+        var json = new JsonObject();
+        foreach (var (key, value) in pairs)
+        {
+            json[key] = value;
+        }
+
+        return json.ToJsonString();
     }
 }

@@ -59,6 +59,9 @@ internal sealed partial class DemoEngine : IDockerTransport
         }
     }
 
+    /// <summary>The query of the last build (POST /build: t, dockerfile, target, platform, buildargs, labels, pull, nocache, version …), decoded (tests).</summary>
+    public IReadOnlyDictionary<string, string>? LastBuild { get; private set; }
+
     public HttpMessageHandler CreateHandler() => new DemoHandler(this);
 
     public Task<Stream> ConnectAsync(CancellationToken cancellationToken) => Task.FromResult<Stream>(new DemoShellStream(this));
@@ -323,6 +326,7 @@ internal sealed partial class DemoEngine : IDockerTransport
                 case ["images", "prune"] when post:
                     return PruneImages(query["filters"]?.Contains("false", StringComparison.Ordinal) == true);
                 case ["build"] when post:
+                    LastBuild = query.AllKeys.OfType<string>().ToDictionary(key => key, key => query[key] ?? "");
                     return Build(query["t"] ?? "");
                 case ["images", .. var rest] when rest.Length >= 2 && rest[^1] is "json" or "history" && get:
                     return FindImage(string.Join('/', rest[..^1])) is { } image

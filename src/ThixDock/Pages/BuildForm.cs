@@ -45,6 +45,11 @@ public sealed partial class BuildForm : UserControl
     private readonly LogView _output = new("Ausgabe") { MinHeight = 160 };
     private readonly Button _buildButton = PageLayout.Primary("wrench", "Bauen");
     private CancellationTokenSource? _building;
+    private CancellationTokenSource? _reading;
+    private Task _read = Task.CompletedTask;
+
+    /// <summary>How long the form waits after a change of folder or Dockerfile before it reads the Dockerfile (typing a path reads it once).</summary>
+    public static readonly TimeSpan ReadDelay = TimeSpan.FromMilliseconds(300);
 
     public BuildForm()
     {
@@ -57,7 +62,7 @@ public sealed partial class BuildForm : UserControl
         _builder.Themed("MatText.Muted");
         _builder.Text = ImageService.Builder == BuilderKind.BuildKit
             ? "Es baut BuildKit."
-            : "Es baut der klassische Builder der Engine, nicht BuildKit: RUN --mount, Heredocs (<<EOF) und „# syntax=“ gehen damit nicht.";
+            : "Es baut der klassische Builder der Engine, nicht BuildKit: RUN --mount, Heredocs (<<EOF) und COPY/ADD --chmod oder --link gehen damit nicht; „# syntax=“ übergeht er.";
         _chooseButton.Click += async (_, _) => await ChooseFolderAsync();
         _folder.TextChanged += (_, _) => ReadDockerfile();
         _dockerfile.TextChanged += (_, _) => ReadDockerfile();
@@ -78,6 +83,7 @@ public sealed partial class BuildForm : UserControl
         _targetField = FormFields.Field("Stufe", _target, nameof(BuildInput.Target), "Bis zu welcher Stufe („FROM … AS name“) gebaut wird.");
         var platformField = FormFields.Field("Plattform", _platform, nameof(BuildInput.Platform), "Eine fremde Plattform bildet die Engine nach (langsamer).");
         _targetField.Width = platformField.Width = 330;
+        _targetField.IsVisible = false; // until a Dockerfile with named stages is read
         _target.HorizontalAlignment = _platform.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Stretch;
         _generalTab = PageLayout.Tab("Allgemein", FormFields.Column(
             FormFields.Field("Ordner", folderRow, nameof(BuildInput.Folder)),
@@ -136,8 +142,14 @@ public sealed partial class BuildForm : UserControl
     /// <summary>Which builder runs.</summary>
     public TextBlock BuilderNote => _builder;
 
-    /// <summary>The warning when the Dockerfile needs what only BuildKit can do and BuildKit does not run.</summary>
+    /// <summary>
+    /// The warning when the Dockerfile needs what only BuildKit can do and BuildKit does not run – or the note that the classic builder passes
+    /// over its "# syntax=" line.
+    /// </summary>
     public InfoBar FeatureWarning => _feature;
+
+    /// <summary>The latest reading of the Dockerfile (waits <see cref="ReadDelay"/>, reads in the background); done once its facts are shown or it was replaced.</summary>
+    public Task DockerfileRead => _read;
 
     public LogView Output => _output;
 
@@ -222,10 +234,45 @@ public sealed partial class BuildForm : UserControl
         }
     }
 
-    /// <summary>Offers the stages of the Dockerfile (keeping the chosen one when it is still there) and warns of what the builder cannot do.</summary>
+    /// <summary>Tests: what reads the Dockerfile instead of <see cref="ImageService.ReadDockerfile"/> (to see when and on which thread it runs).</summary>
+    internal static Func<string, string, DockerfileFacts>? ReadDockerfileForTests { get; set; }
+
+    /// <summary>
+    /// Reads the Dockerfile again after a change: <see cref="ReadDelay"/> later (a path typed character by character is read once, not once per
+    /// character) and off the UI thread (a share or a drive that does not answer takes seconds). Only the answer for what the fields still say shows.
+    /// </summary>
     private void ReadDockerfile()
     {
-        var facts = ImageService.ReadDockerfile(_folder.Text ?? "", _dockerfile.Text ?? "");
+        _reading?.Cancel();
+        var reading = _reading = new CancellationTokenSource();
+        _read = ReadDockerfileAsync(_folder.Text ?? "", _dockerfile.Text ?? "", reading.Token);
+    }
+
+    private async Task ReadDockerfileAsync(string folder, string dockerfile, CancellationToken cancellationToken)
+    {
+        DockerfileFacts facts;
+        try
+        {
+            await Task.Delay(ReadDelay, cancellationToken);
+            var read = ReadDockerfileForTests ?? ImageService.ReadDockerfile;
+            facts = await Task.Run(() => read(folder, dockerfile), cancellationToken);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        if (cancellationToken.IsCancellationRequested || folder != (_folder.Text ?? "") || dockerfile != (_dockerfile.Text ?? ""))
+        {
+            return;
+        }
+
+        ShowDockerfile(facts);
+    }
+
+    /// <summary>Offers the stages of the Dockerfile (keeping the chosen one when it is still there) and warns of what the builder cannot do.</summary>
+    private void ShowDockerfile(DockerfileFacts facts)
+    {
         var chosen = _target.SelectedIndex > 0 ? _target.SelectedItem as string : null;
         var stages = new List<string> { LastStage };
         stages.AddRange(facts.Stages);
@@ -236,9 +283,13 @@ public sealed partial class BuildForm : UserControl
         }
 
         _targetField.IsVisible = facts.Stages.Count > 0;
-        if (facts.BuildKitFeature is { } feature && ImageService.Builder == BuilderKind.Classic)
+        if (ImageService.Builder == BuilderKind.Classic && facts.BuildKitFeature is { } feature)
         {
             _feature.Show($"Der Dockerfile nutzt „{feature}“ – das kann nur BuildKit. Der klassische Builder der Engine bricht dort ab.", InfoSeverity.Warning);
+        }
+        else if (ImageService.Builder == BuilderKind.Classic && facts.HasSyntaxDirective)
+        {
+            _feature.Show("Die Zeile „# syntax=“ wählt ein BuildKit-Frontend. Der klassische Builder übergeht sie und baut den Dockerfile wie gewohnt.", InfoSeverity.Info);
         }
         else
         {

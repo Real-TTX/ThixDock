@@ -64,7 +64,7 @@ ThixScribe.
   logs, stats, terminal), the token store, COM shortcut, every window. CI runs it after every Windows publish.
 - **The MatCloud contract** (`src/ThixDock.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixDock.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it.
-- **MatDesktop** (`src/ThixDock/MatDesktop/`) is a COPY from MatDesign (0.3.2): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+- **MatDesktop** (`src/ThixDock/MatDesktop/`) is a COPY from MatDesign (0.4.0): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` into `branding/png` and `src/ThixDock/Assets`
   (see branding/README.md). The logo is also in MatCloud (`src/MatCloud/wwwroot/img/apps/thixdock*`).
 - `THIXDOCK_DATA_DIR=<folder>` runs an own instance with its own data.
@@ -84,7 +84,8 @@ src/ThixDock.Core     (no UI) models, business layer (static classes), infrastru
                        ConnectionInput), RegistryAccount (+ RegistryInput), RunTemplate, StackDefinition (+ StackInput); RunSpec (+ PortMapping,
                        EnvironmentVariable, MountSpec, RestartPolicy); Docker.cs (ContainerInfo, ContainerDetails, ContainerStats, LogLine, ImageInfo,
                        ImageDetails, ImageLayer, HubImage, PullProgress, VolumeInfo/Input, NetworkInfo/Input, EngineInfo, DiskUsage, EngineEvent,
-                       PruneResult), DataPalette, AppSettings (+ CloudSettings), BusinessException
+                       PruneResult), DataPalette, AppSettings (+ CloudSettings; the main window WindowX / WindowY /
+                       WindowWidth / WindowHeight / WindowMode – MatDesktop's MatWindowPlacement, only SettingsService.Remember writes it), BusinessException
   Business/            EngineService (the engines: this computer's, the ThixDock engine, connections, demo; the chosen one; the loop: info, events →
                        EngineEvents, retry; UseAsync turns failures into German), LocalEngineService (the quick add: Candidates = found + installed, Add, Create/Update/Remove,
                        ParseAddress – a pipe on Windows in the spelling found (Windows ignores case; EngineService.SameEndpoint compares so), a socket elsewhere, never another computer –, TestAsync; LockConfiguration), ThixEngineService (WSL distribution / Colima machine: requirements,
@@ -125,7 +126,9 @@ src/ThixDock.Core     (no UI) models, business layer (static classes), infrastru
 src/ThixDock          (Avalonia app)
   App / Program        start-up, setup mode, single instance, tray, sync, the engine loop and the ThixDock engine, notifications (TRAY-04: a container
                        that ended with an error nobody asked for)
-  MainWindow           MatTitleBar (the engine shown in the middle: state, version, a menu to switch), MatNav: Übersicht, Container, Images, Volumes,
+  MainWindow           starts where it was (MatWindow.RestorePlacement: off the screens connected now centred in its default size, maximised or full
+                       screen again on the screen where it was – else the primary one – with normal bounds that fit; PlacementChanged →
+                       SettingsService.Remember); MatTitleBar (the engine shown in the middle: state, version, a menu to switch), MatNav: Übersicht, Container, Images, Volumes,
                        Netzwerke, Stacks, Vorlagen, Engines, Registries, Einstellungen; foot: cloud state, version = About; IEnginePage.Refresh (F5) and
                        IEnginePage.Leave (another page or the tray ends the streams of a page)
   Pages/               OverviewPage (the numbers first, then the disk usage: system/df takes seconds on a big engine, one

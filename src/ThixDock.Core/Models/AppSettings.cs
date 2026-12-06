@@ -15,6 +15,13 @@ public sealed record AppSettings
 
     public ThemeChoice Theme { get; init; } = ThemeChoice.System;
 
+    /// <summary>
+    /// "Anwendung ins Tray minimieren" (installer.json, Einstellungen › Allgemein): on, the icon in the tray (macOS: the menu bar, in the Dock
+    /// only while the window is open) and closing the window only hides it; off, no tray icon, closing the window ends ThixDock and a start
+    /// in the background shows the window. On by default: the tray shows the engine's state and the running containers.
+    /// </summary>
+    public bool MinimizeToTray { get; init; } = true;
+
     // ---- Engine ---------------------------------------------------------------------------------------------------
 
     /// <summary>The engine ThixDock shows (the key of an EngineTarget; empty: the first one that answers).</summary>

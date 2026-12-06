@@ -55,6 +55,8 @@ public partial class SettingsPage : UserControl
                 AutostartService.Disable();
             }
         });
+        TrayRow.Description = TrayBehavior.Description;
+        TraySwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { MinimizeToTray = TraySwitch.IsChecked == true }));
         ThemeChoice.SelectionChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { Theme = (ThemeChoice)Math.Max(0, ThemeChoice.SelectedIndex) }));
         NotifySwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { NotifyContainerFailures = NotifySwitch.IsChecked == true }));
         StartEngineSwitch.IsCheckedChanged += (_, _) => Apply(() => SettingsService.Update(settings => settings with { StartEngineWithApp = StartEngineSwitch.IsChecked == true }));
@@ -115,6 +117,7 @@ public partial class SettingsPage : UserControl
 
             AutostartSwitch.IsChecked = AutostartService.IsEnabled();
             AutostartSwitch.IsEnabled = AutostartService.IsSupported && !locked;
+            TraySwitch.IsChecked = settings.MinimizeToTray;
             ThemeChoice.SelectedIndex = (int)settings.Theme;
             NotifySwitch.IsChecked = settings.NotifyContainerFailures;
             StartEngineSwitch.IsChecked = settings.StartEngineWithApp;
@@ -130,7 +133,7 @@ public partial class SettingsPage : UserControl
                 BrowserHostBox.Text = settings.BrowserHost;
             }
 
-            foreach (var control in new Control[] { ThemeChoice, NotifySwitch, StartEngineSwitch, StopEngineSwitch, PipeSwitch, CpusBox, MemoryBox, DiskBox, LogTailChoice,
+            foreach (var control in new Control[] { TraySwitch, ThemeChoice, NotifySwitch, StartEngineSwitch, StopEngineSwitch, PipeSwitch, CpusBox, MemoryBox, DiskBox, LogTailChoice,
                          StopTimeoutChoice, BrowserHostBox, CheckUpdatesSwitch, AutoInstallSwitch })
             {
                 control.IsEnabled = !locked;

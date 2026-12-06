@@ -59,17 +59,18 @@ public sealed class CoreRulesTests : IDisposable
     // ---- R15: --configure and the policy ----------------------------------------------------------------------------
 
     [Fact]
-    public void Configure_keeps_the_autostart_and_the_updates_of_a_locked_configuration()
+    public void Configure_keeps_the_autostart_the_updates_and_the_tray_of_a_locked_configuration()
     {
         AutostartService.UseInMemoryEntry(false);
         AccessPolicy.UsePolicyReaderForTests(name => name == "LockConfiguration");
         var log = new List<string>();
 
-        InstallerOptions.Apply(new InstallChoices(Autostart: true, AutomaticUpdates: false), MacExecutable, log.Add);
+        InstallerOptions.Apply(new InstallChoices(Autostart: true, AutomaticUpdates: false, MinimizeToTray: false), MacExecutable, log.Add);
 
         Assert.False(AutostartService.IsEnabled());
         Assert.True(SettingsService.Get().InstallUpdatesAutomatically);
-        Assert.Equal(2, log.Count(line => line.Contains("LockConfiguration", StringComparison.Ordinal)));
+        Assert.True(SettingsService.Get().MinimizeToTray);
+        Assert.Equal(3, log.Count(line => line.Contains("LockConfiguration", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -106,16 +107,19 @@ public sealed class CoreRulesTests : IDisposable
 
         InstallerOptions.ApplyDefaultsOnce(MacExecutable, log.Add);
 
-        Assert.True(AutostartService.IsEnabled(), "installer.json: autostart on");
+        Assert.False(AutostartService.IsEnabled(), "installer.json: no autostart");
         Assert.True(SettingsService.Get().InstallUpdatesAutomatically);
+        Assert.True(SettingsService.Get().MinimizeToTray);
         Assert.True(SettingsService.Get().InstallOptionsApplied);
         Assert.Contains(log, line => line.StartsWith("Erster Start", StringComparison.Ordinal));
+        Assert.Contains("Kein Autostart", log);
+        Assert.Contains("Läuft nach dem Schließen im Tray weiter", log);
 
-        // the user turns the autostart off: the next start keeps it so
-        AutostartService.Disable();
+        // the user turns the autostart on: the next start keeps it so
+        AutostartService.Enable(MacExecutable);
         log.Clear();
         InstallerOptions.ApplyDefaultsOnce(MacExecutable, log.Add);
-        Assert.False(AutostartService.IsEnabled());
+        Assert.True(AutostartService.IsEnabled());
         Assert.Empty(log);
     }
 

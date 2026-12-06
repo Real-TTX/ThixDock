@@ -51,14 +51,17 @@ public sealed class PlatformTests : IDisposable
         Assert.Contains("Installation abgeschlossen", steps);
         Assert.False(AutostartService.IsEnabled());
         Assert.True(SettingsService.Get().InstallUpdatesAutomatically, "not given: the default of installer.json");
+        Assert.True(SettingsService.Get().MinimizeToTray, "not given: the default of installer.json");
 
         // An update keeps the shortcuts as they are; a given option changes it.
         InstallService.Install(source, null, _ => { });
         Assert.True(File.Exists(InstallService.DesktopShortcut));
         Assert.False(AutostartService.IsEnabled());
-        InstallService.Install(source, new InstallChoices(Autostart: true, AutomaticUpdates: false), _ => { });
+        InstallService.Install(source, new InstallChoices(Autostart: true, AutomaticUpdates: false, MinimizeToTray: false), _ => { });
         Assert.True(AutostartService.IsEnabled());
         Assert.False(SettingsService.Get().InstallUpdatesAutomatically);
+        Assert.False(SettingsService.Get().MinimizeToTray);
+        Assert.False(InstallerOptions.Current().MinimizeToTray);
         Assert.True(File.Exists(InstallService.DesktopShortcut));
         Assert.Equal((true, true, false), (InstallerOptions.Current().DesktopShortcut, InstallerOptions.Current().Autostart, InstallerOptions.Current().AutomaticUpdates));
 
@@ -81,6 +84,9 @@ public sealed class PlatformTests : IDisposable
         Assert.Null(request.Choices.FileTypes);
         Assert.Equal(["--desktop-shortcut=yes", "--autostart=no", "--automatic-updates=no"], InstallerOptions.ToArguments(request.Choices));
         Assert.Equal(SetupAction.Update, InstallerOptions.Parse(["--update", "--autostart=yes"]).Action);
+        Assert.False(InstallerOptions.Parse(["--configure", "--minimize-to-tray=no"]).Choices.MinimizeToTray);
+        Assert.True(InstallerOptions.Parse(["--quiet", "--minimize-to-tray=yes"]).Choices.MinimizeToTray);
+        Assert.Equal(["--minimize-to-tray=yes"], InstallerOptions.ToArguments(new InstallChoices(MinimizeToTray: true)));
         Assert.Empty(InstallerOptions.Parse(["--configure", "--file-types=none"]).Choices.FileTypes!);
         Assert.Empty(InstallerOptions.Parse(["--quiet", "--file-types=default"]).Choices.FileTypes!);
         Assert.Equal(SetupAction.Uninstall, InstallerOptions.Parse(["--uninstall", "--quiet"]).Action);
@@ -90,6 +96,7 @@ public sealed class PlatformTests : IDisposable
         Assert.Equal(SetupAction.None, InstallerOptions.Parse(["--tray"]).Action);
 
         Assert.Throws<BusinessException>(() => InstallerOptions.Parse(["--quiet", "--autostart=vielleicht"]));
+        Assert.Throws<BusinessException>(() => InstallerOptions.Parse(["--quiet", "--minimize-to-tray=vielleicht"]));
         Assert.Throws<BusinessException>(() => InstallerOptions.Parse(["--quiet", "--file-types=.txt"]));
         Assert.Throws<BusinessException>(() => InstallerOptions.Parse(["--quiet", "--color=blue"]));
         Assert.Throws<BusinessException>(() => InstallerOptions.Parse(["--tray", "--autostart=yes"]));
@@ -106,8 +113,11 @@ public sealed class PlatformTests : IDisposable
         Assert.NotNull(config.Autostart);
         Assert.NotNull(config.DesktopShortcut);
         Assert.NotNull(config.AutomaticUpdates);
+        Assert.NotNull(config.MinimizeToTray);
         Assert.Empty(config.FileTypes);
-        Assert.Equal((true, true, true), (InstallerOptions.Defaults.DesktopShortcut, InstallerOptions.Defaults.Autostart, InstallerOptions.Defaults.AutomaticUpdates));
+        // no start at sign-in by default: Docker is started when it is needed
+        Assert.Equal((true, false, true), (InstallerOptions.Defaults.DesktopShortcut, InstallerOptions.Defaults.Autostart, InstallerOptions.Defaults.AutomaticUpdates));
+        Assert.True(InstallerOptions.Defaults.MinimizeToTray); // the engine and the running containers in the tray: into the tray by default
     }
 
     [Fact]
@@ -119,8 +129,8 @@ public sealed class PlatformTests : IDisposable
         }
 
         var options = ThixDock.Setup.ThixDockSetup.Options().ToDictionary(option => option.Key, option => option.IsOn);
-        Assert.Equal(new Dictionary<string, bool> { ["autostart"] = true, ["shortcut"] = true, ["updates"] = true }, options);
-        Assert.Equal(new InstallChoices(true, true, true), ThixDock.Setup.ThixDockSetup.Choices(options));
+        Assert.Equal(new Dictionary<string, bool> { ["autostart"] = false, ["tray"] = true, ["shortcut"] = true, ["updates"] = true }, options);
+        Assert.Equal(new InstallChoices(true, false, true, MinimizeToTray: true), ThixDock.Setup.ThixDockSetup.Choices(options));
     }
 
     [Fact]

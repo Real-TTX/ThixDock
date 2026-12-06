@@ -121,6 +121,11 @@ internal static class ThixDockSetup
             yield return MatSetupOption.Autostart("Im Infobereich, ohne Fenster") with { IsOn = autostart.Default };
         }
 
+        if (config.MinimizeToTray is { } tray)
+        {
+            yield return new MatSetupOption("tray", TrayBehavior.Title, TrayBehavior.Description, tray.Default);
+        }
+
         if (config.DesktopShortcut is { } shortcut)
         {
             yield return MatSetupOption.DesktopShortcut("Ein Startmenü-Eintrag wird immer angelegt") with { IsOn = shortcut.Default };
@@ -138,7 +143,8 @@ internal static class ThixDockSetup
     internal static InstallChoices Choices(IReadOnlyDictionary<string, bool> options) => new(
         options.TryGetValue("shortcut", out var shortcut) ? shortcut : null,
         options.TryGetValue("autostart", out var autostart) ? autostart : null,
-        options.TryGetValue("updates", out var updates) ? updates : null);
+        options.TryGetValue("updates", out var updates) ? updates : null,
+        MinimizeToTray: options.TryGetValue("tray", out var tray) ? tray : null);
 
     /// <summary>The word mark of the title bar ("Thix" and "Dock" in the accent text) for the header of the setup.</summary>
     private static TextBlock WordMark()

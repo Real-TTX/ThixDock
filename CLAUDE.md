@@ -68,7 +68,8 @@ ThixScribe.
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` into `branding/png` and `src/ThixDock/Assets`
   (see branding/README.md). The logo is also in MatCloud (`src/MatCloud/wwwroot/img/apps/thixdock*`).
 - `THIXDOCK_DATA_DIR=<folder>` runs an own instance with its own data.
-- `scripts/package-macos.sh` builds `ThixDock.app` (Dock icon, ad-hoc signature), the update zip and the dmg.
+- `scripts/package-macos.sh` builds `ThixDock.app` (Dock icon, ad-hoc signature), the update zip and the dmg. Whether the app shows in the
+  Dock is not in Info.plist: "Anwendung ins Tray minimieren" decides at run time (`TrayBehavior`).
 
 ## Map
 
@@ -126,6 +127,12 @@ src/ThixDock.Core     (no UI) models, business layer (static classes), infrastru
 src/ThixDock          (Avalonia app)
   App / Program        start-up, setup mode, single instance, tray, sync, the engine loop and the ThixDock engine, notifications (TRAY-04: a container
                        that ended with an error nobody asked for)
+  TrayBehavior         "Anwendung ins Tray minimieren" (AppSettings.MinimizeToTray, installer.json `minimizeToTray` – on by default, autostart off –,
+                       `--minimize-to-tray=yes|no`, the setup's option "tray", Einstellungen › Allgemein): on – the tray icon, the X hides the window,
+                       a start in the background stays hidden, macOS: in the Dock only while the window is open (NSApplication activation policy,
+                       objc) –; off – no tray icon, closing ends ThixDock like "Beenden" (MainWindow.ExitRequested → App.ExitApplication, the engine
+                       stops as StopEngineOnExit says), every start shows the window, an ordinary Dock app; ApplyTrayIcon on SettingsService.Changed
+                       (the TrayIcon object stays: notifications are MatNotification windows). The same option in every Thix app (ThixLauncher asks it).
   MainWindow           starts where it was (MatWindow.RestorePlacement: off the screens connected now centred in its default size, maximised or full
                        screen again on the screen where it was – else the primary one – with normal bounds that fit; PlacementChanged →
                        SettingsService.Remember); MatTitleBar (the engine shown in the middle: state, version, a menu to switch), MatNav: Übersicht, Container, Images, Volumes,

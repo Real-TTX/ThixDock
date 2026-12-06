@@ -90,11 +90,11 @@ Alle Bilder in [`docs/images`](docs/images) gibt es hell und dunkel. Sie entsteh
 Fertige Builds liegen unter [Releases](https://github.com/Real-TTX/ThixDock/releases):
 
 - **Windows:** `ThixDockSetup.exe` installiert ThixDock ohne Administratorrechte für dein Benutzerkonto nach `%LocalAppData%\Programs\ThixDock`. Die Exe ist zugleich ihr eigenes Setup: Starten installiert oder aktualisiert, „Installierte Apps“ deinstalliert.
-- **macOS:** `ThixDock-macOS-arm64.dmg` (Apple Silicon) oder `ThixDock-macOS-x64.dmg` (Intel) öffnen und ThixDock in „Programme“ ziehen. Beim ersten Start in „Programme“ gelten die Standardoptionen des Setups (Autostart, automatische Updates); wird ThixDock gelöscht, entfernt sich sein Anmeldeobjekt beim nächsten Anmelden selbst.
+- **macOS:** `ThixDock-macOS-arm64.dmg` (Apple Silicon) oder `ThixDock-macOS-x64.dmg` (Intel) öffnen und ThixDock in „Programme“ ziehen. Beim ersten Start in „Programme“ gelten die Standardoptionen des Setups (kein Autostart, automatische Updates, ins Tray minimieren); wird ThixDock gelöscht, entfernt sich sein Anmeldeobjekt beim nächsten Anmelden selbst.
 
-Das Setup bietet einen Autostart bei der Anmeldung an. ThixDock startet dann unsichtbar im Infobereich beziehungsweise in der Menüleiste und mit ihm die ThixDock-Engine.
+Das Setup bietet einen Autostart bei der Anmeldung an (aus als Standard). ThixDock startet dann unsichtbar im Infobereich beziehungsweise in der Menüleiste und mit ihm die ThixDock-Engine.
 
-Das Fenster zu schließen versteckt es nur. Ganz beenden geht über „Beenden“ im Symbol – das stoppt auch die ThixDock-Engine (abschaltbar).
+**Anwendung ins Tray minimieren** (Einstellungen › Allgemein, auch beim Installieren gefragt, an als Standard): an – das Fenster zu schließen versteckt es nur, ThixDock läuft mit dem Zustand der Engine und den laufenden Containern im Infobereich / in der Menüleiste weiter; auf dem Mac steht ThixDock nur bei offenem Fenster im Dock. Aus – kein Symbol im Infobereich, Schließen beendet ThixDock, auf dem Mac ein normales Programm im Dock. Ganz beenden geht immer über „Beenden“ – das stoppt auch die ThixDock-Engine (abschaltbar).
 
 Ohne Fenster (für Skripte, Intune und Ähnliches):
 

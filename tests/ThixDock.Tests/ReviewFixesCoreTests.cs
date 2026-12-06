@@ -57,10 +57,11 @@ public sealed class ReviewFixesCoreTests : IDisposable
         var log = new List<string>();
         InstallerOptions.ApplyOnFirstStartOfBundle(MacExecutable, log.Add);
 
-        Assert.True(AutostartService.IsEnabled(), "installer.json: autostart on");
+        Assert.False(AutostartService.IsEnabled(), "installer.json: no autostart");
         Assert.True(SettingsService.Get().InstallUpdatesAutomatically);
         Assert.True(SettingsService.Get().InstallOptionsApplied);
         Assert.Contains(log, line => line.StartsWith("Erster Start", StringComparison.Ordinal));
+        Assert.Contains("Kein Autostart", log);
         Assert.Equal(1000, SettingsService.Get().WindowWidth);
     }
 

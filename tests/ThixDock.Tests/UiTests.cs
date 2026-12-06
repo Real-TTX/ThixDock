@@ -33,6 +33,60 @@ public sealed class UiTests
     private static readonly string? ShotFolder = Environment.GetEnvironmentVariable("THIXDOCK_SCREENSHOTS");
 
     [AvaloniaFact]
+    public void Anwendung_ins_Tray_minimieren_turned_off_takes_the_tray_icon_away_and_closing_ends_ThixDock()
+    {
+        using var data = new TestData();
+        var icon = new Avalonia.Controls.TrayIcon();
+        Avalonia.Controls.TrayIcon.SetIcons(Application.Current!, [icon]);
+        var window = Open();
+        var exits = 0;
+        window.ExitRequested += (_, _) => exits++;
+        try
+        {
+            // on by default (the engine and the running containers in the tray): the icon is there, the X only hides
+            Assert.True(SettingsService.Get().MinimizeToTray);
+            TrayBehavior.ApplyTrayIcon();
+            Assert.True(icon.IsVisible);
+            window.CloseToTrayOrExit();
+            Settle(window);
+            Assert.False(window.IsVisible);
+            Assert.Equal(0, exits);
+
+            // turned off in Einstellungen › Allgemein: no icon, the X ends ThixDock instead of hiding into a tray that is not there
+            window.ShowFromTray();
+            window.ShowSettings();
+            Settle(window);
+            var page = window.SettingsPage;
+            Assert.True(page.TraySwitch.IsChecked);
+            Assert.Contains("Schließen beendet ThixDock", page.TrayRow.Description);
+            page.TraySwitch.IsChecked = false;
+            Settle(window);
+            Assert.False(SettingsService.Get().MinimizeToTray);
+            TrayBehavior.ApplyTrayIcon();
+            Assert.False(icon.IsVisible);
+            window.Close();
+            Settle(window);
+            Assert.Equal(1, exits);
+            Assert.True(window.IsVisible);
+
+            // on again: the icon comes back, the X hides
+            page.TraySwitch.IsChecked = true;
+            Settle(window);
+            TrayBehavior.ApplyTrayIcon();
+            Assert.True(icon.IsVisible);
+            window.Close();
+            Settle(window);
+            Assert.False(window.IsVisible);
+            Assert.Equal(1, exits);
+        }
+        finally
+        {
+            Avalonia.Controls.TrayIcon.SetIcons(Application.Current!, []);
+            icon.Dispose();
+        }
+    }
+
+    [AvaloniaFact]
     public void The_engine_shows_in_the_title_bar_and_the_containers_are_grouped_by_their_stack()
     {
         using var data = new TestData();

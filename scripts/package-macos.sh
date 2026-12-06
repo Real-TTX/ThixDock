@@ -4,7 +4,8 @@
 #
 #   scripts/package-macos.sh <publish folder> <rid: osx-arm64|osx-x64> <version> <build number> <output folder>
 #
-# Runs on macOS (iconutil, codesign, ditto, hdiutil). The app has a window and a Dock icon and keeps a menu bar icon.
+# Runs on macOS (iconutil, codesign, ditto, hdiutil). The app has a window and a menu bar icon; whether it shows in the Dock is not in
+# Info.plist: "Anwendung ins Tray minimieren" decides at run time (TrayBehavior – on: in the Dock only while the window is open).
 # Without an Apple Developer ID the app is signed ad hoc (needed on Apple Silicon); Gatekeeper then asks once
 # (right click > Öffnen, or System Settings > Privacy & Security). Folders chosen for a build or a bind mount may lie in
 # Documents, Desktop or Downloads (the usage descriptions say why); engines on the LAN need NSLocalNetworkUsageDescription.

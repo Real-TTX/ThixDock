@@ -46,6 +46,11 @@ public partial class App : Application
         MatText.Language = "de";
         // the icon of every window (MatWindow.DefaultIcon): the main window, the dialogs, the setup
         MatTheme.Install(this, new MatThemeOptions(Accent) { Icon = Ui.AppIcon });
+        // the menu of the program on macOS (instead of "About Avalonia"): Über ThixDock = the About page, Einstellungen … = the settings page, ThixDock beenden = the tray's Beenden (the window only hides on closing)
+        MatAppMenu.Install(this, "ThixDock",
+            about: () => ShowMainWindow(window => window.ShowAbout()),
+            settings: () => ShowMainWindow(window => window.ShowSettings()),
+            quit: () => ExitApplication());
     }
 
     public override void OnFrameworkInitializationCompleted()

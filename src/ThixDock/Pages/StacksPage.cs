@@ -314,6 +314,8 @@ public sealed class StacksPage : UserControl, IEnginePage
         var one = selected.Count == 1 ? selected[0] : null;
         _editButton.IsEnabled = one is not null;
         _deployButton.IsEnabled = canChange && one?.Definition is not null;
+        // an environment of MatDock: MatDock brings the stacks up there
+        _deployButton.IsVisible = StackService.CanDeployOn(EngineService.Current);
         _startButton.IsEnabled = canChange && selected.Any(stack => stack.IsDeployed && stack.Running < stack.Containers.Count);
         _stopButton.IsEnabled = canChange && selected.Any(stack => stack.Running > 0);
         _restartButton.IsEnabled = canChange && selected.Any(stack => stack.IsDeployed);

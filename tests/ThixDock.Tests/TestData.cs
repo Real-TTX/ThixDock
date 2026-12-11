@@ -41,6 +41,11 @@ internal sealed class TestData : IDisposable
         // no engine of the real computer is found or offered (its pipes, sockets, Docker Desktop installed)
         EngineService.DetectForTests = () => [];
         LocalEngineService.InstalledForTests = () => [];
+
+        // never a real MatDock: its device API and its tunnel are what a test hands in
+        MatDockClient.HandlerForTests = () => throw new InvalidOperationException("Tests reach no real MatDock.");
+        Core.Infrastructure.Docker.MatDockTransport.ConnectForTests = (_, _, _) => throw new IOException("Tests reach no real MatDock.");
+        MatDockService.SignInPollInterval = TimeSpan.FromMilliseconds(1);
     }
 
     public string Folder { get; }
@@ -60,6 +65,18 @@ internal sealed class TestData : IDisposable
         ThixEngineService.UseStateForTests(null);
         EngineService.DetectForTests = null;
         LocalEngineService.InstalledForTests = null;
+        try
+        {
+            MatDockService.LastRevoke.Wait(TimeSpan.FromSeconds(5));
+        }
+        catch (AggregateException)
+        {
+            // a disconnect that reached no MatDock of the test
+        }
+
+        MatDockClient.HandlerForTests = null;
+        Core.Infrastructure.Docker.MatDockTransport.ConnectForTests = null;
+        MatDockService.SignInPollInterval = null;
         DockStore.Close();
         CloudClient.HandlerForTests = null;
         FileSystemActions.ForTests = null;

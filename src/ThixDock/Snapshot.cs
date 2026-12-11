@@ -46,7 +46,7 @@ internal static class Snapshot
         "main-overview", "main-containers", "main-container", "main-logs", "main-stats", "main-terminal", "main-run", "main-images", "main-image", "main-image-layers",
         "main-files", "main-pull", "main-build", "main-hub-search", "main-volumes", "main-volume", "main-volume-data", "main-volume-new", "main-networks", "main-network",
         "main-network-new", "main-stacks", "main-stack", "main-stack-logs", "main-templates", "main-template",
-        "main-engines", "main-connection", "main-local-engine", "main-registries", "main-registry", "main-settings", "main-engine-settings", "main-cloud",
+        "main-engines", "main-connection", "main-connection-matdock", "main-local-engine", "main-registries", "main-registry", "main-settings", "main-engine-settings", "main-cloud",
         "main-cloud-code", "main-about", "main-folded", "toast",
     ];
 
@@ -287,6 +287,17 @@ internal static class Snapshot
                      {
                          window.ShowEngines();
                          window.EnginesPage.ShowConnection(connection);
+                     }),
+                     ("connection-matdock", () =>
+                     {
+                         // a new connection to an environment of MatDock, before the sign-in (nothing asks a MatDock)
+                         window.ShowEngines();
+                         window.EnginesPage.ShowNewConnection();
+                         var form = window.EnginesPage.Form;
+                         form.KindBox.SelectedIndex = form.KindBox.ItemCount - 1;
+                         form.NameBox.Text = "Produktion";
+                         form.HostBox.Text = "https://dock.example.com";
+                         form.Tabs.SelectedIndex = 1;
                      }),
                      ("local-engine", () =>
                      {

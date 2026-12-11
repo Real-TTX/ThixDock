@@ -7,10 +7,10 @@ using ThixDock.Core.Models;
 namespace ThixDock.Core.Business;
 
 /// <summary>
-/// The saved connections to the Docker engines of other computers (SSH, TCP, TLS): list, create, change, delete, test. Synced through the cloud;
-/// the key file and certificate folder they use are paths of each device: they live in the settings of the device
-/// (<see cref="AppSettings.ConnectionFiles"/>), never in the synced record. Everything here needs the policy to allow other computers
-/// (DisableRemoteEngines).
+/// The saved connections to the Docker engines of other computers (SSH, TCP, TLS, an environment of a MatDock): list, create, change, delete, test.
+/// Synced through the cloud; the key file and certificate folder they use are paths of each device: they live in the settings of the device
+/// (<see cref="AppSettings.ConnectionFiles"/>), never in the synced record; the key of a MatDock is a secret of each device
+/// (<see cref="MatDockService"/>). Everything here needs the policy to allow other computers (DisableRemoteEngines).
 /// </summary>
 public static partial class ConnectionService
 {
@@ -31,8 +31,15 @@ public static partial class ConnectionService
     {
         ConnectionKind.Ssh => "SSH",
         ConnectionKind.Tcp => "TCP",
+        ConnectionKind.MatDock => "MatDock",
         _ => "TCP mit TLS",
     };
+
+    /// <summary>How the list of engines describes a connection: "SSH · web1.example.com", "MatDock · prod auf dock.example.com".</summary>
+    public static string DescriptionOf(EngineConnection connection) =>
+        connection.Kind == ConnectionKind.MatDock && Uri.TryCreate(connection.Host, UriKind.Absolute, out var address)
+            ? $"MatDock · {connection.EnvironmentName} auf {address.Authority}"
+            : $"{KindName(connection.Kind)} · {connection.Host}";
 
     /// <summary>
     /// How a connection is reached, with the files of this device. A record whose fields fail the checks (a user name that would be an option
@@ -43,18 +50,21 @@ public static partial class ConnectionService
         var local = WithDeviceFiles(connection);
         if (!IsWellFormed(local))
         {
-            return new DockerEndpoint(local.Kind switch
-            {
-                ConnectionKind.Ssh => EndpointKind.Ssh,
-                ConnectionKind.Tcp => EndpointKind.Tcp,
-                _ => EndpointKind.Tls,
-            }, Unreachable, local.EffectivePort);
+            return local.Kind == ConnectionKind.MatDock
+                ? new DockerEndpoint(EndpointKind.MatDock, $"https://{Unreachable}")
+                : new DockerEndpoint(local.Kind switch
+                {
+                    ConnectionKind.Ssh => EndpointKind.Ssh,
+                    ConnectionKind.Tcp => EndpointKind.Tcp,
+                    _ => EndpointKind.Tls,
+                }, Unreachable, local.EffectivePort);
         }
 
         return local.Kind switch
         {
             ConnectionKind.Ssh => new DockerEndpoint(EndpointKind.Ssh, local.Host, local.EffectivePort, local.UserName, local.KeyFile),
             ConnectionKind.Tcp => new DockerEndpoint(EndpointKind.Tcp, local.Host, local.EffectivePort),
+            ConnectionKind.MatDock => new DockerEndpoint(EndpointKind.MatDock, local.Host, EnvironmentId: local.EnvironmentId),
             _ => new DockerEndpoint(EndpointKind.Tls, local.Host, local.EffectivePort, CertificateFolder: local.CertificateFolder),
         };
     }
@@ -73,6 +83,10 @@ public static partial class ConnectionService
         catch (BusinessException exception) when (exception.Field is nameof(ConnectionInput.KeyFile) or nameof(ConnectionInput.CertificateFolder))
         {
             return $"Auf diesem Gerät: {exception.Message} Schlüssel und Zertifikate bleiben Dateien jedes Geräts.";
+        }
+        catch (BusinessException exception) when (exception.Field == MatDockService.SignInField)
+        {
+            return $"Auf diesem Gerät: {exception.Message} Jedes Gerät meldet sich bei MatDock selbst an.";
         }
         catch (BusinessException exception)
         {
@@ -100,23 +114,33 @@ public static partial class ConnectionService
         var connection = Apply(existing, checkedInput) with { UpdateDate = AppClock.Stamp() };
         DockStore.Save(connection);
         SaveDeviceFiles(connection);
+        if (existing.Kind == ConnectionKind.MatDock)
+        {
+            MatDockService.ForgetIfUnused(existing.Host);
+        }
+
         DataEvents.Raise(EntityKind.Connection, id);
         EngineService.Kick();
         return connection;
     }
 
-    /// <summary>Deletes a connection (everywhere); the engine itself is not touched.</summary>
+    /// <summary>
+    /// Deletes a connection (everywhere); the engine itself is not touched. The last connection of this device to a MatDock takes the key of this
+    /// device along (<see cref="MatDockService.ForgetIfUnused"/>).
+    /// </summary>
     public static void Delete(Guid id)
     {
         AccessPolicy.EnsureRemoteEnginesAllowed();
-        if (Get(id) is null)
-        {
-            throw new BusinessException("Diese Verbindung gibt es nicht mehr.");
-        }
+        var existing = Get(id) ?? throw new BusinessException("Diese Verbindung gibt es nicht mehr.");
 
         // always a tombstone: a delete made while signed out (or offline) still reaches the cloud with the next sign-in
         DockStore.Delete(EntityKind.Connection, id, AppClock.Stamp(), keepTombstone: true);
         SaveDeviceFiles(new EngineConnection { Id = id });
+        if (existing.Kind == ConnectionKind.MatDock)
+        {
+            MatDockService.ForgetIfUnused(existing.Host);
+        }
+
         DataEvents.Raise(EntityKind.Connection, id);
         EngineService.Kick();
     }
@@ -138,12 +162,15 @@ public static partial class ConnectionService
         UserName = input.Kind == ConnectionKind.Ssh ? input.UserName : "",
         KeyFile = input.Kind == ConnectionKind.Ssh ? input.KeyFile : "",
         CertificateFolder = input.Kind == ConnectionKind.Tls ? input.CertificateFolder : "",
+        EnvironmentId = input.Kind == ConnectionKind.MatDock ? input.EnvironmentId : 0,
+        EnvironmentName = input.Kind == ConnectionKind.MatDock ? input.EnvironmentName : "",
         IsReadOnly = input.IsReadOnly,
         Description = input.Description,
     };
 
     private static ConnectionInput InputOf(EngineConnection connection) => new(connection.Name, connection.Kind, connection.Host, connection.Port,
-        connection.UserName, connection.KeyFile, connection.CertificateFolder, connection.IsReadOnly, connection.Description);
+        connection.UserName, connection.KeyFile, connection.CertificateFolder, connection.IsReadOnly, connection.Description, connection.EnvironmentId,
+        connection.EnvironmentName);
 
     /// <summary>Checks the form (the fields of other kinds are dropped) and returns it cleaned.</summary>
     internal static ConnectionInput Validate(ConnectionInput input, Guid? id, bool checkName = true)
@@ -162,6 +189,13 @@ public static partial class ConnectionService
         if (checkName && DockStore.Load<EngineConnection>().Any(other => other.Id != id && string.Equals(other.Name, name, StringComparison.CurrentCultureIgnoreCase)))
         {
             throw new BusinessException($"Eine Verbindung „{name}“ gibt es schon.", nameof(ConnectionInput.Name));
+        }
+
+        // like the files, the key of a MatDock is one of this device: checked here, on the device that uses it – before the environment, which
+        // only the sign-in offers (an address that is none is the address's error)
+        if (input.Kind == ConnectionKind.MatDock && MatDockService.Normalize(input.Host) is not null && !MatDockService.IsSignedIn(input.Host))
+        {
+            throw new BusinessException("Dieser Computer ist bei MatDock noch nicht angemeldet: „Im Browser anmelden“.", MatDockService.SignInField);
         }
 
         var fields = CheckFields(input);
@@ -202,6 +236,11 @@ public static partial class ConnectionService
             throw new BusinessException("Diese Art gibt es nicht.", nameof(ConnectionInput.Kind));
         }
 
+        if (input.Kind == ConnectionKind.MatDock)
+        {
+            return CheckMatDockFields(input);
+        }
+
         var host = input.Host.Trim();
         if (host.Length == 0)
         {
@@ -226,6 +265,26 @@ public static partial class ConnectionService
 
         return input with { Host = host, UserName = userName };
     }
+
+    /// <summary>An environment of MatDock: the address of MatDock (https://…, cleaned) and the chosen environment; no port, no user.</summary>
+    private static ConnectionInput CheckMatDockFields(ConnectionInput input)
+    {
+        var address = MatDockService.CheckAddress(input.Host);
+        if (input.EnvironmentId <= 0)
+        {
+            throw new BusinessException("Bitte eine Umgebung von MatDock wählen (nach der Anmeldung).", nameof(ConnectionInput.EnvironmentId));
+        }
+
+        var environmentName = input.EnvironmentName.Trim();
+        if (environmentName.Length > MaxEnvironmentNameLength)
+        {
+            throw new BusinessException($"Der Name der Umgebung ist zu lang (höchstens {MaxEnvironmentNameLength} Zeichen).", nameof(ConnectionInput.EnvironmentId));
+        }
+
+        return input with { Host = address, Port = 0, UserName = "", EnvironmentName = environmentName };
+    }
+
+    private const int MaxEnvironmentNameLength = 200;
 
     /// <summary>Whether a record's fields pass the checks (a record of the cloud was never checked here).</summary>
     private static bool IsWellFormed(EngineConnection connection)

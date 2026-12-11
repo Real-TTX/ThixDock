@@ -494,6 +494,8 @@ public sealed class StackForm : UserControl
         var deploying = _deploying is not null;
         _saveButton.IsEnabled = !deploying;
         _saveDeployButton.IsEnabled = !deploying && AccessGuard.CanChange;
+        // an environment of MatDock: MatDock brings the stacks up there
+        _saveDeployButton.IsVisible = StackService.CanDeployOn(EngineService.Current);
         _deleteButton.IsEnabled = !deploying;
     }
 

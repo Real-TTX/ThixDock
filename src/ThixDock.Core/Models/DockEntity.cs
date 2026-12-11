@@ -41,6 +41,12 @@ public enum ConnectionKind
 
     /// <summary>The Docker API over TCP with TLS and client certificates (port 2376).</summary>
     Tls = 2,
+
+    /// <summary>
+    /// An environment of a MatDock (MatDock reaches its host and relays the Docker API, "docker system dial-stdio", through a WebSocket): this
+    /// computer signs in to MatDock once in the browser and keeps its own key (<see cref="Business.MatDockService"/>).
+    /// </summary>
+    MatDock = 3,
 }
 
 /// <summary>A saved connection to the Docker engine of another computer (a server, a NAS, a VM). Synced; keys and certificates stay files of each device.</summary>
@@ -50,10 +56,17 @@ public sealed record EngineConnection : DockEntity
 
     public ConnectionKind Kind { get; init; }
 
+    /// <summary>The computer (SSH, TCP, TLS) or the address of MatDock (https://dock.example.com).</summary>
     public string Host { get; init; } = "";
 
-    /// <summary>0 = the default port of the kind (22, 2375, 2376).</summary>
+    /// <summary>0 = the default port of the kind (22, 2375, 2376); MatDock has its port in <see cref="Host"/>.</summary>
     public int Port { get; init; }
+
+    /// <summary>MatDock: the id of the environment (its name can change in MatDock, the id stays).</summary>
+    public long EnvironmentId { get; init; }
+
+    /// <summary>MatDock: the name the environment had when it was chosen (shown while MatDock is not asked).</summary>
+    public string EnvironmentName { get; init; } = "";
 
     /// <summary>SSH: the user on the server.</summary>
     public string UserName { get; init; } = "";
@@ -81,6 +94,7 @@ public sealed record EngineConnection : DockEntity
     {
         ConnectionKind.Ssh => 22,
         ConnectionKind.Tcp => 2375,
+        ConnectionKind.MatDock => 0,
         _ => 2376,
     };
 }
@@ -95,7 +109,9 @@ public sealed record ConnectionInput(
     string KeyFile = "",
     string CertificateFolder = "",
     bool IsReadOnly = false,
-    string Description = "");
+    string Description = "",
+    long EnvironmentId = 0,
+    string EnvironmentName = "");
 
 /// <summary>An account at a container registry (Docker Hub, GitHub, GitLab, an own one). Synced without its password or token.</summary>
 public sealed record RegistryAccount : DockEntity

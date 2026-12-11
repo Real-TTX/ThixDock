@@ -31,12 +31,23 @@ public enum EndpointKind
 
     /// <summary>The engine in memory of the pictures, the self test and the tests (<see cref="DemoEngine"/>).</summary>
     Demo,
+
+    /// <summary>An environment of a MatDock: MatDock relays "docker system dial-stdio" of its host through a WebSocket (<see cref="MatDockTransport"/>).</summary>
+    MatDock,
 }
 
-/// <summary>Where an engine is: the kind of way and its address (pipe name, socket path, host, distribution).</summary>
-public sealed record DockerEndpoint(EndpointKind Kind, string Address, int Port = 0, string UserName = "", string KeyFile = "", string CertificateFolder = "")
+/// <summary>
+/// Where an engine is: the kind of way and its address (pipe name, socket path, host, distribution, the address of MatDock). Never a secret: the
+/// key of a MatDock is handed to its transport separately (<see cref="DockerTransports.Create"/>).
+/// </summary>
+/// <param name="EnvironmentId">MatDock: the id of the environment.</param>
+public sealed record DockerEndpoint(EndpointKind Kind, string Address, int Port = 0, string UserName = "", string KeyFile = "", string CertificateFolder = "",
+    long EnvironmentId = 0)
 {
-    /// <summary>The address as DOCKER_HOST writes it (npipe:////./pipe/docker_engine, unix:///var/run/docker.sock, tcp://host:2376, ssh://user@host).</summary>
+    /// <summary>
+    /// The address as DOCKER_HOST writes it (npipe:////./pipe/docker_engine, unix:///var/run/docker.sock, tcp://host:2376, ssh://user@host); an
+    /// environment of MatDock has none: its address in MatDock (https://dock.example.com/environments/3).
+    /// </summary>
     public string Text => Kind switch
     {
         EndpointKind.NamedPipe => $"npipe:////./pipe/{Address}",
@@ -44,6 +55,7 @@ public sealed record DockerEndpoint(EndpointKind Kind, string Address, int Port 
         EndpointKind.Tcp or EndpointKind.Tls => $"tcp://{Address}:{Port}",
         EndpointKind.Ssh => $"ssh://{(UserName.Length > 0 ? UserName + "@" : "")}{Address}{(Port is > 0 and not 22 ? ":" + Port : "")}",
         EndpointKind.Wsl => $"wsl://{Address}",
+        EndpointKind.MatDock => $"{Address.TrimEnd('/')}/environments/{EnvironmentId}",
         _ => "demo://",
     };
 
@@ -144,7 +156,11 @@ internal interface IDockerTransport : IDisposable
 /// <summary>Makes the transport of an endpoint.</summary>
 internal static class DockerTransports
 {
-    public static IDockerTransport Create(DockerEndpoint endpoint) => endpoint.Kind switch
+    /// <param name="matDockKey">
+    /// The key of this computer at a MatDock by its address (null: none), asked at every connection: a new sign-in counts at once. Only an
+    /// environment of MatDock needs it.
+    /// </param>
+    public static IDockerTransport Create(DockerEndpoint endpoint, Func<string, string?>? matDockKey = null) => endpoint.Kind switch
     {
         EndpointKind.NamedPipe => new PipeTransport(endpoint.Address),
         EndpointKind.UnixSocket => new UnixSocketTransport(endpoint.Address),
@@ -152,6 +168,7 @@ internal static class DockerTransports
         EndpointKind.Tls => new TcpTransport(endpoint.Address, endpoint.Port, endpoint.CertificateFolder),
         EndpointKind.Ssh => new ProcessTransport(SshExecutable(), SshArguments(endpoint)),
         EndpointKind.Wsl => new ProcessTransport("wsl.exe", ["-d", endpoint.Address, "-u", "root", "--exec", "/usr/bin/docker", "system", "dial-stdio"]),
+        EndpointKind.MatDock => new MatDockTransport(endpoint.Address, endpoint.EnvironmentId, () => matDockKey?.Invoke(endpoint.Address)),
         _ => DemoEngine.Shared,
     };
 

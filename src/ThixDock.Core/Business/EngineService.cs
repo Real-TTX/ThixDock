@@ -236,7 +236,7 @@ public static class EngineService
         IDockerTransport transport;
         try
         {
-            transport = DockerTransports.Create(endpoint);
+            transport = DockerTransports.Create(endpoint, MatDockService.KeyOf);
         }
         catch (CryptographicException exception)
         {
@@ -530,7 +530,7 @@ public static class EngineService
             }
 
             _client?.Dispose();
-            _client = new DockerClient(DockerTransports.Create(target.Endpoint));
+            _client = new DockerClient(DockerTransports.Create(target.Endpoint, MatDockService.KeyOf));
             _clientKey = key;
             return _client;
         }
@@ -548,7 +548,7 @@ public static class EngineService
         return DockStore.Load<EngineConnection>().Select(connection => new EngineTarget(
             "connection:" + connection.Id.ToString("N"),
             connection.Name,
-            $"{ConnectionService.KindName(connection.Kind)} · {connection.Host}",
+            ConnectionService.DescriptionOf(connection),
             EngineSource.Connection,
             ConnectionService.EndpointOf(connection),
             connection.Id,

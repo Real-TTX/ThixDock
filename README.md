@@ -10,7 +10,7 @@ Die Oberfläche für Docker – eine Alternative zu Docker Desktop, für Windows
 - **Volumes** mit ihren Daten (ansehen, exportieren, importieren, klonen, leeren), **Netzwerke** und **Stacks** (Compose-Projekte)
 - **Vorlagen** für Container, die du immer wieder startest
 - eine **eigene Engine**: unter Windows eine WSL-2-Distribution, unter macOS eine virtuelle Maschine (Colima) – ohne Docker Desktop; dazu `docker`, `docker compose` und `docker buildx` fürs Terminal
-- jede Engine dieses Computers (Docker Desktop, Colima, OrbStack, Podman …) und **Server über SSH oder TLS**
+- jede Engine dieses Computers (Docker Desktop, Colima, OrbStack, Podman …), **Server über SSH oder TLS** und die **Umgebungen eines MatDock**
 - **Registries** (Docker Hub, GitHub, eigene) mit Konto
 
 Mit der ThixCloud (MatCloud) sind Verbindungen, Registries, Vorlagen und Stacks auf jedem PC und Mac gleich.
@@ -47,9 +47,9 @@ Mit der ThixCloud (MatCloud) sind Verbindungen, Registries, Vorlagen und Stacks 
 |---|---|
 | ![ThixDock-Engine, die Engines dieses Computers und Verbindungen](docs/images/main-engines-light.png) | ![Eine SSH-Verbindung zu einem Server](docs/images/main-connection-light.png) |
 
-| Lokale Engine hinzufügen | |
+| Lokale Engine hinzufügen | Eine Umgebung von MatDock |
 |---|---|
-| ![Docker Desktop und Podman mit einem Klick hinzufügen](docs/images/main-local-engine-light.png) | |
+| ![Docker Desktop und Podman mit einem Klick hinzufügen](docs/images/main-local-engine-light.png) | ![Im Browser bei MatDock anmelden und die Umgebung wählen](docs/images/main-connection-matdock-light.png) |
 
 | Stacks | Ein Netzwerk |
 |---|---|
@@ -66,6 +66,7 @@ Alle Bilder in [`docs/images`](docs/images) gibt es hell und dunkel. Sie entsteh
 - **Lokale Engine hinzufügen** (Schnellstart wie „Add environment“): die Seite zeigt die Engines dieses Computers als Kacheln – Docker Desktop, Podman, Colima, OrbStack, Rancher Desktop, ein Docker-Dienst; Docker Desktop auch dann, wenn es installiert ist, aber gerade nicht läuft. Ein Klick auf „Hinzufügen“ nimmt sie in die Liste, und ThixDock zeigt sie gleich. Darunter lässt sich eine eigene Adresse eintragen (Windows: eine Named Pipe, macOS: ein Socket) und testen. Eine hinzugefügte Engine bleibt unter ihrem Namen in der Liste, auch wenn sie gerade nicht läuft („Gerade nicht gefunden“), und lässt sich ändern und entfernen (die Engine selbst bleibt). Sie gilt nur auf diesem Gerät und geht nicht in die Cloud; die Richtlinie `LockConfiguration` sperrt das Hinzufügen. Auch im Engine-Menü oben: „Lokale Engine hinzufügen …“.
 - **docker-Programme fürs Terminal** (Einstellungen › Engine › docker-Programm): ThixDock zeigt, ob `docker`, `docker compose` und `docker buildx` da sind, und richtet sie ohne Administratorrechte ein – Windows: von download.docker.com und den GitHub-Releases, jede Datei mit SHA-256 geprüft, `docker.exe` in `%LocalAppData%\Programs\ThixDock\bin` (im PATH), die Plugins in `%UserProfile%\.docker\cli-plugins`; macOS: aus Homebrew, mit `cliPluginsExtraDirs` in `~/.docker/config.json`. Die Deinstallation entfernt sie wieder.
 - **Verbindungen zu anderen Computern:** über **SSH** (der Server braucht nur docker; Anmeldung mit Schlüssel oder SSH-Agent, ein neuer Rechner wird beim ersten Mal gemerkt, ein geänderter Schlüssel abgelehnt), über **TCP** oder **TCP mit TLS** (ca.pem, cert.pem, key.pem). Eine Verbindung kann „Nur ansehen“ sein: Dann ändert ThixDock dort nichts.
+- **Umgebungen eines MatDock** (Art „MatDock“ einer Verbindung): Adresse von MatDock eintragen, „Im Browser anmelden“ – MatDock zeigt denselben Code wie ThixDock, dort „Allow“ wählen –, dann die Umgebung wählen. Wie bei ThixPaper mit MatPaper bekommt der Computer einen eigenen Schlüssel, der verschlüsselt auf dem Gerät bleibt (nie in der Cloud); in MatDock unter Profile › Apps lässt er sich wieder trennen, und die letzte Verbindung eines Geräts zu einem MatDock trennt ihn beim Löschen selbst. MatDock erreicht den Host der Umgebung (SSH oder Socket) und reicht die Docker-API durch (`docker system dial-stdio` hinter einem WebSocket): Container, Logs, Statistik, Terminal, Dateien, Images, Volumes und Netzwerke gehen wie bei jeder Engine. Verbinden dürfen nur Administratoren von MatDock (der Zugang ist so mächtig wie das Terminal von MatDock). Stacks bringt auf einer Umgebung von MatDock MatDock selbst hoch; ThixDock startet, stoppt und entfernt sie dort.
 - Die gewählte Engine steht oben in der Titelleiste, mit Zustand und Version. Ein Klick wechselt sie.
 
 ### Container
@@ -129,13 +130,13 @@ Die ThixCloud (MatCloud) ist die selbst betriebene Cloud der Thix-Apps. ThixDock
 
 **Verbinden:** Einstellungen › Cloud – die Adresse eintragen und im Browser anmelden (ThixDock zeigt einen Code, du bestätigst ihn auf der Seite der Cloud) oder mit Benutzername und Passwort. Das Passwort wird nie gespeichert, nur ein Geräte-Token (DPAPI unter Windows, Schlüsselbund unter macOS). Installiert ThixLauncher ThixDock, übernimmt ThixDock dessen Anmeldung.
 
-**Was abgeglichen wird:** Verbindungen, Registry-Konten, Vorlagen und Stacks. Die zuletzt gemachte Änderung gewinnt, Gelöschtes verschwindet überall. **Passwörter und Zugriffstoken der Registries verlassen das Gerät nie** – auf einem anderen Computer fragt das Konto einmal danach. Schlüssel- und Zertifikatsdateien sind Pfade des jeweiligen Geräts.
+**Was abgeglichen wird:** Verbindungen, Registry-Konten, Vorlagen und Stacks. Die zuletzt gemachte Änderung gewinnt, Gelöschtes verschwindet überall. **Passwörter und Zugriffstoken der Registries verlassen das Gerät nie** – auf einem anderen Computer fragt das Konto einmal danach. Schlüssel- und Zertifikatsdateien sind Pfade des jeweiligen Geräts. Bei MatDock meldet sich jedes Gerät selbst an.
 
 ## Aufbau
 
 | Projekt | Inhalt |
 |---|---|
-| `src/ThixDock.Core` | Modelle, Business-Layer (statische Klassen: `EngineService`, `ThixEngineService`, `ContainerService`, `ImageService`, `VolumeService`, `NetworkService`, `StackService`, `TemplateService`, `ConnectionService`, `RegistryService`, `AccessGuard`, `SyncService` …), Infrastruktur (der eigene Docker-Client über Named Pipe, Unix-Socket, TCP/TLS, SSH und WSL; `DemoEngine`; `DockStore` mit SQLite …) |
+| `src/ThixDock.Core` | Modelle, Business-Layer (statische Klassen: `EngineService`, `ThixEngineService`, `ContainerService`, `ImageService`, `VolumeService`, `NetworkService`, `StackService`, `TemplateService`, `ConnectionService`, `RegistryService`, `AccessGuard`, `SyncService` …), Infrastruktur (der eigene Docker-Client über Named Pipe, Unix-Socket, TCP/TLS, SSH, WSL und den Tunnel von MatDock; `DemoEngine`; `DockStore` mit SQLite …) |
 | `src/ThixDock.Core/MatCloud` | Kopie des Vertrags von MatCloud. Wird hier nie bearbeitet. |
 | `src/ThixDock` | Avalonia-App mit MatDesktop und AvaloniaEdit: Hauptfenster, Seiten, Tabellen, Formulare, Terminal, Dialoge, Setup, Tray, Selbsttest, Snapshots |
 | `src/ThixDock/MatDesktop` | Kopie des Desktop-Toolkits aus MatDesign. Wird hier nie bearbeitet. |

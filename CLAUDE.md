@@ -19,7 +19,10 @@ macOS = a Colima machine "thixdock". Besides it every engine of this computer (D
 Podman, DOCKER_HOST; on Windows `EngineService.PipeTargets`: Docker Desktop through its own pipe `dockerDesktopLinuxEngine`, `docker_engine`
 only when neither Docker Desktop nor the ThixDock engine serves it; **added local engines** – the quick add "Lokale Engine hinzufügen",
 `LocalEngineService`, settings of the device `AppSettings.LocalEngines`, never synced – keep their name in the list while they do not run and
-have the key of the found one) and saved connections to other computers (SSH via `docker system dial-stdio`, TCP, TCP+TLS). **ThixCloud** (MatCloud, the
+have the key of the found one) and saved connections to other computers (SSH via `docker system dial-stdio`, TCP, TCP+TLS) or to an **environment of a
+MatDock** (sibling repository `../MatDock`, the web Docker manager: the computer signs in in the browser like ThixPaper at MatPaper – `device/start`,
+`device/poll`, its own key `mdk_…` per device, only MatDock's administrators –, and MatDock relays `docker system dial-stdio` of the environment's
+host through a WebSocket, `/api/v1/device/environments/{id}/docker`; one connection = one environment). **ThixCloud** (MatCloud, the
 cloud of all Thix apps, sibling repository `../MatCloud`, app id `dock`, the **general sync**, no module of its own) keeps connections, registry
 accounts (never a password), templates and stacks the same on every device. UI language German; code, comments and identifiers English.
 
@@ -46,7 +49,9 @@ ThixScribe.
   stages and BuildKit features), `EngineToolsTests` (docker programs with checksums and PATH, daemon.json, start/stop policy), `UiRulesTests` (toolbars,
   button order, hidden deletes, one page per volume/network, auto update needs the checks), `CoreRulesTests` (no IO in the UI, --configure policy,
   Mac first start and LaunchAgent, update attempts, sync wake-up and DisableCloud, the delete race, Keychain via stdin), the second review's
-  `ReviewFixesFilesTests`, `ReviewFixesToolsTests`, `ReviewFixesCoreTests`, `ReviewFixesLogsTests`, `ReviewFixesBuildTests`, `LocalEngineTests` (the engines behind the named pipes), `AddLocalEngineTests` (the quick add: addresses, offers, keys, policy, page), `LargeEngineTests` (what a big real engine showed: exec events
+  `ReviewFixesFilesTests`, `ReviewFixesToolsTests`, `ReviewFixesCoreTests`, `ReviewFixesLogsTests`, `ReviewFixesBuildTests`, `LocalEngineTests` (the engines behind the named pipes), `AddLocalEngineTests` (the quick add: addresses, offers, keys, policy, page), `MatDockTests` (a
+  MatDock in memory: the sign-in in the browser, environments, connections of the kind MatDock with the key only on the device, the last one
+  disconnects, no compose up there, the tunnel to a small engine of the test – keep-alive, message borders, half close, MatDock's reasons –, the form), `LargeEngineTests` (what a big real engine showed: exec events
   of health checks, untagged images, grouped pages) and
   `PlatformTests` (setup, autostart, updates); `EngineEndToEndTests` (opt-in, only reading calls) runs the client against a real engine:
   `THIXDOCK_E2E_ENGINE=npipe:////./pipe/docker_engine` (or unix://, tcp://, ssh://). `THIXDOCK_SCREENSHOTS=<folder>` keeps the screenshots. Tests never touch a real engine, WSL,
@@ -56,7 +61,7 @@ ThixScribe.
 - **Snapshots:** `dotnet run --project src/ThixDock -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) against
   the demo engine with `SampleData` (connections, registries, templates, the stack "blog") and pinned clock 30.11.2026 14:32, version 1.0.0,
   computer ANNA-PC: `setup-*`, `main-{overview,containers,container,logs,stats,terminal,run,images,image,image-layers,pull,volumes,volume,
-  networks,network,stacks,stack,templates,template,engines,connection,local-engine,registries,registry,files,build,hub-search,volume-data,volume-new,
+  networks,network,stacks,stack,templates,template,engines,connection,connection-matdock,local-engine,registries,registry,files,build,hub-search,volume-data,volume-new,
   network-new,stack-logs,settings,engine-settings,cloud,cloud-code,about,folded}`, `toast`, `tray-icon-{windows,macos}`. A new page: add it to `Snapshot.cs`
   (and `FileNames`) – and look at the pictures. A path in a picture never names the user drawing it (the build sample lies in a folder of its own,
   thixdock-snapshot-<random>, in PublicDocuments or /Users/Shared; only what the snapshot created is deleted).
@@ -82,7 +87,8 @@ src/ThixDock.Core     (no UI) models, business layer (static classes), infrastru
                        (FileEntry, FileKind, FileChange, FileListing, PathStat), BuildInput (+ BuildRequest, DockerfileFacts, BuilderKind), LogLine (+ Source:
                        the service in a merged stack log),
                        LocalEngine (+ LocalEngineInput, LocalEngineCandidate: an added engine of this computer, in the settings), DockEntity (Id, CreateDate, UpdateDate, SyncState – the base of every own row) with EngineConnection (+ ConnectionKind,
-                       ConnectionInput), RegistryAccount (+ RegistryInput), RunTemplate, StackDefinition (+ StackInput); RunSpec (+ PortMapping,
+                       ConnectionInput; MatDock: Host = MatDock's address, EnvironmentId + EnvironmentName), MatDock.cs (MatDockDeviceStart,
+                       MatDockDeviceToken, MatDockEnvironment(s)), RegistryAccount (+ RegistryInput), RunTemplate, StackDefinition (+ StackInput); RunSpec (+ PortMapping,
                        EnvironmentVariable, MountSpec, RestartPolicy); Docker.cs (ContainerInfo, ContainerDetails, ContainerStats, LogLine, ImageInfo,
                        ImageDetails, ImageLayer, HubImage, PullProgress, VolumeInfo/Input, NetworkInfo/Input, EngineInfo, DiskUsage, EngineEvent,
                        PruneResult), DataPalette, AppSettings (+ CloudSettings; the main window WindowX / WindowY /
@@ -107,18 +113,25 @@ src/ThixDock.Core     (no UI) models, business layer (static classes), infrastru
                        GitHub releases into %LOCALAPPDATA%\Programs\ThixDock\bin + the user PATH, remove on uninstall; macOS brew + cliPluginsExtraDirs),
                        AppLifecycle (the end of the app: engine, sync, database),
                        NetworkService (CreateBody: address space only where the driver has one), SystemService (overview, disk usage, clean-up),
-                       StackService (+ ComposeRunner: compose up in WSL / over SSH / with the local docker; start/stop/down through the API), StackLogs
+                       StackService (+ ComposeRunner: compose up in WSL / over SSH / with the local docker – never on an environment of MatDock,
+                       CanDeployOn –; start/stop/down through the API), StackLogs
                        (ReadLogsAsync: the logs of all containers of a stack merged by time, each line with its service; containers that start meanwhile
                        join via since),
-                       TemplateService, ConnectionService, RegistryService (+ SecretService: passwords only on the device), SampleData, CommandLine,
+                       TemplateService, ConnectionService (SSH, TCP, TLS, MatDock: the sign-in is checked before the environment; the last
+                       connection of the device to a MatDock forgets and disconnects its key), MatDockService (the sign-in in the browser, the
+                       environments, Normalize/CheckAddress, the key per address through SecretService – KeyOf goes to the transport –, ForgetIfUnused),
+                       RegistryService (+ SecretService: passwords only on the device), SampleData, CommandLine,
                        DataEvents + EngineEvents (without the exec/attach/resize events of a container's own processes: health checks send ten a second), DockSyncItems, SyncService
                        (a local change wakes it after 300 ms; DisableCloud is checked in every pass), SettingsService, AccessPolicy, AutostartService, InstallService,
                        InstallerOptions, UpdateService, MacAppBundle
   Infrastructure/      Docker/ (DockerEndpoint + transports: named pipe, Unix socket, TCP, TLS with ca/cert/key.pem, processes for ssh and wsl
-                       (docker system dial-stdio); DockerClient (+ .Containers, .Images, .Resources, .Archive: archive stat/get/put, changes, exec without a
+                       (docker system dial-stdio), MatDockTransport (a WebSocket per connection to MatDock's tunnel with the device key – handed in
+                       by DockerTransports.Create, never in the endpoint –; WebSocketTunnelStream: zero-byte reads, half close, MatDock's close reason
+                       = LastError); DockerClient (+ .Containers, .Images, .Resources, .Archive: archive stat/get/put, changes, exec without a
                        terminal, wait): the Engine API, JSON streams, hijacked exec; JsonRead; DemoEngine (+ .Files: the files of the demo world); EngineBridge
                        + RequestRelay (rewrites only POST /containers/create – Windows folders of binds –, everything else and every upgraded connection
-                       byte for byte); WslPaths (drive folders ↔ /mnt/<drive>)), DockerIgnore, UserPath (HKCU PATH + WM_SETTINGCHANGE), LocalWriteStream (a write error of this computer is
+                       byte for byte); WslPaths (drive folders ↔ /mnt/<drive>)), MatDockClient (MatDock's device API: start, poll, environments,
+                       key; HandlerForTests), DockerIgnore, UserPath (HKCU PATH + WM_SETTINGCHANGE), LocalWriteStream (a write error of this computer is
                        no engine that does not answer), DockStore (SQLite dock.db: one table per EntityKind – SyncId, Name, Data = JSON,
                        ClientUpdateDate, SyncState + the audit columns; tombstones for the cloud), ProcessRunner, SettingsStore, TokenStore (DPAPI /
                        Keychain), CloudClient, AppPaths, AppInfo, AppClock, Log, ProblemReports
@@ -143,7 +156,8 @@ src/ThixDock          (Avalonia app)
                        the one page of a network: new = Allgemein | Adressen | Labels + Anlegen, existing = Übersicht | Container | Inspect … Löschen – none
                        for bridge/host/none), FileBrowserView (one file browser for containers and volumes), StacksPage (+ StackForm: Allgemein | Compose |
                        Umgebung | Container | Logs | Ausgabe), TemplatesPage (+ TemplateForm: Vorlage + the tabs of RunSpecEditor), EnginesPage (+ ThixEngineCard, ConnectionForm:
-                       Allgemein | Zugang, LocalEngineForm: the quick add as tiles + an own address; an added engine with Speichern … Entfernen), RegistriesPage (+ RegistryForm), SettingsPage (Allgemein | Engine – with DaemonConfigSection and
+                       Allgemein | Zugang – for MatDock the address instead of the computer and MatDockAccess on Zugang: Im Browser anmelden, the code,
+                       the environment –, LocalEngineForm: the quick add as tiles + an own address; an added engine with Speichern … Entfernen), RegistriesPage (+ RegistryForm), SettingsPage (Allgemein | Engine – with DaemonConfigSection and
                        DockerToolsSection – | Container | Cloud | Updates | Erweitert), AboutPage
   Controls/            ListToolbar (search, filter, sort, extras), DataTable (+ TableColumn, TableGroup, Pager – pages count rows, not headings; a
                        group going on over the next page repeats its heading –; cells Text/TwoLines/Badge),
@@ -170,8 +184,9 @@ tests/ThixDock.Tests  CoreTests, SyncTests, UiTests, PlatformTests; FakeCloud = 
   `UpdateState` (0 deleted, 1 created, 2 updated); `SyncId` is the GUID in the cloud; tombstones until the cloud has them.
 - **Sync rules:** general sync of MatCloud, app `dock`; collections `connections`, `registries`, `templates`, `stacks`; last writer wins by
   UpdatedAt; deletes always leave a tombstone (also while signed out). **No secret goes to the cloud:** registry passwords live in SecretService
-  (DPAPI / Keychain) per device and are bound to their server; key files and certificate folders are paths of each device
-  (`AppSettings.ConnectionFiles`, never in the synced record). Never log passwords, tokens, environment values or compose files.
+  (DPAPI / Keychain) per device and are bound to their server; the key of a MatDock too (bound to its address, every device signs in itself);
+  key files and certificate folders are paths of each device (`AppSettings.ConnectionFiles`, never in the synced record). Never log passwords,
+  tokens, environment values or compose files.
 - **UI rules:** toolbar above lists (search, filter, sort) – `ListToolbar`; tables with `DataTable` (pagination below when there is more than one
   page); actions below, left-aligned, positive to negative, delete with a gap (`PageLayout.Delete()`); a list page and one create/update page with
   delete (volumes and networks cannot be changed: their one page creates them and then shows them); tabs for areas of one item; hide what does not apply

@@ -10,11 +10,18 @@ namespace ThixDock.Core.Business;
 /// The stacks: compose projects. ThixDock keeps a stack's compose.yaml and .env (synced through the cloud) and starts it with "docker compose up"
 /// where the engine lives (the docker program of this computer, in the WSL distribution of the ThixDock engine, or on the server over SSH). Every
 /// compose project the engine runs shows here too; start, stop, restart and "down" (remove containers and networks, volumes only when asked) work
-/// through the Engine API for all of them.
+/// through the Engine API for all of them. On an environment of MatDock "compose up" is MatDock's (its stacks keep their files on its side):
+/// ThixDock starts, stops and removes them there, but does not bring one up (<see cref="CanDeployOn"/>).
 /// </summary>
 public static partial class StackService
 {
+    private const string NoComposeOnMatDock =
+        "Auf einer Umgebung von MatDock bringt MatDock die Stacks hoch – lege den Stack dort an. Starten, Stoppen und Entfernen gehen auch hier.";
+
     public static IReadOnlyList<StackDefinition> List() => DockStore.Load<StackDefinition>();
+
+    /// <summary>Whether ThixDock can run "docker compose up" on this engine (not on an environment of MatDock: there is no docker program to reach it).</summary>
+    public static bool CanDeployOn(EngineTarget? target) => target?.Endpoint.Kind != EndpointKind.MatDock;
 
     public static StackDefinition? Get(Guid id) => DockStore.Find<StackDefinition>(id);
 
@@ -99,6 +106,11 @@ public static partial class StackService
         {
             await DeployInDemoAsync(stack, onOutput, cancellationToken);
             return;
+        }
+
+        if (!CanDeployOn(target))
+        {
+            throw new BusinessException(NoComposeOnMatDock);
         }
 
         var result = await ComposeRunner.UpAsync(target, stack, onOutput, cancellationToken);

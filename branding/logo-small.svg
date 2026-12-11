@@ -1,8 +1,32 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 256 256">
-  <!-- ThixDock favicon / small icon (16-32 px): full-bleed petrol tile, three plain containers (the top one amber), the quay; no ribs, no crane. -->
-  <rect x="0" y="0" width="256" height="256" rx="60" fill="#0F7F9B"/>
-  <rect x="74" y="44" width="108" height="64" rx="10" fill="#FFC857"/>
-  <rect x="20" y="120" width="104" height="64" rx="10" fill="#FFFFFF"/>
-  <rect x="132" y="120" width="104" height="64" rx="10" fill="#FFFFFF"/>
-  <rect x="14" y="196" width="228" height="22" rx="11" fill="#0B3442"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <!-- ThixDock: ein Container hängt am Kranhaken über zwei Containern an der Kaimauer, darunter Wasser. Icon system (Matthix.Apps proposals/icon-system): main colour #0E7490. -->
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0.55" y2="1">
+      <stop offset="0" stop-color="#4C9FB5"/>
+      <stop offset="1" stop-color="#0D6179"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#E5F3F9"/>
+    </linearGradient>
+    <filter id="lift" x="-25%" y="-25%" width="150%" height="160%">
+      <feDropShadow dx="0" dy="6" stdDeviation="7" flood-color="#01232E" flood-opacity="0.4"/>
+    </filter>
+  </defs>
+  <rect x="16" y="16" width="224" height="224" rx="52" fill="url(#tile)"/>
+  <path d="M128 44V66M100 70H156" stroke="#FFFFFF" stroke-opacity="0.72" stroke-width="9" stroke-linecap="round"/>
+  <rect x="54" y="130" width="70" height="42" rx="8" fill="#FFFFFF" fill-opacity="0.72"/>
+  <rect x="132" y="130" width="70" height="42" rx="8" fill="#FFFFFF" fill-opacity="0.72"/>
+  <path d="M71.5 140V162" fill="none" stroke="#06566B" stroke-opacity="0.22" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M89 140V162" fill="none" stroke="#06566B" stroke-opacity="0.22" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M106.5 140V162" fill="none" stroke="#06566B" stroke-opacity="0.22" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M149.5 140V162" fill="none" stroke="#06566B" stroke-opacity="0.22" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M167 140V162" fill="none" stroke="#06566B" stroke-opacity="0.22" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M184.5 140V162" fill="none" stroke="#06566B" stroke-opacity="0.22" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="46" y="178" width="164" height="11" rx="5.5" fill="#FFFFFF"/>
+  <path d="M52 204Q66 196 80 204T108 204T136 204T164 204T192 204" fill="none" stroke="#FFFFFF" stroke-opacity="0.4" stroke-width="9" stroke-linecap="round"/>
+  <rect x="84" y="74" width="88" height="44" rx="8" fill="url(#paper)" filter="url(#lift)"/>
+  <path d="M106 84V108" fill="none" stroke="#06566B" stroke-opacity="0.4" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M128 84V108" fill="none" stroke="#06566B" stroke-opacity="0.4" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M150 84V108" fill="none" stroke="#06566B" stroke-opacity="0.4" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
 </svg>

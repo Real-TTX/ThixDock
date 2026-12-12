@@ -22,7 +22,7 @@ only when neither Docker Desktop nor the ThixDock engine serves it; **added loca
 have the key of the found one) and saved connections to other computers (SSH via `docker system dial-stdio`, TCP, TCP+TLS) or to an **environment of a
 MatDock** (sibling repository `../MatDock`, the web Docker manager: the computer signs in in the browser like ThixPaper at MatPaper – `device/start`,
 `device/poll`, its own key `mdk_…` per device, only MatDock's administrators –, and MatDock relays `docker system dial-stdio` of the environment's
-host through a WebSocket, `/api/v1/device/environments/{id}/docker`; one connection = one environment). **ThixCloud** (MatCloud, the
+host through a WebSocket, `/api/v1/device/environments/{id}/docker`; one connection = one environment). **MatCloud** (the
 cloud of all Thix apps, sibling repository `../MatCloud`, app id `dock`, the **general sync**, no module of its own) keeps connections, registry
 accounts (never a password), templates and stacks the same on every device. UI language German; code, comments and identifiers English.
 

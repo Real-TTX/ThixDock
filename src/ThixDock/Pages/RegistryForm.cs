@@ -15,7 +15,7 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class RegistryForm : UserControl
 {
-    private const string PasswordHint = "Bleibt sicher auf diesem Gerät und wird nicht mit der ThixCloud abgeglichen – auf einem anderen Gerät fragt das Konto einmal danach.";
+    private const string PasswordHint = "Bleibt sicher auf diesem Gerät und wird nicht mit der MatCloud abgeglichen – auf einem anderen Gerät fragt das Konto einmal danach.";
 
     private readonly TextBlock _title = new();
     private readonly TextBlock _subtitle = new();

@@ -13,7 +13,7 @@ Die Oberfläche für Docker – eine Alternative zu Docker Desktop, für Windows
 - jede Engine dieses Computers (Docker Desktop, Colima, OrbStack, Podman …), **Server über SSH oder TLS** und die **Umgebungen eines MatDock**
 - **Registries** (Docker Hub, GitHub, eigene) mit Konto
 
-Mit der ThixCloud (MatCloud) sind Verbindungen, Registries, Vorlagen und Stacks auf jedem PC und Mac gleich.
+Mit der MatCloud sind Verbindungen, Registries, Vorlagen und Stacks auf jedem PC und Mac gleich.
 
 ![Die Container der Engine, nach Stack gruppiert, mit Status und Ports](docs/images/main-containers-light.png)
 
@@ -124,9 +124,9 @@ Administratoren können per Richtlinie eingreifen. Unter Windows liegt sie in `H
 - `DisableRemoteEngines` erlaubt nur die Engines dieses Computers.
 - `DisableEngineSetup` überlässt die ThixDock-Engine dem Administrator.
 
-## Sync mit der ThixCloud
+## Sync mit der MatCloud
 
-Die ThixCloud (MatCloud) ist die selbst betriebene Cloud der Thix-Apps. ThixDock nutzt ihre allgemeine Synchronisierung (App `dock`).
+Die MatCloud ist die selbst betriebene Cloud der Thix-Apps. ThixDock nutzt ihre allgemeine Synchronisierung (App `dock`).
 
 **Verbinden:** Einstellungen › Cloud – die Adresse eintragen und im Browser anmelden (ThixDock zeigt einen Code, du bestätigst ihn auf der Seite der Cloud) oder mit Benutzername und Passwort. Das Passwort wird nie gespeichert, nur ein Geräte-Token (DPAPI unter Windows, Schlüsselbund unter macOS). Installiert ThixLauncher ThixDock, übernimmt ThixDock dessen Anmeldung.
 

@@ -25,6 +25,6 @@ verschickt. Petrolfarbene Kachel, weiße Container und einer in Bernstein.
 cd tools && npm install && node render-icons.js
 ```
 
-Das Skript rendert mit dem installierten Microsoft Edge (headless) und schreibt zusätzlich `src/ThixDock/Assets/*`: `thixdock.ico`, die
+Das Skript rendert mit Playwrights Headless-Shell (nie Edge oder Chrome unter Windows) und schreibt zusätzlich `src/ThixDock/Assets/*`: `thixdock.ico`, die
 Tray-Icons und die Logos. Die macOS-Varianten `png/thixdock-mac-*.png` lassen den Rand frei, den Apple um die Kachel verlangt;
 `scripts/package-macos.sh` baut daraus das `.icns`. Das Logo liegt außerdem in der MatCloud unter `src/MatCloud/wwwroot/img/apps/thixdock*`.

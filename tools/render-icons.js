@@ -1,4 +1,4 @@
-﻿// Renders the ThixDock logo (branding/*.svg) into every file the apps need, with the installed Microsoft Edge (headless).
+﻿// Renders the ThixDock logo (branding/*.svg) into every file the apps need, with Playwright's headless shell.
 //
 //   cd tools && npm install && node render-icons.js
 //
@@ -70,7 +70,7 @@ function ico(images) {
 
 (async () => {
   for (const dir of [pngDir, appAssets]) fs.mkdirSync(dir, { recursive: true });
-  const browser = await chromium.launch({ channel: 'msedge', headless: true });
+  const browser = await chromium.launch({ ...__launchTarget('msedge'), headless: true });
   try {
     const small = svg('logo-small.svg');
     const icon = svg('logo-icon.svg');
@@ -125,3 +125,20 @@ function ico(images) {
   console.error(error);
   process.exit(1);
 });
+
+// Never Edge or Chrome on Windows: Playwright gives every launch a fresh profile, and each such start
+// counts as a failed Windows sign-in (ten lock the account). There Playwright's own headless shell
+// (npx playwright-core install chromium-headless-shell); elsewhere (CI on Linux) the channel stays as it was.
+function __launchTarget(channel) {
+  if (process.platform !== 'win32') return channel ? { channel } : {};
+  const fs = process.getBuiltinModule('fs'), path = process.getBuiltinModule('path');
+  const custom = process.env.PLAYWRIGHT_BROWSERS_PATH;
+  const root = custom && custom !== '0' ? custom : path.join(process.env.LOCALAPPDATA || '', 'ms-playwright');
+  const shells = fs.existsSync(root) ? fs.readdirSync(root).filter(d => d.startsWith('chromium_headless_shell-')) : [];
+  shells.sort((a, b) => Number(b.split('-')[1]) - Number(a.split('-')[1]));
+  for (const d of shells) {
+    const exe = path.join(root, d, 'chrome-headless-shell-win64', 'chrome-headless-shell.exe');
+    if (fs.existsSync(exe)) return { executablePath: exe };
+  }
+  throw new Error(`No Playwright headless shell under ${root}: run "npx playwright-core install chromium-headless-shell" (never Edge or Chrome on Windows).`);
+}

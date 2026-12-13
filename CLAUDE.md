@@ -54,7 +54,12 @@ ThixScribe.
   disconnects, no compose up there, the tunnel to a small engine of the test – keep-alive, message borders, half close, MatDock's reasons –, the form), `LargeEngineTests` (what a big real engine showed: exec events
   of health checks, untagged images, grouped pages) and
   `PlatformTests` (setup, autostart, updates); `EngineEndToEndTests` (opt-in, only reading calls) runs the client against a real engine:
-  `THIXDOCK_E2E_ENGINE=npipe:////./pipe/docker_engine` (or unix://, tcp://, ssh://). `THIXDOCK_SCREENSHOTS=<folder>` keeps the screenshots. Tests never touch a real engine, WSL,
+  `THIXDOCK_E2E_ENGINE=npipe:////./pipe/docker_engine` (or unix://, tcp://, ssh://). `MatDockLiveTests` (opt-in, never in CI) runs ThixDock
+  against a real throw-away MatDock: `THIXDOCK_E2E_MATDOCK=http://host:port` (image in Development mode with
+  `MatDock__Environments__EnsureLocal=true`, its environment a dind engine – never a shared engine; account `THIXDOCK_E2E_MATDOCK_USER` /
+  `_PASSWORD`, default the test account): sign-in with "Allow" in MatDock's page, environments, tunnel, pull/run, the folder list in a container,
+  on Windows the real download of the docker programs and `docker run -v C:\…` through EngineBridge (arrives as /mnt/c/…), disconnect.
+  `THIXDOCK_SCREENSHOTS=<folder>` keeps the screenshots. Tests never touch a real engine, WSL,
   the Keychain, the registry or LaunchAgents (`TestData`; the engines found on this computer and the installed ones are given:
   `EngineService.DetectForTests`, `LocalEngineService.InstalledForTests`).
 - `THIXDOCK_DEMO=1` lists the demo engine in a development run (pictures, trying the UI without Docker).

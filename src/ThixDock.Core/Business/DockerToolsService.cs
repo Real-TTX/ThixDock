@@ -167,11 +167,11 @@ public static partial class DockerToolsService
             var composeHash = ParseChecksum(await http.GetStringAsync(composeUrl + ".sha256", cancellationToken), composeFile);
             var compose = await DownloadCheckedAsync(http, composeUrl, composeHash, Path.Combine(staging, "docker-compose.exe"), progress, cancellationToken);
 
-            // buildx: the release has one checksums.txt
+            // buildx: the release has a checksums.txt and a checksums-signed.txt (since v0.39 only the second names the Windows files)
             var buildxTag = await LatestReleaseAsync(http, "docker/buildx", cancellationToken);
             var buildxFile = $"buildx-{buildxTag}.windows-{(arm ? "arm64" : "amd64")}.exe";
             var buildxRelease = $"{GitHubDownloads}/docker/buildx/releases/download/{buildxTag}";
-            var buildxHash = ParseChecksum(await http.GetStringAsync(buildxRelease + "/checksums.txt", cancellationToken), buildxFile);
+            var buildxHash = await ReleaseChecksumAsync(http, buildxRelease, ["checksums.txt", "checksums-signed.txt"], buildxFile, cancellationToken);
             var buildx = await DownloadCheckedAsync(http, $"{buildxRelease}/{buildxFile}", buildxHash, Path.Combine(staging, "docker-buildx.exe"), progress, cancellationToken);
 
             // all three are checked: only now anything is placed – each file goes into the record as soon as it is in place, so a failure
@@ -246,6 +246,36 @@ public static partial class DockerToolsService
             if (match.Success && (match.Groups[2].Value.Length == 0 && lines.Length == 1 || string.Equals(match.Groups[2].Value, fileName, StringComparison.Ordinal)))
             {
                 return match.Groups[1].Value.ToLowerInvariant();
+            }
+        }
+
+        throw new BusinessException($"Für {fileName} ist keine Prüfsumme veröffentlicht – ThixDock lädt nichts Ungeprüftes.");
+    }
+
+    /// <summary>
+    /// The SHA-256 of <paramref name="fileName"/> from the first of the release's checksum files that names it (a missing file or one without the
+    /// name: the next); none names it → the refusal of <see cref="ParseChecksum"/>.
+    /// </summary>
+    internal static async Task<string> ReleaseChecksumAsync(HttpClient http, string release, IReadOnlyList<string> checksumFiles, string fileName, CancellationToken cancellationToken)
+    {
+        for (var index = 0; index < checksumFiles.Count; index++)
+        {
+            var last = index == checksumFiles.Count - 1;
+            using var response = await http.GetAsync($"{release}/{checksumFiles[index]}", cancellationToken);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+            {
+                continue;
+            }
+
+            response.EnsureSuccessStatusCode();
+            var text = await response.Content.ReadAsStringAsync(cancellationToken);
+            try
+            {
+                return ParseChecksum(text, fileName);
+            }
+            catch (BusinessException) when (!last)
+            {
+                // not named here: the next file
             }
         }
 

@@ -420,6 +420,35 @@ public sealed class EngineToolsTests
     }
 
     [Fact]
+    public async Task Buildx_is_checked_with_the_signed_checksums_when_checksums_txt_leaves_windows_out()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            return;
+        }
+
+        using var data = new TestData();
+        UserPath.ForTests = new FakeUserPath(@"C:\Windows\system32");
+        var downloads = new FakeDownloads { SignedChecksumsOnly = true };
+        DockerToolsService.HttpHandlerForTests = () => downloads;
+        ProcessRunner.ForTests = AnsweringDocker;
+
+        var status = await DockerToolsService.InstallAsync();
+
+        Assert.True(status.IsComplete);
+        Assert.Equal(downloads.Buildx, File.ReadAllBytes(Path.Combine(DockerToolsService.PluginsFolder, "docker-buildx.exe")));
+        Assert.Contains(downloads.Asked, url => url.EndsWith("/v0.39.1/checksums-signed.txt", StringComparison.Ordinal));
+
+        // neither file names it: the setup stops and places nothing unchecked
+        var missing = new FakeDownloads { SignedChecksumsOnly = true, NoBuildxChecksum = true };
+        DockerToolsService.HttpHandlerForTests = () => missing;
+        File.Delete(Path.Combine(DockerToolsService.PluginsFolder, "docker-buildx.exe"));
+        var exception = await Assert.ThrowsAsync<BusinessException>(() => DockerToolsService.InstallAsync());
+        Assert.Contains("Prüfsumme", exception.Message, StringComparison.Ordinal);
+        Assert.False(File.Exists(Path.Combine(DockerToolsService.PluginsFolder, "docker-buildx.exe")));
+    }
+
+    [Fact]
     public async Task The_docker_programs_are_not_set_up_under_the_policy()
     {
         using var data = new TestData();
@@ -757,6 +786,12 @@ public sealed class EngineToolsTests
 
         public string Index { get; set; }
 
+        /// <summary>buildx since v0.39: checksums.txt leaves the Windows files out, only checksums-signed.txt names them.</summary>
+        public bool SignedChecksumsOnly { get; set; }
+
+        /// <summary>With <see cref="SignedChecksumsOnly"/>: checksums-signed.txt is missing too (404).</summary>
+        public bool NoBuildxChecksum { get; set; }
+
         /// <summary>Which download comes back different from its checksum (docker, compose, buildx).</summary>
         public string? Tampered { get; set; }
 
@@ -781,8 +816,11 @@ public sealed class EngineToolsTests
                 "https://api.github.com/repos/docker/buildx/releases/latest" => Text("""{ "tag_name": "v0.39.1" }"""),
                 _ when url == $"https://github.com/docker/compose/releases/download/v5.8.1/{composeFile}.sha256" => Text($"{Sha(Compose)} *{composeFile}\n"),
                 _ when url == $"https://github.com/docker/compose/releases/download/v5.8.1/{composeFile}" => Bytes(Tampered == "compose" ? [.. Compose, 0] : Compose),
-                "https://github.com/docker/buildx/releases/download/v0.39.1/checksums.txt" =>
-                    Text($"{new string('c', 64)}  buildx-v0.39.1.linux-amd64\n{Sha(Buildx)}  {buildxFile}\n"),
+                "https://github.com/docker/buildx/releases/download/v0.39.1/checksums.txt" => SignedChecksumsOnly
+                    ? Text($"{new string('c', 64)} *buildx-v0.39.1.linux-amd64\n")
+                    : Text($"{new string('c', 64)}  buildx-v0.39.1.linux-amd64\n{Sha(Buildx)}  {buildxFile}\n"),
+                "https://github.com/docker/buildx/releases/download/v0.39.1/checksums-signed.txt" when SignedChecksumsOnly && !NoBuildxChecksum =>
+                    Text($"{new string('c', 64)} *buildx-v0.39.1.linux-amd64\n{Sha(Buildx)} *{buildxFile}\n"),
                 _ when url == $"https://github.com/docker/buildx/releases/download/v0.39.1/{buildxFile}" => Bytes(Tampered == "buildx" ? [.. Buildx, 0] : Buildx),
                 _ => new HttpResponseMessage(HttpStatusCode.NotFound),
             };

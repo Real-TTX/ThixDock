@@ -128,7 +128,7 @@ Administratoren können per Richtlinie eingreifen. Unter Windows liegt sie in `H
 
 Die MatCloud ist die selbst betriebene Cloud der Thix-Apps. ThixDock nutzt ihre allgemeine Synchronisierung (App `dock`).
 
-**Verbinden:** Einstellungen › Cloud – die Adresse eintragen und im Browser anmelden (ThixDock zeigt einen Code, du bestätigst ihn auf der Seite der Cloud) oder mit Benutzername und Passwort. Das Passwort wird nie gespeichert, nur ein Geräte-Token (DPAPI unter Windows, Schlüsselbund unter macOS). Installiert ThixLauncher ThixDock, übernimmt ThixDock dessen Anmeldung.
+**Verbinden:** Einstellungen › Cloud – die Adresse eintragen und im Browser anmelden (ThixDock zeigt einen Code, du bestätigst ihn auf der Seite der Cloud) oder mit Benutzername und Passwort. Das Passwort wird nie gespeichert, nur ein Geräte-Token (DPAPI unter Windows, Schlüsselbund unter macOS). Installiert MatLauncher ThixDock, übernimmt ThixDock dessen Anmeldung.
 
 **Was abgeglichen wird:** Verbindungen, Registry-Konten, Vorlagen und Stacks. Die zuletzt gemachte Änderung gewinnt, Gelöschtes verschwindet überall. **Passwörter und Zugriffstoken der Registries verlassen das Gerät nie** – auf einem anderen Computer fragt das Konto einmal danach. Schlüssel- und Zertifikatsdateien sind Pfade des jeweiligen Geräts. Bei MatDock meldet sich jedes Gerät selbst an.
 

@@ -151,7 +151,7 @@ src/ThixDock          (Avalonia app)
                        a start in the background stays hidden, macOS: in the Dock only while the window is open (NSApplication activation policy,
                        objc) –; off – no tray icon, closing ends ThixDock like "Beenden" (MainWindow.ExitRequested → App.ExitApplication, the engine
                        stops as StopEngineOnExit says), every start shows the window, an ordinary Dock app; ApplyTrayIcon on SettingsService.Changed
-                       (the TrayIcon object stays: notifications are MatNotification windows). The same option in every Thix app (ThixLauncher asks it).
+                       (the TrayIcon object stays: notifications are MatNotification windows). The same option in every Thix app (MatLauncher asks it).
   MainWindow           starts where it was (MatWindow.RestorePlacement: off the screens connected now centred in its default size, maximised or full
                        screen again on the screen where it was – else the primary one – with normal bounds that fit; PlacementChanged →
                        SettingsService.Remember); MatTitleBar (the engine shown in the middle: state, version, a menu to switch), MatNav: Übersicht, Container, Images, Volumes,

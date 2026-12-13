@@ -97,6 +97,8 @@ Das Setup bietet einen Autostart bei der Anmeldung an (aus als Standard). ThixDo
 
 **Anwendung ins Tray minimieren** (Einstellungen › Allgemein, auch beim Installieren gefragt, an als Standard): an – das Fenster zu schließen versteckt es nur, ThixDock läuft mit dem Zustand der Engine und den laufenden Containern im Infobereich / in der Menüleiste weiter; auf dem Mac steht ThixDock nur bei offenem Fenster im Dock. Aus – kein Symbol im Infobereich, Schließen beendet ThixDock, auf dem Mac ein normales Programm im Dock. Ganz beenden geht immer über „Beenden“ – das stoppt auch die ThixDock-Engine (abschaltbar).
 
+Tray-Standard (entschieden 13.12.2026): ins Tray minimieren an, Autostart aus (gilt für Neuinstallationen; fehlt der Wert in einer bestehenden Installation, gilt der Standard „an“, ein eingerichteter Autostart bleibt).
+
 Ohne Fenster (für Skripte, Intune und Ähnliches):
 
 | Befehl | Wirkung |

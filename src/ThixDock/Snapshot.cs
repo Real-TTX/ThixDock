@@ -24,6 +24,9 @@ internal static class Snapshot
 {
     public const string Argument = "--snapshot";
 
+    /// <summary>"--language en" draws the English pictures; without it they are German, whatever the language of the machine.</summary>
+    public const string LanguageArgument = "--language";
+
     /// <summary>What every picture shows as version, channel and computer.</summary>
     public const string Version = "1.0.0";
 
@@ -68,11 +71,13 @@ internal static class Snapshot
         }
 
         var folder = Path.GetFullPath(args[index + 1]);
+        var language = Array.IndexOf(args, LanguageArgument) is var at and >= 0 && at + 1 < args.Length ? MatDesktop.MatLanguage.Normalize(args[at + 1]) ?? MatDesktop.MatLanguage.German : MatDesktop.MatLanguage.German;
         AppBuilder.Configure<App>()
             .UseSkia()
             .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false })
             .SetupWithoutStarting();
         AvaloniaSynchronizationContext.InstallIfNeeded();
+        App.ApplyLanguage(language);
 
         int exitCode;
         try
@@ -125,6 +130,8 @@ internal static class Snapshot
             using (Isolate())
             {
                 SampleData.Create();
+                // the setting Language is the one the pictures are drawn in (the row shows it chosen, without "Restart now")
+                SettingsService.Update(settings => settings with { Language = MatDesktop.MatLanguage.Setting });
                 Task.Run(() => EngineService.ConnectOnceAsync()).GetAwaiter().GetResult();
                 foreach (var theme in Themes)
                 {

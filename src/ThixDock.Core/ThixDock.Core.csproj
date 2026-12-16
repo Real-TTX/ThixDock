@@ -15,6 +15,11 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <!-- T(de, en) and F(de, en, values) in every file: the texts that reach a person in German and English (CoreLanguage) -->
+    <Using Include="ThixDock.Core.Infrastructure.CoreLanguage" Static="true" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="ThixDock.Tests" />
     <InternalsVisibleTo Include="ThixDock" />
   </ItemGroup>

@@ -13,6 +13,9 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // "Jetzt neu starten" of the setting Language: the new process waits until the old one has ended (its single instance, its tray icon)
+        args = MatDesktop.MatRestart.WaitForPrevious(args);
+
         // First of all: no error ends ThixDock without a report (and on Windows a message box).
         var isSnapshot = args.Contains(Snapshot.Argument);
         ThixDock.Core.Infrastructure.ProblemReports.Install(showMessageBox: !args.Contains(SelfTest.Argument) && !isSnapshot);

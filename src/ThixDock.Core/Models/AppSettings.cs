@@ -15,6 +15,9 @@ public sealed record AppSettings
 
     public ThemeChoice Theme { get; init; } = ThemeChoice.System;
 
+    /// <summary>"Sprache" (Einstellungen › Allgemein): "de", "en" or null = like the system (MatDesktop's MatLanguage); takes effect at the next start.</summary>
+    public string? Language { get; init; }
+
     /// <summary>
     /// "Anwendung ins Tray minimieren" (installer.json, Einstellungen › Allgemein): on, the icon in the tray (macOS: the menu bar, in the Dock
     /// only while the window is open) and closing the window only hides it; off, no tray icon, closing the window ends ThixDock and a start

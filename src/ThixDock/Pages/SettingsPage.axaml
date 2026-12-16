@@ -31,6 +31,7 @@
                   <ComboBoxItem Content="Dunkel" />
                 </ComboBox>
               </mat:MatSettingRow>
+              <mat:MatLanguageRow x:Name="LanguageRow" />
               <mat:MatSettingRow Title="Bei Fehlern benachrichtigen" BorderThickness="0" Description="Eine Mitteilung, wenn sich ein Container mit einem Fehler beendet, den niemand gestoppt hat.">
                 <ToggleSwitch x:Name="NotifySwitch" OnContent="" OffContent="" AutomationProperties.Name="Bei Fehlern benachrichtigen" />
               </mat:MatSettingRow>

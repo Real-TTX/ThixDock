@@ -492,7 +492,7 @@ internal sealed class ProcessTransport(string executable, IReadOnlyList<string> 
         }
         catch (System.ComponentModel.Win32Exception exception)
         {
-            _lastError = $"{Path.GetFileName(executable)} wurde nicht gefunden.";
+            _lastError = F("{0} wurde nicht gefunden.", "{0} was not found.", Path.GetFileName(executable));
             throw new IOException(_lastError, exception);
         }
 

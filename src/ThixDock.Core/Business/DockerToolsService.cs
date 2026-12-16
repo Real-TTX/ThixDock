@@ -136,7 +136,7 @@ public static partial class DockerToolsService
         }
         else
         {
-            throw new BusinessException("ThixDock richtet die docker-Programme unter Windows und macOS ein.");
+            throw new BusinessException(T("ThixDock richtet die docker-Programme unter Windows und macOS ein.", "ThixDock sets up the docker programs on Windows and macOS."));
         }
 
         return await CheckAsync(cancellationToken);
@@ -153,9 +153,9 @@ public static partial class DockerToolsService
             var arm = RuntimeInformation.OSArchitecture == Architecture.Arm64;
 
             // the docker client: download.docker.com publishes a .sha256 next to each docker-cli zip (x86_64 only; Windows on Arm emulates it)
-            progress?.Report("Suche das aktuelle docker-Programm (download.docker.com) …");
+            progress?.Report(T("Suche das aktuelle docker-Programm (download.docker.com) …", "Looking for the current docker program (download.docker.com) …"));
             var archive = LatestCliArchive(await http.GetStringAsync(DockerStaticIndex, cancellationToken))
-                          ?? throw new BusinessException("download.docker.com nennt kein docker-Programm mit Prüfsumme – ThixDock lädt nichts Ungeprüftes.");
+                          ?? throw new BusinessException(T("download.docker.com nennt kein docker-Programm mit Prüfsumme – ThixDock lädt nichts Ungeprüftes.", "download.docker.com names no docker program with a checksum – ThixDock downloads nothing unchecked."));
             var archiveHash = ParseChecksum(await http.GetStringAsync(DockerStaticIndex + archive + ".sha256", cancellationToken), archive);
             var zip = await DownloadCheckedAsync(http, DockerStaticIndex + archive, archiveHash, Path.Combine(staging, archive), progress, cancellationToken);
             var docker = ExtractDocker(zip, Path.Combine(staging, "docker.exe"));
@@ -176,33 +176,33 @@ public static partial class DockerToolsService
 
             // all three are checked: only now anything is placed – each file goes into the record as soon as it is in place, so a failure
             // halfway (a plugin that runs right now) still leaves a record of everything placed, which the uninstall removes
-            progress?.Report("Lege die Programme ab …");
+            progress?.Report(T("Lege die Programme ab …", "Placing the programs …"));
             Place(docker, InstalledDocker);
             Place(compose, ComposePlugin);
             Place(buildx, BuildxPlugin);
 
-            progress?.Report($"Nehme {BinFolder} in den PATH auf …");
+            progress?.Report(F("Nehme {0} in den PATH auf …", "Adding {0} to the PATH …", BinFolder));
             UserPath.AddFolder(BinFolder);
-            progress?.Report("Fertig: neue Terminals finden docker, docker compose und docker buildx.");
+            progress?.Report(T("Fertig: neue Terminals finden docker, docker compose und docker buildx.", "Done: new terminals find docker, docker compose and docker buildx."));
             Log.Info($"docker programs set up: {archive}, compose {composeTag}, buildx {buildxTag}");
         }
         catch (HttpRequestException exception)
         {
-            throw new BusinessException($"Der Download ist fehlgeschlagen: {exception.Message}");
+            throw new BusinessException(F("Der Download ist fehlgeschlagen: {0}", "The download failed: {0}", exception.Message));
         }
         catch (IOException exception)
         {
             // HttpIOException: the connection ended in the middle of a file; or the disk is full while saving it
-            throw new BusinessException($"Der Download ist fehlgeschlagen: {exception.Message}");
+            throw new BusinessException(F("Der Download ist fehlgeschlagen: {0}", "The download failed: {0}", exception.Message));
         }
         catch (JsonException)
         {
-            throw new BusinessException("GitHub hat keine lesbare Antwort geschickt – fängt ein Proxy oder eine Anmeldeseite im Netz die Anfrage ab?");
+            throw new BusinessException(T("GitHub hat keine lesbare Antwort geschickt – fängt ein Proxy oder eine Anmeldeseite im Netz die Anfrage ab?", "GitHub sent no readable answer – is a proxy or a sign-in page in the network catching the request?"));
         }
         catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
             // nobody cancelled: the time of the HttpClient ran out
-            throw new BusinessException($"Der Download hat zu lange gedauert und wurde abgebrochen – prüfe die Internetverbindung und versuche es noch einmal ({exception.Message}).");
+            throw new BusinessException(F("Der Download hat zu lange gedauert und wurde abgebrochen – prüfe die Internetverbindung und versuche es noch einmal ({0}).", "The download took too long and was canceled – check the internet connection and try again ({0}).", exception.Message));
         }
         finally
         {
@@ -249,7 +249,7 @@ public static partial class DockerToolsService
             }
         }
 
-        throw new BusinessException($"Für {fileName} ist keine Prüfsumme veröffentlicht – ThixDock lädt nichts Ungeprüftes.");
+        throw new BusinessException(F("Für {0} ist keine Prüfsumme veröffentlicht – ThixDock lädt nichts Ungeprüftes.", "No checksum is published for {0} – ThixDock downloads nothing unchecked.", fileName));
     }
 
     /// <summary>
@@ -279,7 +279,7 @@ public static partial class DockerToolsService
             }
         }
 
-        throw new BusinessException($"Für {fileName} ist keine Prüfsumme veröffentlicht – ThixDock lädt nichts Ungeprüftes.");
+        throw new BusinessException(F("Für {0} ist keine Prüfsumme veröffentlicht – ThixDock lädt nichts Ungeprüftes.", "No checksum is published for {0} – ThixDock downloads nothing unchecked.", fileName));
     }
 
     [GeneratedRegex(@"^([0-9A-Fa-f]{64})(?:\s+\*?(\S+))?$")]
@@ -296,7 +296,7 @@ public static partial class DockerToolsService
         var tag = document.RootElement.TryGetProperty("tag_name", out var name) && name.ValueKind == JsonValueKind.String ? name.GetString() ?? "" : "";
         if (!ReleaseTagPattern().IsMatch(tag))
         {
-            throw new BusinessException($"GitHub nennt für {repository} keine gültige Version („{tag}“).");
+            throw new BusinessException(F("GitHub nennt für {0} keine gültige Version („{1}“).", "GitHub names no valid version for {0} (“{1}”).", repository, tag));
         }
 
         return tag;
@@ -308,7 +308,7 @@ public static partial class DockerToolsService
     /// <summary>Downloads into the file and checks its SHA-256: a file that differs is deleted at once (never run, never kept).</summary>
     private static async Task<string> DownloadCheckedAsync(HttpClient http, string url, string sha256, string target, IProgress<string>? progress, CancellationToken cancellationToken)
     {
-        progress?.Report($"Lade {url} …");
+        progress?.Report(F("Lade {0} …", "Downloading {0} …", url));
         await using (var download = await http.GetStreamAsync(url, cancellationToken))
         await using (var file = File.Create(target))
         {
@@ -324,10 +324,10 @@ public static partial class DockerToolsService
         if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
         {
             File.Delete(target);
-            throw new BusinessException($"{Path.GetFileName(new Uri(url).AbsolutePath)} ist nicht die veröffentlichte Datei (SHA-256 stimmt nicht) – ThixDock verwendet sie nicht.");
+            throw new BusinessException(F("{0} ist nicht die veröffentlichte Datei (SHA-256 stimmt nicht) – ThixDock verwendet sie nicht.", "{0} is not the published file (SHA-256 does not match) – ThixDock does not use it.", Path.GetFileName(new Uri(url).AbsolutePath)));
         }
 
-        progress?.Report($"Geprüft (SHA-256): {Path.GetFileName(new Uri(url).AbsolutePath)}");
+        progress?.Report(F("Geprüft (SHA-256): {0}", "Checked (SHA-256): {0}", Path.GetFileName(new Uri(url).AbsolutePath)));
         return target;
     }
 
@@ -340,13 +340,13 @@ public static partial class DockerToolsService
             var entry = archive.Entries
                 .Where(candidate => string.Equals(candidate.Name, "docker.exe", StringComparison.OrdinalIgnoreCase))
                 .OrderBy(candidate => candidate.FullName.Length)
-                .FirstOrDefault() ?? throw new BusinessException("Im Archiv von download.docker.com ist kein docker.exe.");
+                .FirstOrDefault() ?? throw new BusinessException(T("Im Archiv von download.docker.com ist kein docker.exe.", "The archive from download.docker.com contains no docker.exe."));
             entry.ExtractToFile(target, overwrite: true);
             return target;
         }
         catch (InvalidDataException exception)
         {
-            throw new BusinessException($"Das Archiv von download.docker.com ist beschädigt: {exception.Message}");
+            throw new BusinessException(F("Das Archiv von download.docker.com ist beschädigt: {0}", "The archive from download.docker.com is damaged: {0}", exception.Message));
         }
     }
 
@@ -374,7 +374,7 @@ public static partial class DockerToolsService
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             DeleteFileQuietly(next);
-            throw new BusinessException($"{Path.GetFileName(target)} konnte nicht abgelegt werden – läuft es gerade? ({exception.Message})");
+            throw new BusinessException(F("{0} konnte nicht abgelegt werden – läuft es gerade? ({1})", "{0} could not be placed – is it running right now? ({1})", Path.GetFileName(target), exception.Message));
         }
     }
 
@@ -413,13 +413,13 @@ public static partial class DockerToolsService
 
     private static async Task InstallMacAsync(IProgress<string>? progress, CancellationToken cancellationToken)
     {
-        var brew = BrewPath() ?? throw new BusinessException("Homebrew fehlt. Installiere es von brew.sh – danach richtet ThixDock die docker-Programme ein.");
-        progress?.Report("Installiere docker, docker-compose und docker-buildx mit Homebrew …");
+        var brew = BrewPath() ?? throw new BusinessException(T("Homebrew fehlt. Installiere es von brew.sh – danach richtet ThixDock die docker-Programme ein.", "Homebrew is missing. Install it from brew.sh – then ThixDock sets up the docker programs."));
+        progress?.Report(T("Installiere docker, docker-compose und docker-buildx mit Homebrew …", "Installing docker, docker-compose and docker-buildx with Homebrew …"));
         var install = await ProcessRunner.RunAsync(brew, ["install", "docker", "docker-compose", "docker-buildx"], line => progress?.Report(line),
             environment: MacEnvironment(), cancellationToken: cancellationToken);
         if (!install.Succeeded)
         {
-            throw new BusinessException($"Homebrew konnte die docker-Programme nicht installieren: {install.Message}");
+            throw new BusinessException(F("Homebrew konnte die docker-Programme nicht installieren: {0}", "Homebrew could not install the docker programs: {0}", install.Message));
         }
 
         await ConfigureMacPluginsAsync(brew, progress, cancellationToken);
@@ -443,7 +443,7 @@ public static partial class DockerToolsService
             return;
         }
 
-        progress?.Report($"Trage {folder} in {file} ein …");
+        progress?.Report(F("Trage {0} in {1} ein …", "Adding {0} to {1} …", folder, file));
         var directory = Path.GetDirectoryName(file)!;
         if (!Directory.Exists(directory))
         {
@@ -506,17 +506,17 @@ public static partial class DockerToolsService
             root = string.IsNullOrWhiteSpace(json)
                 ? []
                 : JsonNode.Parse(json, documentOptions: new JsonDocumentOptions { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true }) as JsonObject
-                  ?? throw new BusinessException($"{DockerConfigFile} ist kein JSON-Objekt – ThixDock ändert die Datei nicht.");
+                  ?? throw new BusinessException(F("{0} ist kein JSON-Objekt – ThixDock ändert die Datei nicht.", "{0} is not a JSON object – ThixDock does not change the file.", DockerConfigFile));
         }
         catch (JsonException exception)
         {
-            throw new BusinessException($"{DockerConfigFile} ist kein gültiges JSON ({exception.Message}) – ThixDock ändert die Datei nicht.");
+            throw new BusinessException(F("{0} ist kein gültiges JSON ({1}) – ThixDock ändert die Datei nicht.", "{0} is not valid JSON ({1}) – ThixDock does not change the file.", DockerConfigFile, exception.Message));
         }
 
         var folders = root["cliPluginsExtraDirs"];
         if (folders is not null and not JsonArray)
         {
-            throw new BusinessException($"„cliPluginsExtraDirs“ in {DockerConfigFile} ist keine Liste – ThixDock ändert die Datei nicht.");
+            throw new BusinessException(F("„cliPluginsExtraDirs“ in {0} ist keine Liste – ThixDock ändert die Datei nicht.", "“cliPluginsExtraDirs” in {0} is not a list – ThixDock does not change the file.", DockerConfigFile));
         }
 
         var list = folders as JsonArray ?? [];
@@ -564,7 +564,7 @@ public static partial class DockerToolsService
         }
 
         DeleteFileQuietly(RecordFile);
-        log("docker-Programme entfernt (und der Ordner aus dem PATH)");
+        log(T("docker-Programme entfernt (und der Ordner aus dem PATH)", "docker programs removed (and the folder from the PATH)"));
     }
 
     private static string? HashOf(string file)

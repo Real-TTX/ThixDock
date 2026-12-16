@@ -27,7 +27,7 @@ public static class TemplateService
 
     public static RunTemplate Update(Guid id, string name, string description, RunSpec spec)
     {
-        var existing = Get(id) ?? throw new BusinessException("Diese Vorlage gibt es nicht mehr.");
+        var existing = Get(id) ?? throw new BusinessException(T("Diese Vorlage gibt es nicht mehr.", "This template no longer exists."));
         var (checkedName, checkedSpec) = Validate(name, spec, id);
         var template = existing with { Name = checkedName, Description = description.Trim(), Spec = checkedSpec, UpdateDate = AppClock.Stamp() };
         DockStore.Save(template);
@@ -39,7 +39,7 @@ public static class TemplateService
     {
         if (Get(id) is null)
         {
-            throw new BusinessException("Diese Vorlage gibt es nicht mehr.");
+            throw new BusinessException(T("Diese Vorlage gibt es nicht mehr.", "This template no longer exists."));
         }
 
         DockStore.Delete(EntityKind.Template, id, AppClock.Stamp(), keepTombstone: true);
@@ -49,7 +49,7 @@ public static class TemplateService
     /// <summary>Starts a container from a template on the chosen engine.</summary>
     public static Task<string> RunAsync(Guid id, IProgress<PullProgress>? progress = null, CancellationToken cancellationToken = default)
     {
-        var template = Get(id) ?? throw new BusinessException("Diese Vorlage gibt es nicht mehr.");
+        var template = Get(id) ?? throw new BusinessException(T("Diese Vorlage gibt es nicht mehr.", "This template no longer exists."));
         return ContainerService.RunAsync(template.Spec, progress, cancellationToken);
     }
 
@@ -58,17 +58,17 @@ public static class TemplateService
         name = name.Trim();
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte einen Namen für die Vorlage angeben.", "TemplateName");
+            throw new BusinessException(T("Bitte einen Namen für die Vorlage angeben.", "Please enter a name for the template."), "TemplateName");
         }
 
         if (name.Length > MaxNameLength)
         {
-            throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", "TemplateName");
+            throw new BusinessException(F("Der Name ist zu lang (höchstens {0} Zeichen).", "The name is too long (at most {0} characters).", MaxNameLength), "TemplateName");
         }
 
         if (List().Any(other => other.Id != id && string.Equals(other.Name, name, StringComparison.CurrentCultureIgnoreCase)))
         {
-            throw new BusinessException($"Eine Vorlage „{name}“ gibt es schon.", "TemplateName");
+            throw new BusinessException(F("Eine Vorlage „{0}“ gibt es schon.", "A template “{0}” already exists.", name), "TemplateName");
         }
 
         return (name, ContainerService.Validate(spec, forTemplate: true));

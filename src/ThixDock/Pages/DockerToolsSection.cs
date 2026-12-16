@@ -18,36 +18,39 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class DockerToolsSection : StackPanel
 {
-    private readonly ToolRow _docker = new("docker", "Das Programm für Terminals, Skripte und IDEs.");
-    private readonly ToolRow _compose = new("docker compose", "Plugin für Compose-Projekte (compose.yaml).");
-    private readonly ToolRow _buildx = new("docker buildx", "Plugin für Builds mit BuildKit.");
+    private readonly ToolRow _docker = new("docker", T("Das Programm für Terminals, Skripte und IDEs.", "The program for terminals, scripts and IDEs."));
+    private readonly ToolRow _compose = new("docker compose", T("Plugin für Compose-Projekte (compose.yaml).", "Plugin for compose projects (compose.yaml)."));
+    private readonly ToolRow _buildx = new("docker buildx", T("Plugin für Builds mit BuildKit.", "Plugin for builds with BuildKit."));
     private readonly InfoBar _message = new() { Margin = new Thickness(0, 8, 0, 0) };
-    private readonly LogView _log = new("Einrichtung der docker-Programme") { Height = 140, IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
+    private readonly LogView _log = new(T("Einrichtung der docker-Programme", "Setup of the docker programs")) { Height = 140, IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBlock _policyNote = new()
     {
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(0, 8, 0, 0),
-        Text = "Die docker-Programme richtet ThixDock nicht ein: das ist durch eine Richtlinie deines Unternehmens abgeschaltet.",
+        Text = T("Die docker-Programme richtet ThixDock nicht ein: das ist durch eine Richtlinie deines Unternehmens abgeschaltet.", "ThixDock does not set up the docker programs: a policy of your organization turned this off."),
     };
 
-    private readonly Button _installButton = PageLayout.Primary("download", "docker-Programme einrichten …");
-    private readonly Button _checkButton = PageLayout.Button("refresh", "Erneut prüfen");
-    private readonly Button _cancelButton = PageLayout.Button("x", "Abbrechen");
+    private readonly Button _installButton = PageLayout.Primary("download", T("docker-Programme einrichten …", "Set up docker programs …"));
+    private readonly Button _checkButton = PageLayout.Button("refresh", T("Erneut prüfen", "Check again"));
+    private readonly Button _cancelButton = PageLayout.Button("x", T("Abbrechen", "Cancel"));
     private CancellationTokenSource? _working;
     private bool _checking;
 
     public DockerToolsSection()
     {
         Margin = new Thickness(0, 20, 0, 0);
-        var title = new TextBlock { Text = "docker-Programm" }.Themed("MatText.SectionTitle");
+        var title = new TextBlock { Text = T("docker-Programm", "docker program") }.Themed("MatText.SectionTitle");
         var intro = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 4, 0, 8),
             Text = OperatingSystem.IsMacOS()
-                ? "docker, docker compose und docker buildx für Terminals, IDEs und Testcontainers – ThixDock installiert sie mit Homebrew."
-                : "docker, docker compose und docker buildx für Terminals, IDEs und Testcontainers – ohne Docker Desktop. ThixDock lädt sie von "
-                  + "download.docker.com und GitHub, prüft jede Datei (SHA-256) und richtet sie für dich ein, ohne Administratorrechte.",
+                ? T("docker, docker compose und docker buildx für Terminals, IDEs und Testcontainers – ThixDock installiert sie mit Homebrew.",
+                    "docker, docker compose and docker buildx for terminals, IDEs and Testcontainers – ThixDock installs them with Homebrew.")
+                : T("docker, docker compose und docker buildx für Terminals, IDEs und Testcontainers – ohne Docker Desktop. ThixDock lädt sie von "
+                    + "download.docker.com und GitHub, prüft jede Datei (SHA-256) und richtet sie für dich ein, ohne Administratorrechte.",
+                    "docker, docker compose and docker buildx for terminals, IDEs and Testcontainers – without Docker Desktop. ThixDock downloads them from "
+                    + "download.docker.com and GitHub, checks every file (SHA-256) and sets them up for you, without administrator rights."),
         }.Themed("MatText.Muted");
         _policyNote.Themed("MatText.Muted");
         _buildx.Row.BorderThickness = new Thickness(0);
@@ -114,12 +117,17 @@ public sealed class DockerToolsSection : StackPanel
     private async Task AskAndInstallAsync()
     {
         var message = OperatingSystem.IsMacOS()
-            ? "ThixDock installiert docker, docker-compose und docker-buildx mit Homebrew und trägt Homebrews Plugin-Ordner in ~/.docker/config.json ein "
-              + "(alle anderen Einstellungen dort bleiben)."
-            : $"ThixDock lädt das docker-Programm von download.docker.com sowie docker compose und docker buildx von GitHub und prüft jede Datei mit der "
-              + $"veröffentlichten SHA-256-Prüfsumme. Danach liegt docker.exe in {DockerToolsService.BinFolder} – dieser Ordner kommt in deinen PATH – und die "
-              + $"Plugins in {DockerToolsService.PluginsFolder}. Vorhandene Dateien dort werden ersetzt. Deinstallierst du ThixDock, gehen sie wieder.";
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "docker-Programme einrichten?", message, "Einrichten"))
+            ? T("ThixDock installiert docker, docker-compose und docker-buildx mit Homebrew und trägt Homebrews Plugin-Ordner in ~/.docker/config.json ein "
+                + "(alle anderen Einstellungen dort bleiben).",
+                "ThixDock installs docker, docker-compose and docker-buildx with Homebrew and adds Homebrew’s plugin folder to ~/.docker/config.json "
+                + "(all other settings there stay).")
+            : F("ThixDock lädt das docker-Programm von download.docker.com sowie docker compose und docker buildx von GitHub und prüft jede Datei mit der "
+                + "veröffentlichten SHA-256-Prüfsumme. Danach liegt docker.exe in {0} – dieser Ordner kommt in deinen PATH – und die "
+                + "Plugins in {1}. Vorhandene Dateien dort werden ersetzt. Deinstallierst du ThixDock, gehen sie wieder.",
+                "ThixDock downloads the docker program from download.docker.com and docker compose and docker buildx from GitHub and checks every file against the "
+                + "published SHA-256 checksum. Then docker.exe is in {0} – this folder is added to your PATH – and the "
+                + "plugins in {1}. Files already there are replaced. If you uninstall ThixDock, they go too.", DockerToolsService.BinFolder, DockerToolsService.PluginsFolder);
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("docker-Programme einrichten?", "Set up the docker programs?"), message, T("Einrichten", "Set up")))
         {
             return;
         }
@@ -145,12 +153,12 @@ public sealed class DockerToolsSection : StackPanel
             var status = await DockerToolsService.InstallAsync(new Progress<string>(line => _log.AppendLines(line)), working.Token);
             Show(status);
             _message.Show(status.IsComplete
-                ? "Die docker-Programme sind eingerichtet. Neue Terminals finden docker, docker compose und docker buildx."
-                : "Eingerichtet – aber nicht jedes Programm antwortet schon. Öffne ein neues Terminal oder prüfe erneut.", status.IsComplete ? InfoSeverity.Success : InfoSeverity.Warning);
+                ? T("Die docker-Programme sind eingerichtet. Neue Terminals finden docker, docker compose und docker buildx.", "The docker programs are set up. New terminals find docker, docker compose and docker buildx.")
+                : T("Eingerichtet – aber nicht jedes Programm antwortet schon. Öffne ein neues Terminal oder prüfe erneut.", "Set up – but not every program answers yet. Open a new terminal or check again."), status.IsComplete ? InfoSeverity.Success : InfoSeverity.Warning);
         }
         catch (OperationCanceledException)
         {
-            _message.Show("Abgebrochen – es wurde nichts verändert, was nicht geprüft war.", InfoSeverity.Info);
+            _message.Show(T("Abgebrochen – es wurde nichts verändert, was nicht geprüft war.", "Canceled – nothing was changed that had not been checked."), InfoSeverity.Info);
         }
         catch (BusinessException exception)
         {
@@ -169,7 +177,7 @@ public sealed class DockerToolsSection : StackPanel
         _docker.Show(status.Docker.Version, status.DockerPath);
         _compose.Show(status.Compose.Version, null);
         _buildx.Show(status.Buildx.Version, null);
-        _installButton.Content = new IconLabel { Icon = "download", Text = status.IsComplete ? "docker-Programme erneuern …" : "docker-Programme einrichten …" };
+        _installButton.Content = new IconLabel { Icon = "download", Text = status.IsComplete ? T("docker-Programme erneuern …", "Renew docker programs …") : T("docker-Programme einrichten …", "Set up docker programs …") };
     }
 
     private void UpdateButtons()
@@ -187,7 +195,7 @@ public sealed class DockerToolsSection : StackPanel
     {
         private readonly string _purpose;
         private readonly MatIcon _icon = new() { Size = 16, VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-        private readonly TextBlock _state = new() { VerticalAlignment = VerticalAlignment.Center, Text = "Wird geprüft …" };
+        private readonly TextBlock _state = new() { VerticalAlignment = VerticalAlignment.Center, Text = T("Wird geprüft …", "Checking …") };
 
         public ToolRow(string name, string purpose)
         {
@@ -210,7 +218,7 @@ public sealed class DockerToolsSection : StackPanel
         {
             Version = version;
             Row.Description = path is { Length: > 0 } ? $"{_purpose} ({path})" : _purpose;
-            _state.Text = version is null ? "Nicht gefunden" : $"Version {version}";
+            _state.Text = version is null ? T("Nicht gefunden", "Not found") : $"Version {version}";
             _icon.IsVisible = true;
             _icon.Icon = version is null ? "alert" : "check-circle";
             _icon.Use(MatIcon.ForegroundProperty, version is null ? "Mat.WarningText" : "Mat.SuccessText");

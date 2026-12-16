@@ -63,8 +63,8 @@ internal static class UpdateCoordinator
         }
 
         _notifiedFailedBuild = manifest.BuildNumber;
-        App.Instance.Notify("Update nicht installiert",
-            $"ThixDock {manifest.Version} ließ sich nicht installieren. Einstellungen › Updates › „Update installieren“ versucht es erneut.", isWarning: true);
+        App.Instance.Notify(T("Update nicht installiert", "Update not installed"),
+            F("ThixDock {0} ließ sich nicht installieren. Einstellungen › Updates › „Update installieren“ versucht es erneut.", "ThixDock {0} could not be installed. Settings › Updates › “Install update” tries again.", manifest.Version), isWarning: true);
     }
 
     private static async Task CheckInBackgroundAsync()

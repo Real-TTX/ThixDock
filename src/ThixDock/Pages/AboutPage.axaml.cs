@@ -26,15 +26,15 @@ public partial class AboutPage : UserControl
     {
         var result = UpdateService.LastResult;
         var available = result is { IsUpdateAvailable: true, Manifest: not null };
-        UpdateTitle.Text = available ? $"Version {result!.Manifest!.Version} ist verfügbar" : AppInfo.IsLocalBuild ? "Lokaler Build" : "Updates";
+        UpdateTitle.Text = available ? F("Version {0} ist verfügbar", "Version {0} is available", result!.Manifest!.Version) : AppInfo.IsLocalBuild ? T("Lokaler Build", "Local build") : "Updates";
         UpdateText.Text = available
-            ? "Installieren dauert nur einen Moment, deine Container laufen weiter."
+            ? T("Installieren dauert nur einen Moment, deine Container laufen weiter.", "Installing takes only a moment, your containers keep running.")
             : AppInfo.IsLocalBuild
                 ? MatVersion.LocalNote(AppInfo.Channel)
                 : result is null
-                    ? "Noch nicht geprüft."
-                    : $"{result.Message} Zuletzt geprüft: {(UpdateService.LastCheck is { } last ? Ui.FormatDateTime(last) : "–")}.";
-        UpdateLabel.Text = available ? "Update installieren …" : "Nach Updates suchen …";
+                    ? T("Noch nicht geprüft.", "Not checked yet.")
+                    : result.Message + " " + F("Zuletzt geprüft: {0}.", "Last checked: {0}.", UpdateService.LastCheck is { } last ? Ui.FormatDateTime(last) : "–");
+        UpdateLabel.Text = available ? T("Update installieren …", "Install update …") : T("Nach Updates suchen …", "Check for updates …");
         if (available)
         {
             UpdateButton.Themed("MatButton.Primary");

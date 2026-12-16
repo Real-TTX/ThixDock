@@ -123,15 +123,15 @@ public static class PageLayout
     public static Button Button(string icon, string text) => new() { Content = new IconLabel { Icon = icon, Text = text } };
 
     /// <summary>The delete button: red, with the gap before it.</summary>
-    public static Button Delete(string text = "Löschen")
+    public static Button Delete(string? text = null)
     {
-        var button = new Button { Content = new IconLabel { Icon = "trash", Text = text } }.Themed("MatButton.Danger");
+        var button = new Button { Content = new IconLabel { Icon = "trash", Text = text ?? T("Löschen", "Delete") } }.Themed("MatButton.Danger");
         ActionBar.SetSeparated(button, true);
         return button;
     }
 
     /// <summary>"Zurück" (Esc).</summary>
-    public static Button Back() => new() { Content = new IconLabel { Icon = "back", Text = "Zurück" }, IsCancel = true };
+    public static Button Back() => new() { Content = new IconLabel { Icon = "back", Text = T("Zurück", "Back") }, IsCancel = true };
 
     /// <summary>
     /// Shows the error of the business layer at its field (switching to the tab that holds it), or in <paramref name="message"/> when no field matches.

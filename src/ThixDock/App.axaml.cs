@@ -104,7 +104,7 @@ public partial class App : Application
     {
         if (await Task.Run(() => SyncService.ConnectFromLauncherAsync()) is { } account)
         {
-            Ui.Post(() => _trayIcon?.ShowNotification("Mit der MatCloud verbunden", $"ThixDock gleicht deine Verbindungen, Registries, Vorlagen und Stacks jetzt mit der MatCloud ab (Konto {account}, angemeldet von MatLauncher)."));
+            Ui.Post(() => _trayIcon?.ShowNotification(T("Mit der MatCloud verbunden", "Connected to MatCloud"), F("ThixDock gleicht deine Verbindungen, Registries, Vorlagen und Stacks jetzt mit der MatCloud ab (Konto {0}, angemeldet von MatLauncher).", "ThixDock now syncs your connections, registries, templates and stacks with MatCloud (account {0}, signed in by MatLauncher).", account)));
         }
     }
 
@@ -160,7 +160,7 @@ public partial class App : Application
             _trayIcon?.SetUpdateAvailable(result.IsUpdateAvailable);
             if (result is { IsUpdateAvailable: true, Manifest: { } manifest } && !UpdateService.InstallsAutomatically())
             {
-                _trayIcon?.ShowNotification("Update verfügbar", $"ThixDock {manifest.Version} kann installiert werden (Einstellungen › Updates).");
+                _trayIcon?.ShowNotification(T("Update verfügbar", "Update available"), F("ThixDock {0} kann installiert werden (Einstellungen › Updates).", "ThixDock {0} can be installed (Settings › Updates).", manifest.Version));
             }
         };
         UpdateCoordinator.Start();
@@ -205,7 +205,7 @@ public partial class App : Application
 
         var id = engineEvent.Id;
         var name = engineEvent.Name.Length > 0 ? engineEvent.Name : id[..Math.Min(12, id.Length)];
-        Ui.Post(() => _trayIcon?.ShowNotification("Container beendet", $"„{name}“ hat sich mit Code {code} beendet.", isWarning: true,
+        Ui.Post(() => _trayIcon?.ShowNotification(T("Container beendet", "Container exited"), F("„{0}“ hat sich mit Code {1} beendet.", "“{0}” exited with code {1}.", name, code), isWarning: true,
             navigate: window => window.ShowContainers(id)));
     }
 
@@ -457,6 +457,6 @@ public partial class App : Application
             return;
         }
 
-        _trayIcon?.ShowNotification("Unerwarteter Fehler", $"{e.Exception.Message} – Details im Protokoll ({AppPaths.LogDirectory}).", isWarning: true);
+        _trayIcon?.ShowNotification(T("Unerwarteter Fehler", "Unexpected error"), F("{0} – Details im Protokoll ({1}).", "{0} – details in the log ({1}).", e.Exception.Message, AppPaths.LogDirectory), isWarning: true);
     }
 }

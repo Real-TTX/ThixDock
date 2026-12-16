@@ -16,17 +16,17 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class TemplatesPage : UserControl, IEnginePage
 {
-    private static readonly string[] Filters = ["Alle", "Mit Ports", "Mit Volumes"];
-    private static readonly string[] Sorts = ["Nach Name", "Zuletzt geändert"];
+    private static string[] Filters => [T("Alle", "All"), T("Mit Ports", "With ports"), T("Mit Volumes", "With volumes")];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Zuletzt geändert", "Last modified")];
 
-    private readonly ListToolbar _toolbar = new("Vorlagen suchen", Filters, Sorts);
+    private readonly ListToolbar _toolbar = new(T("Vorlagen suchen", "Search templates"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _newButton = PageLayout.Primary("plus", "Neue Vorlage");
-    private readonly Button _runButton = PageLayout.Button("play", "Ausführen");
-    private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
-    private readonly Button _openFormButton = PageLayout.Button("external", "Im Formular öffnen");
+    private readonly Button _newButton = PageLayout.Primary("plus", T("Neue Vorlage", "New template"));
+    private readonly Button _runButton = PageLayout.Button("play", T("Ausführen", "Run"));
+    private readonly Button _editButton = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _openFormButton = PageLayout.Button("external", T("Im Formular öffnen", "Open in the form"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Control _listView;
     private readonly TemplateForm _form = new();
@@ -41,11 +41,12 @@ public sealed class TemplatesPage : UserControl, IEnginePage
             new TableColumn("Name", new GridLength(3, GridUnitType.Star), row => DataTable.TwoLines(((RunTemplate)row).Name, ((RunTemplate)row).Description, "template")),
             new TableColumn("Image", new GridLength(2, GridUnitType.Star), row => DataTable.Text(((RunTemplate)row).Spec.Image, muted: true)),
             new TableColumn("Ports", new GridLength(2, GridUnitType.Star), row => DataTable.Text(PortsText(((RunTemplate)row).Spec), muted: true, mono: true)),
-            new TableColumn("Geändert", new GridLength(130), row => DataTable.Text(Texts.Ago(((RunTemplate)row).UpdateDate), muted: true)),
-        ], "Vorlagen")
+            new TableColumn(T("Geändert", "Modified"), new GridLength(130), row => DataTable.Text(Texts.Ago(((RunTemplate)row).UpdateDate), muted: true)),
+        ], T("Vorlagen", "Templates"))
         {
             KeyOf = row => ((RunTemplate)row).Id,
-            EmptyText = "Keine Vorlagen. Lege eine mit „Neue Vorlage“ an – oder speichere ein ausgefülltes „Container ausführen“ mit „Als Vorlage speichern“.",
+            EmptyText = T("Keine Vorlagen. Lege eine mit „Neue Vorlage“ an – oder speichere ein ausgefülltes „Container ausführen“ mit „Als Vorlage speichern“.",
+                "No templates. Create one with “New template” – or save a filled-in “Run a container” with “Save as template”."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowForm((RunTemplate)row);
@@ -151,8 +152,8 @@ public sealed class TemplatesPage : UserControl, IEnginePage
         var list = shown.ToList();
         _table.Items = list.Cast<object>().ToList();
         _count.Text = list.Count == _templates.Count
-            ? Texts.Count(_templates.Count, "Vorlage", "Vorlagen")
-            : $"{list.Count} von {_templates.Count} Vorlagen";
+            ? Texts.Count(_templates.Count, T("Vorlage", "template"), T("Vorlagen", "templates"))
+            : F("{0} von {1} Vorlagen", "{0} of {1} templates", list.Count, _templates.Count);
         UpdateActions();
     }
 
@@ -174,12 +175,13 @@ public sealed class TemplatesPage : UserControl, IEnginePage
                 window.ShowRunForm(template.Spec);
             }
         };
-        ToolTip.SetTip(_openFormButton, "„Container ausführen“ mit den Werten der Vorlage – zum Anpassen vor dem Start.");
+        ToolTip.SetTip(_openFormButton, T("„Container ausführen“ mit den Werten der Vorlage – zum Anpassen vor dem Start.", "“Run a container” with the values of the template – to adjust before the start."));
         _deleteButton.Click += async (_, _) => await DeleteAsync();
 
         var actions = new ActionBar { Children = { _newButton, _runButton, _editButton, _openFormButton, _deleteButton } };
-        return PageLayout.List("Vorlagen",
-            "Gespeicherte Formulare für „Container ausführen“: ein Container mit Image, Ports, Variablen und Volumes – mit einem Klick, auf jedem Gerät der Cloud.",
+        return PageLayout.List(T("Vorlagen", "Templates"),
+            T("Gespeicherte Formulare für „Container ausführen“: ein Container mit Image, Ports, Variablen und Volumes – mit einem Klick, auf jedem Gerät der Cloud.",
+                "Saved forms for “Run a container”: a container with image, ports, variables and volumes – with one click, on every device of the cloud."),
             _toolbar, _message, _table, actions, _count);
     }
 
@@ -210,19 +212,19 @@ public sealed class TemplatesPage : UserControl, IEnginePage
 
         var running = _running = new CancellationTokenSource();
         UpdateActions();
-        _message.Show($"„{template.Name}“ wird gestartet …", InfoSeverity.Info);
+        _message.Show(F("„{0}“ wird gestartet …", "Starting “{0}” …", template.Name), InfoSeverity.Info);
         try
         {
             var progress = new Progress<PullProgress>(step =>
             {
                 if (!running.IsCancellationRequested)
                 {
-                    _message.Show($"„{template.Name}“: {step.Status}{(step.Overall > 0 ? $" ({step.Overall:P0})" : "")}", InfoSeverity.Info);
+                    _message.Show(F("„{0}“: {1}{2}", "“{0}”: {1}{2}", template.Name, step.Status, step.Overall > 0 ? $" ({step.Overall.ToString("P0", MatLanguage.Culture)})" : ""), InfoSeverity.Info);
                 }
             });
             var id = await TemplateService.RunAsync(template.Id, progress, running.Token);
             running.Cancel();
-            _message.Show($"Ein Container aus „{template.Name}“ läuft.", InfoSeverity.Success);
+            _message.Show(F("Ein Container aus „{0}“ läuft.", "A container from “{0}” is running.", template.Name), InfoSeverity.Success);
             OpenContainer(id);
         }
         catch (OperationCanceledException)
@@ -247,8 +249,9 @@ public sealed class TemplatesPage : UserControl, IEnginePage
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Vorlage löschen?",
-                $"Die Vorlage „{template.Name}“ wird gelöscht – auf allen Geräten der Cloud. Container, die aus ihr gestartet wurden, bleiben.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Vorlage löschen?", "Delete template?"),
+                F("Die Vorlage „{0}“ wird gelöscht – auf allen Geräten der Cloud. Container, die aus ihr gestartet wurden, bleiben.",
+                    "The template “{0}” will be deleted – on every device of the cloud. Containers started from it stay.", template.Name), T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -256,7 +259,7 @@ public sealed class TemplatesPage : UserControl, IEnginePage
         try
         {
             TemplateService.Delete(template.Id);
-            _message.Show($"Die Vorlage „{template.Name}“ ist gelöscht.", InfoSeverity.Success);
+            _message.Show(F("Die Vorlage „{0}“ ist gelöscht.", "The template “{0}” is deleted.", template.Name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {

@@ -7,7 +7,7 @@
   <Border Background="{DynamicResource Mat.Surface}">
     <ScrollViewer VerticalScrollBarVisibility="Auto">
       <StackPanel Margin="28,22" MaxWidth="640" HorizontalAlignment="Left" Spacing="18">
-        <TextBlock Text="Über ThixDock" Theme="{StaticResource MatText.PageTitle}" />
+        <TextBlock Text="{mat:T Über ThixDock, About ThixDock}" Theme="{StaticResource MatText.PageTitle}" />
         <Border Theme="{StaticResource MatCard}" Padding="24">
           <StackPanel Spacing="18">
             <StackPanel Orientation="Horizontal" Spacing="18">
@@ -16,7 +16,7 @@
                 <TextBlock FontSize="{DynamicResource Mat.FontSize2xl}" FontWeight="SemiBold">
                   <Run Text="Thix" /><Run Text="Dock" Foreground="{DynamicResource Mat.AccentText}" />
                 </TextBlock>
-                <TextBlock Text="Docker für Windows und macOS" Theme="{StaticResource MatText.Muted}" />
+                <TextBlock Text="{mat:T Docker für Windows und macOS, Docker for Windows and macOS}" Theme="{StaticResource MatText.Muted}" />
                 <SelectableTextBlock x:Name="VersionText" FontSize="{DynamicResource Mat.FontSizeSm}" />
               </StackPanel>
             </StackPanel>
@@ -29,29 +29,29 @@
                   <TextBlock x:Name="UpdateText" Theme="{StaticResource MatText.Muted}" />
                 </StackPanel>
                 <Button Grid.Column="2" x:Name="UpdateButton" Click="OnUpdateClick" Margin="12,0,0,0" VerticalAlignment="Center">
-                  <controls:IconLabel x:Name="UpdateLabel" Icon="download" Text="Nach Updates suchen …" />
+                  <controls:IconLabel x:Name="UpdateLabel" Icon="download" Text="{mat:T Nach Updates suchen …, Check for updates …}" />
                 </Button>
               </Grid>
             </Border>
             <TextBlock TextWrapping="Wrap" LineHeight="21"
-                       Text="ThixDock ist eine Oberfläche für Docker – eine Alternative zu Docker Desktop: Container, Images, Volumes, Netzwerke und Compose-Stacks auf einen Blick, Logs, Statistiken und ein Terminal im Container, eine eigene Engine (WSL 2 unter Windows, Colima unter macOS) und Verbindungen zu Servern über SSH oder TLS – mit MatCloud auf all deinen Computern." />
+                       Text="{mat:T 'ThixDock ist eine Oberfläche für Docker – eine Alternative zu Docker Desktop: Container, Images, Volumes, Netzwerke und Compose-Stacks auf einen Blick, Logs, Statistiken und ein Terminal im Container, eine eigene Engine (WSL 2 unter Windows, Colima unter macOS) und Verbindungen zu Servern über SSH oder TLS – mit MatCloud auf all deinen Computern.', 'ThixDock is a user interface for Docker – an alternative to Docker Desktop: containers, images, volumes, networks and compose stacks at a glance, logs, stats and a terminal in the container, its own engine (WSL 2 on Windows, Colima on macOS) and connections to servers over SSH or TLS – with MatCloud on all your computers.'}" />
             <Grid ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto,Auto">
               <TextBlock Text="Build" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Column="1" x:Name="BuildText" Margin="0,3" />
               <TextBlock Grid.Row="1" Text="System" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <TextBlock Grid.Row="1" Grid.Column="1" x:Name="SystemText" Margin="0,3" TextWrapping="Wrap" />
-              <TextBlock Grid.Row="2" Text="Daten" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
+              <TextBlock Grid.Row="2" Text="{mat:T Daten, Data}" Theme="{StaticResource MatText.Muted}" Margin="0,3,24,3" />
               <SelectableTextBlock Grid.Row="2" Grid.Column="1" x:Name="DataText" Margin="0,3" TextWrapping="Wrap" />
             </Grid>
-            <TextBlock Text="© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz)." Theme="{StaticResource MatText.Faint}" />
+            <TextBlock Text="{mat:T '© Matthias Schmoldt. Gestaltung und Symbole: MatDesign (Symbole: Lucide, ISC-Lizenz).', '© Matthias Schmoldt. Design and icons: MatDesign (icons: Lucide, ISC license).'}" Theme="{StaticResource MatText.Faint}" />
           </StackPanel>
         </Border>
         <controls:ActionBar>
           <Button Click="OnGitHubClick">
-            <controls:IconLabel Icon="external" Text="Projekt auf GitHub" />
+            <controls:IconLabel Icon="external" Text="{mat:T Projekt auf GitHub, Project on GitHub}" />
           </Button>
           <Button Click="OnBackClick">
-            <controls:IconLabel Icon="back" Text="Zur Übersicht" />
+            <controls:IconLabel Icon="back" Text="{mat:T Zur Übersicht, Back to the overview}" />
           </Button>
         </controls:ActionBar>
       </StackPanel>

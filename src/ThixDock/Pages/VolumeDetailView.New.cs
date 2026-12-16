@@ -16,11 +16,11 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed partial class VolumeDetailView
 {
-    private readonly TextBox _nameBox = FormFields.TextBox("z. B. postgres-daten");
+    private readonly TextBox _nameBox = FormFields.TextBox(T("z. B. postgres-daten", "e.g. postgres-data"));
     private readonly ComboBox _driverBox = new() { MinWidth = 220, ItemsSource = VolumeService.Drivers, SelectedIndex = 0 };
-    private readonly RowsEditor<EnvironmentVariable> _optionsEditor = Editors.KeyValues("Option hinzufügen", "option", "Wert");
-    private readonly RowsEditor<EnvironmentVariable> _labelsEditor = Editors.KeyValues("Label hinzufügen", "schlüssel", "Wert");
-    private readonly Button _createButton = PageLayout.Primary("plus", "Anlegen");
+    private readonly RowsEditor<EnvironmentVariable> _optionsEditor = Editors.KeyValues(T("Option hinzufügen", "Add option"), "option", T("Wert", "Value"));
+    private readonly RowsEditor<EnvironmentVariable> _labelsEditor = Editors.KeyValues(T("Label hinzufügen", "Add label"), T("schlüssel", "key"), T("Wert", "Value"));
+    private readonly Button _createButton = PageLayout.Primary("plus", T("Anlegen", "Create"));
     private TabItem[] _newTabs = [];
     private bool _isNew;
 
@@ -46,8 +46,9 @@ public sealed partial class VolumeDetailView
         _refreshTimer.Stop();
         _name = null;
         _details = null;
-        _title.Text = "Neues Volume";
-        _subtitle.Text = "Ein Volume mit Namen für die Daten von Containern. Ohne Optionen liegt es auf der Festplatte der Engine.";
+        _title.Text = T("Neues Volume", "New volume");
+        _subtitle.Text = T("Ein Volume mit Namen für die Daten von Containern. Ohne Optionen liegt es auf der Festplatte der Engine.",
+            "A named volume for the data of containers. Without options it lives on the engine’s disk.");
         _state.IsVisible = false;
         _message.Hide();
         _inspect.Clear();
@@ -77,7 +78,7 @@ public sealed partial class VolumeDetailView
         {
             var volume = await VolumeService.CreateAsync(Read());
             Load(volume.Name);
-            _message.Show($"Das Volume „{VolumesPage.Short(volume.Name)}“ wurde angelegt.", InfoSeverity.Success);
+            _message.Show(F("Das Volume „{0}“ wurde angelegt.", "The volume “{0}” was created.", VolumesPage.Short(volume.Name)), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -93,18 +94,23 @@ public sealed partial class VolumeDetailView
     private void BuildNewVolume()
     {
         AutomationProperties.SetName(_nameBox, "Name");
-        AutomationProperties.SetName(_driverBox, "Treiber");
+        AutomationProperties.SetName(_driverBox, T("Treiber", "Driver"));
         var general = FormFields.Column(
-            FormFields.Field("Name", _nameBox, nameof(VolumeInput.Name), "Buchstaben, Ziffern, „_“, „.“ und „-“; so nennst du es beim Ausführen eines Containers."),
-            FormFields.Field("Treiber", _driverBox, nameof(VolumeInput.Driver), "„local“ legt das Volume auf der Engine an – oder bindet mit Optionen eine Freigabe ein."));
+            FormFields.Field("Name", _nameBox, nameof(VolumeInput.Name), T("Buchstaben, Ziffern, „_“, „.“ und „-“; so nennst du es beim Ausführen eines Containers.",
+                "Letters, digits, “_”, “.” and “-”; that is what you call it when you run a container.")),
+            FormFields.Field(T("Treiber", "Driver"), _driverBox, nameof(VolumeInput.Driver), T("„local“ legt das Volume auf der Engine an – oder bindet mit Optionen eine Freigabe ein.",
+                "“local” creates the volume on the engine – or mounts a share with options.")));
         var options = FormFields.Column(
-            FormFields.Hint("Ohne Optionen liegt das Volume auf der Engine. Eine NFS-Freigabe: type=nfs, o=addr=192.168.1.10,rw, device=:/pfad/der/freigabe. " +
-                            "Eine Windows-Freigabe (CIFS): type=cifs, o=addr=nas,username=…,password=…, device=//nas/freigabe."),
-            FormFields.Field("Optionen", _optionsEditor, nameof(VolumeInput.Options)));
+            FormFields.Hint(T("Ohne Optionen liegt das Volume auf der Engine. Eine NFS-Freigabe: type=nfs, o=addr=192.168.1.10,rw, device=:/pfad/der/freigabe. " +
+                              "Eine Windows-Freigabe (CIFS): type=cifs, o=addr=nas,username=…,password=…, device=//nas/freigabe.",
+                "Without options the volume lives on the engine. An NFS share: type=nfs, o=addr=192.168.1.10,rw, device=:/path/of/the/share. " +
+                "A Windows share (CIFS): type=cifs, o=addr=nas,username=…,password=…, device=//nas/share.")),
+            FormFields.Field(T("Optionen", "Options"), _optionsEditor, nameof(VolumeInput.Options)));
         var labels = FormFields.Column(
-            FormFields.Hint("Labels sind Notizen am Volume (Schlüssel = Wert), etwa für Skripte, die danach filtern."),
+            FormFields.Hint(T("Labels sind Notizen am Volume (Schlüssel = Wert), etwa für Skripte, die danach filtern.",
+                "Labels are notes on the volume (key = value), for example for scripts that filter by them.")),
             FormFields.Field("Labels", _labelsEditor, nameof(VolumeInput.Labels)));
-        _newTabs = [PageLayout.Tab("Allgemein", general), PageLayout.Tab("Optionen", options), PageLayout.Tab("Labels", labels)];
+        _newTabs = [PageLayout.Tab(T("Allgemein", "General"), general), PageLayout.Tab(T("Optionen", "Options"), options), PageLayout.Tab("Labels", labels)];
         _tabs.ItemsSource = _tabs.Items.OfType<TabItem>().Concat(_newTabs).ToArray();
 
         _createButton.Click += async (_, _) => await CreateAsync();

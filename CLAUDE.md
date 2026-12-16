@@ -24,7 +24,8 @@ MatDock** (sibling repository `../MatDock`, the web Docker manager: the computer
 `device/poll`, its own key `mdk_…` per device, only MatDock's administrators –, and MatDock relays `docker system dial-stdio` of the environment's
 host through a WebSocket, `/api/v1/device/environments/{id}/docker`; one connection = one environment). **MatCloud** (the
 cloud of all Thix apps, sibling repository `../MatCloud`, app id `dock`, the **general sync**, no module of its own) keeps connections, registry
-accounts (never a password), templates and stacks the same on every device. UI language German; code, comments and identifiers English.
+accounts (never a password), templates and stacks the same on every device. UI in **German and English** (MatDesign docs/LANGUAGES.md): the system decides,
+the setting Sprache/Language (Einstellungen › Allgemein) overrides it at the next start; code, comments and identifiers English.
 
 Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign: Fluent in the colours of the tokens,
 title bar, menu, tray, setup window), **AvaloniaEdit 11.4** (logs, outputs, inspect), SQLite (Microsoft.Data.Sqlite). The Docker Engine API is
@@ -53,7 +54,8 @@ ThixScribe.
   MatDock in memory: the sign-in in the browser, environments, connections of the kind MatDock with the key only on the device, the last one
   disconnects, no compose up there, the tunnel to a small engine of the test – keep-alive, message borders, half close, MatDock's reasons –, the form), `LargeEngineTests` (what a big real engine showed: exec events
   of health checks, untagged images, grouped pages) and
-  `PlatformTests` (setup, autostart, updates); `EngineEndToEndTests` (opt-in, only reading calls) runs the client against a real engine:
+  `PlatformTests` (setup, autostart, updates), `LanguageTests` (every window of the snapshots, each tab of it, in English: no German word);
+  `EngineEndToEndTests` (opt-in, only reading calls) runs the client against a real engine:
   `THIXDOCK_E2E_ENGINE=npipe:////./pipe/docker_engine` (or unix://, tcp://, ssh://). `MatDockLiveTests` (opt-in, never in CI) runs ThixDock
   against a real throw-away MatDock: `THIXDOCK_E2E_MATDOCK=http://host:port` (image in Development mode with
   `MatDock__Environments__EnsureLocal=true`, its environment a dind engine – never a shared engine; account `THIXDOCK_E2E_MATDOCK_USER` /
@@ -63,7 +65,7 @@ ThixScribe.
   the Keychain, the registry or LaunchAgents (`TestData`; the engines found on this computer and the installed ones are given:
   `EngineService.DetectForTests`, `LocalEngineService.InstalledForTests`).
 - `THIXDOCK_DEMO=1` lists the demo engine in a development run (pictures, trying the UI without Docker).
-- **Snapshots:** `dotnet run --project src/ThixDock -- --snapshot docs/images` draws every window headless (light, dark, 1x, natural size) against
+- **Snapshots:** `dotnet run --project src/ThixDock -- --snapshot docs/images [--language en]` draws every window headless (light, dark, 1x, natural size) against
   the demo engine with `SampleData` (connections, registries, templates, the stack "blog") and pinned clock 30.11.2026 14:32, version 1.0.0,
   computer ANNA-PC: `setup-*`, `main-{overview,containers,container,logs,stats,terminal,run,images,image,image-layers,pull,volumes,volume,
   networks,network,stacks,stack,templates,template,engines,connection,connection-matdock,local-engine,registries,registry,files,build,hub-search,volume-data,volume-new,
@@ -74,7 +76,18 @@ ThixScribe.
   logs, stats, terminal), the token store, COM shortcut, every window. CI runs it after every Windows publish.
 - **The MatCloud contract** (`src/ThixDock.Core/MatCloud/`) is a COPY: never edit it here. Change it in MatCloud and copy it again with
   `node ../MatCloud/tools/contract-copy.js src/ThixDock.Core`; `UiTests.The_copy_of_the_MatCloud_contract_is_unchanged` holds it.
-- **MatDesktop** (`src/ThixDock/MatDesktop/`) is a COPY from MatDesign (0.5.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+- **Texts: German and English.** Every text a person reads is a pair, German first: `T("Speichern", "Save")` / `F("{0} Container", "{0} containers", n)` in
+  `src/ThixDock` (global static using of `MatDesktop.MatLanguage`), the same in `src/ThixDock.Core` (`CoreLanguage`: messages of BusinessException, status texts,
+  progress, the setup's steps), `{mat:T 'Speichern', 'Save'}` in AXAML (a text with a backslash – a pipe or registry path – is set from the code behind).
+  `App.ApplyLanguage` (in `App.Initialize`, from `AppSettings.Language`; `App.LanguageForTests` first) sets the cultures of the process; `Program.Main` starts
+  with `MatRestart.WaitForPrevious`; „Jetzt neu starten“ of the row is `App.Restart`. Dates and numbers follow the culture (`Ui.FormatTime`, `FormatSize` …:
+  de-DE in German as before). A text kept once per process must be a property (`=>`), never `{ get; } =` (it would keep the language of the first reader).
+  Data stays as it is: names and output of the engine (states as Docker reports them, logs, inspect, events, compose output), the demo world, the sample
+  connections/templates/stacks/registries (`SampleData`, found by name), log lines, problem reports, command lines and scripts, MatDock's own words („Allow“).
+  Never change the German text of a pair without the tests (they read German: `GermanTexts` pins words and de-DE formats; `THIXDOCK_TEST_SYSTEM_CULTURE=en-US`
+  plays an English CI runner – run the tests once with it before a push); `LanguageTests` reads every window of the snapshots (`Snapshot.LookForTests`) in
+  English and fails for a German word. Snapshots: `--language en` draws them in English (German without it); the self test runs in German.
+- **MatDesktop** (`src/ThixDock/MatDesktop/`) is a COPY from MatDesign (0.6.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
   The menu of the program on macOS (MatAppMenu: `DisableDefaultApplicationMenuItems = true` in the `MacOSPlatformOptions` of `Program.BuildAvaloniaApp` – not `UseMatAppMenu()`, which those options would undo – and `MatAppMenu.Install` in `App.Initialize`): „Über ThixDock“ opens the About page, „Einstellungen …“ (⌘,) the settings page (both through `ShowMainWindow`, also when the window is hidden); „ThixDock beenden“ (⌘Q) = `ExitApplication`, the tray's Beenden.
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` into `branding/png` and `src/ThixDock/Assets`
   (see branding/README.md). The logo is also in MatCloud (`src/MatCloud/wwwroot/img/apps/thixdock*`).
@@ -179,7 +192,7 @@ src/ThixDock          (Avalonia app)
                        BarChart, ChartPaint, DataColors, ActionBar, IconLabel, InfoBar, FormErrors
   Tray/ Setup/ Dialogs/  TrayIcon (the engine, start/stop the ThixDock engine, running containers, run a container), ThixDockSetup, ConfirmDialog (optional check box
                        and icon), NameDialog, ProblemReportDialog
-  Texts                the German words of the model values
+  Texts                the words of the model values (German and English pairs), Ago
 tests/ThixDock.Tests  CoreTests, SyncTests, UiTests, PlatformTests; FakeCloud = MatCloud's general sync in memory
 ```
 

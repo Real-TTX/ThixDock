@@ -187,10 +187,10 @@ internal static class Snapshot
                 return;
             }
 
-            run.Progress.Report(new MatSetupReport($"Installiere ThixDock nach {ProgramFolder}", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Programmdatei kopiert", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Startmenü-Eintrag angelegt", MatSetupStepState.Done));
-            run.Progress.Report(new MatSetupReport("Autostart bei der Windows-Anmeldung eingerichtet", MatSetupStepState.Running, 65));
+            run.Progress.Report(new MatSetupReport(F("Installiere ThixDock nach {0}", "Installing ThixDock to {0}", ProgramFolder), MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Programmdatei kopiert", "Program file copied"), MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Startmenü-Eintrag angelegt", "Start menu entry created"), MatSetupStepState.Done));
+            run.Progress.Report(new MatSetupReport(T("Autostart bei der Windows-Anmeldung eingerichtet", "Autostart at Windows sign-in set up"), MatSetupStepState.Running, 65));
             await hold.Task;
         });
         window.Show();
@@ -417,7 +417,7 @@ internal static class Snapshot
 
     private static void RenderToast(string folder, string theme, SnapshotReport report)
     {
-        var toast = MatNotification.Show("Container beendet", "„nightly-report“ hat sich mit Code 1 beendet.", isWarning: true);
+        var toast = MatNotification.Show(T("Container beendet", "Container exited"), F("„{0}“ hat sich mit Code {1} beendet.", "“{0}” exited with code {1}.", "nightly-report", 1), isWarning: true);
         Settle(toast);
         Save(toast, folder, $"toast-{theme}.png", report);
         toast.Close();
@@ -503,8 +503,12 @@ internal static class Snapshot
         topLevel.UpdateLayout();
     }
 
+    /// <summary>The English check (LanguageTests) reads every window here, as it is drawn for its picture.</summary>
+    internal static Action<TopLevel, string>? LookForTests { get; set; }
+
     private static void Save(TopLevel topLevel, string folder, string name, SnapshotReport report)
     {
+        LookForTests?.Invoke(topLevel, name);
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
         // "using" keeps the bitmap alive until Skia has encoded it (otherwise the finalizer may free its pixels mid-encode) and frees it right after
         using var frame = topLevel.CaptureRenderedFrame() ?? throw new InvalidOperationException($"{name}: no frame was rendered");

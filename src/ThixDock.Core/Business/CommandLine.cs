@@ -66,7 +66,7 @@ public static class CommandLine
 
         if (quote is not null)
         {
-            throw new Models.BusinessException("Ein Anführungszeichen ist nicht geschlossen.");
+            throw new Models.BusinessException(T("Ein Anführungszeichen ist nicht geschlossen.", "A quotation mark is not closed."));
         }
 
         if (hasPart)

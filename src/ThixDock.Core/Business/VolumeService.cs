@@ -62,12 +62,12 @@ public static partial class VolumeService
         var name = input.Name.Trim();
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte einen Namen angeben.", nameof(VolumeInput.Name));
+            throw new BusinessException(T("Bitte einen Namen angeben.", "Please enter a name."), nameof(VolumeInput.Name));
         }
 
         if (!IsValidName(name))
         {
-            throw new BusinessException("Ein Volume-Name beginnt mit einem Buchstaben oder einer Ziffer, hat mindestens 2 Zeichen und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", nameof(VolumeInput.Name));
+            throw new BusinessException(T("Ein Volume-Name beginnt mit einem Buchstaben oder einer Ziffer, hat mindestens 2 Zeichen und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", "A volume name starts with a letter or a digit, has at least 2 characters and contains only letters, digits, “_”, “.” and “-”."), nameof(VolumeInput.Name));
         }
 
         var driver = string.IsNullOrWhiteSpace(input.Driver) ? "local" : input.Driver.Trim();
@@ -76,7 +76,7 @@ public static partial class VolumeService
         var existing = await EngineService.UseAsync(client => client.ListVolumesAsync(cancellationToken), cancellationToken);
         if (existing.Any(volume => volume.Name == name))
         {
-            throw new BusinessException($"Das Volume „{name}“ gibt es schon.", nameof(VolumeInput.Name));
+            throw new BusinessException(F("Das Volume „{0}“ gibt es schon.", "The volume “{0}” already exists.", name), nameof(VolumeInput.Name));
         }
 
         return await EngineService.UseAsync(client => client.CreateVolumeAsync(name, driver, options, labels, cancellationToken), cancellationToken);
@@ -87,7 +87,7 @@ public static partial class VolumeService
         AccessGuard.EnsureWritable();
         if (names.Count == 0)
         {
-            throw new BusinessException("Bitte zuerst ein Volume wählen.");
+            throw new BusinessException(T("Bitte zuerst ein Volume wählen.", "Please choose a volume first."));
         }
 
         foreach (var name in names.Distinct())
@@ -103,7 +103,7 @@ public static partial class VolumeService
         // before Docker 23 (API 1.42) a prune always took every unused volume: "only the anonymous ones" cannot be kept to there
         if (!allUnused && !await EngineService.UseAsync(client => client.KnowsAllVolumesFilterAsync(cancellationToken), cancellationToken))
         {
-            throw new BusinessException("Diese Engine ist älter als Docker 23 und kann nicht nur die anonymen Volumes entfernen – sie würde alle ungenutzten löschen. Wähle „Alle ungenutzten“, wenn das gewollt ist.");
+            throw new BusinessException(T("Diese Engine ist älter als Docker 23 und kann nicht nur die anonymen Volumes entfernen – sie würde alle ungenutzten löschen. Wähle „Alle ungenutzten“, wenn das gewollt ist.", "This engine is older than Docker 23 and cannot remove only the anonymous volumes – it would delete all unused ones. Choose “All unused” if that is what you want."));
         }
 
         return await EngineService.UseAsync(client => client.PruneVolumesAsync(allUnused, cancellationToken), cancellationToken);
@@ -125,12 +125,12 @@ public static partial class VolumeService
 
             if (key.Length == 0 || key.Any(char.IsWhiteSpace))
             {
-                throw new BusinessException("Ein Schlüssel darf nicht leer sein und keine Leerzeichen enthalten.", field);
+                throw new BusinessException(T("Ein Schlüssel darf nicht leer sein und keine Leerzeichen enthalten.", "A key must not be empty and must not contain spaces."), field);
             }
 
             if (!pairs.TryAdd(key, row.Value.Trim()))
             {
-                throw new BusinessException($"„{key}“ steht zweimal da.", field);
+                throw new BusinessException(F("„{0}“ steht zweimal da.", "“{0}” appears twice.", key), field);
             }
         }
 

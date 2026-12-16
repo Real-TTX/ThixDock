@@ -33,7 +33,7 @@ public static class MatDockService
 
     /// <summary>The address of MatDock from a form, cleaned, or a BusinessException at the field.</summary>
     public static string CheckAddress(string? address) =>
-        Normalize(address) ?? throw new BusinessException("Gib die Adresse von MatDock an, z. B. https://dock.example.com.", nameof(ConnectionInput.Host));
+        Normalize(address) ?? throw new BusinessException(T("Gib die Adresse von MatDock an, z. B. https://dock.example.com.", "Enter the address of MatDock, e.g. https://dock.example.com."), nameof(ConnectionInput.Host));
 
     /// <summary>Plain http: the key and the Docker API go unencrypted through the network.</summary>
     public static bool IsUnencrypted(string? address) => Normalize(address)?.StartsWith("http:", StringComparison.Ordinal) == true;
@@ -59,12 +59,12 @@ public static class MatDockService
         }
         catch (MatDockApiException exception) when (exception.Status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
         {
-            throw new BusinessException("Dieser MatDock kennt die Anmeldung von ThixDock noch nicht – er braucht ein Update.", nameof(ConnectionInput.Host));
+            throw new BusinessException(T("Dieser MatDock kennt die Anmeldung von ThixDock noch nicht – er braucht ein Update.", "This MatDock does not know ThixDock's sign-in yet – it needs an update."), nameof(ConnectionInput.Host));
         }
         catch (MatDockApiException exception)
         {
             Log.Warning($"MatDock {url}: {exception.Message}");
-            throw new BusinessException($"MatDock hat die Anmeldung abgelehnt (HTTP {(int)exception.Status}).", nameof(ConnectionInput.Host));
+            throw new BusinessException(F("MatDock hat die Anmeldung abgelehnt (HTTP {0}).", "MatDock refused the sign-in (HTTP {0}).", (int)exception.Status), nameof(ConnectionInput.Host));
         }
         catch (Exception exception) when (IsUnreachable(exception, cancellationToken))
         {
@@ -98,9 +98,9 @@ public static class MatDockService
             {
                 throw new BusinessException(exception.Error switch
                 {
-                    "access_denied" => "Die Anmeldung wurde in MatDock abgelehnt.",
-                    "expired_token" => "Die Anmeldung ist abgelaufen. Bitte noch einmal.",
-                    _ => "Die Anmeldung wurde abgelehnt oder ist abgelaufen. Bitte noch einmal.",
+                    "access_denied" => T("Die Anmeldung wurde in MatDock abgelehnt.", "The sign-in was refused in MatDock."),
+                    "expired_token" => T("Die Anmeldung ist abgelaufen. Bitte noch einmal.", "The sign-in has expired. Please try again."),
+                    _ => T("Die Anmeldung wurde abgelehnt oder ist abgelaufen. Bitte noch einmal.", "The sign-in was refused or has expired. Please try again."),
                 }, SignInField);
             }
             catch (Exception exception) when (IsUnreachable(exception, cancellationToken))
@@ -109,7 +109,7 @@ public static class MatDockService
             }
         }
 
-        throw new BusinessException("Die Anmeldung ist abgelaufen. Bitte noch einmal.", SignInField);
+        throw new BusinessException(T("Die Anmeldung ist abgelaufen. Bitte noch einmal.", "The sign-in has expired. Please try again."), SignInField);
     }
 
     /// <summary>Tests ask without the pause of MatDock's interval.</summary>
@@ -133,24 +133,24 @@ public static class MatDockService
         catch (MatDockApiException exception) when (exception.Status == HttpStatusCode.Unauthorized)
         {
             SecretService.Forget(SecretKey(url));
-            throw new BusinessException("MatDock kennt diesen Computer nicht mehr (in MatDock getrennt oder abgelaufen). Bitte neu anmelden.", SignInField);
+            throw new BusinessException(T("MatDock kennt diesen Computer nicht mehr (in MatDock getrennt oder abgelaufen). Bitte neu anmelden.", "MatDock no longer knows this computer (disconnected in MatDock or expired). Please sign in again."), SignInField);
         }
         catch (MatDockApiException exception) when (exception.Status == HttpStatusCode.Forbidden)
         {
-            throw new BusinessException("Nur Administratoren von MatDock können ThixDock mit den Umgebungen verbinden.", SignInField);
+            throw new BusinessException(T("Nur Administratoren von MatDock können ThixDock mit den Umgebungen verbinden.", "Only administrators of MatDock can connect ThixDock to the environments."), SignInField);
         }
         catch (MatDockApiException exception) when (exception.Status is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed)
         {
-            throw new BusinessException("Dieser MatDock kennt ThixDock noch nicht – er braucht ein Update.", nameof(ConnectionInput.Host));
+            throw new BusinessException(T("Dieser MatDock kennt ThixDock noch nicht – er braucht ein Update.", "This MatDock does not know ThixDock yet – it needs an update."), nameof(ConnectionInput.Host));
         }
         catch (MatDockApiException exception)
         {
             Log.Warning($"MatDock {url}: {exception.Message}");
-            throw new BusinessException($"MatDock nennt die Umgebungen nicht (HTTP {(int)exception.Status}).", SignInField);
+            throw new BusinessException(F("MatDock nennt die Umgebungen nicht (HTTP {0}).", "MatDock does not name the environments (HTTP {0}).", (int)exception.Status), SignInField);
         }
         catch (JsonException)
         {
-            throw new BusinessException($"Unter {url} antwortet kein MatDock.", nameof(ConnectionInput.Host));
+            throw new BusinessException(F("Unter {0} antwortet kein MatDock.", "No MatDock answers at {0}.", url), nameof(ConnectionInput.Host));
         }
         catch (Exception exception) when (IsUnreachable(exception, cancellationToken))
         {
@@ -189,7 +189,7 @@ public static class MatDockService
     /// <summary>The disconnect of the last <see cref="ForgetIfUnused"/> (tests wait for it).</summary>
     internal static Task LastRevoke { get; private set; } = Task.CompletedTask;
 
-    private const string SignInFirst = "Melde diesen Computer bei MatDock an: „Im Browser anmelden“.";
+    private static string SignInFirst => T("Melde diesen Computer bei MatDock an: „Im Browser anmelden“.", "Sign in this computer to MatDock: “Sign in in the browser”.");
 
     private static string SecretKey(string normalizedAddress) => "matdock:" + normalizedAddress;
 
@@ -197,5 +197,5 @@ public static class MatDockService
         exception is HttpRequestException || (exception is OperationCanceledException && !cancellationToken.IsCancellationRequested);
 
     private static string Unreachable(string url, Exception exception) =>
-        exception is OperationCanceledException ? $"MatDock unter {url} antwortet nicht." : $"MatDock unter {url} ist nicht erreichbar: {exception.Message}";
+        exception is OperationCanceledException ? F("MatDock unter {0} antwortet nicht.", "MatDock at {0} does not respond.", url) : F("MatDock unter {0} ist nicht erreichbar: {1}", "MatDock at {0} cannot be reached: {1}", url, exception.Message);
 }

@@ -34,9 +34,9 @@ public sealed class ImageDetailView : UserControl
     private readonly Border _environmentSection;
     private readonly DataTable _layers;
     private readonly LogView _inspect = new("Inspect");
-    private readonly Button _runButton = PageLayout.Primary("play", "Ausführen");
-    private readonly Button _tagButton = PageLayout.Button("tag", "Taggen …");
-    private readonly Button _pushButton = PageLayout.Button("upload", "Hochladen");
+    private readonly Button _runButton = PageLayout.Primary("play", T("Ausführen", "Run"));
+    private readonly Button _tagButton = PageLayout.Button("tag", T("Taggen …", "Tag …"));
+    private readonly Button _pushButton = PageLayout.Button("upload", T("Hochladen", "Push"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private ImageDetails? _details;
     private string? _id;
@@ -48,18 +48,18 @@ public sealed class ImageDetailView : UserControl
         this.Use(BackgroundProperty, "Mat.Surface");
         _layers = new DataTable(
         [
-            new TableColumn("Befehl", new GridLength(1, GridUnitType.Star), row => row is ImageLayer layer ? DataTable.Text(CommandOf(layer), mono: true) : new Panel()),
-            new TableColumn("Größe", new GridLength(110), row => row is ImageLayer layer ? DataTable.Text(layer.Size > 0 ? Ui.FormatSize(layer.Size) : "–", muted: layer.Size == 0) : new Panel()),
-            new TableColumn("Erstellt", new GridLength(140), row => row is ImageLayer layer ? DataTable.Text(Texts.Ago(layer.Created), muted: true) : new Panel()),
-        ], "Schichten")
+            new TableColumn(T("Befehl", "Command"), new GridLength(1, GridUnitType.Star), row => row is ImageLayer layer ? DataTable.Text(CommandOf(layer), mono: true) : new Panel()),
+            new TableColumn(T("Größe", "Size"), new GridLength(110), row => row is ImageLayer layer ? DataTable.Text(layer.Size > 0 ? Ui.FormatSize(layer.Size) : "–", muted: layer.Size == 0) : new Panel()),
+            new TableColumn(T("Erstellt", "Created"), new GridLength(140), row => row is ImageLayer layer ? DataTable.Text(Texts.Ago(layer.Created), muted: true) : new Panel()),
+        ], T("Schichten", "Layers"))
         {
-            EmptyText = "Keine Schichten bekannt.",
+            EmptyText = T("Keine Schichten bekannt.", "No layers known."),
         };
         _layers.Margin = new Thickness(0, 12, 0, 0);
         _layers.List.SelectionMode = SelectionMode.Single;
 
-        _environmentSection = Section("Umgebungsvariablen", "list", _environment);
-        _overviewTab = PageLayout.Tab("Übersicht", new StackPanel
+        _environmentSection = Section(T("Umgebungsvariablen", "Environment variables"), "list", _environment);
+        _overviewTab = PageLayout.Tab(T("Übersicht", "Overview"), new StackPanel
         {
             MaxWidth = 900,
             HorizontalAlignment = HorizontalAlignment.Left,
@@ -67,7 +67,7 @@ public sealed class ImageDetailView : UserControl
             Spacing = 14,
             Children = { _facts, _environmentSection },
         });
-        _layersTab = PageLayout.Tab("Schichten", _layers, scroll: false);
+        _layersTab = PageLayout.Tab(T("Schichten", "Layers"), _layers, scroll: false);
         _inspectTab = PageLayout.Tab("Inspect", _inspect.With(view => view.Margin = new Thickness(0, 12, 0, 0)), scroll: false);
         _tabs.ItemsSource = new[] { _overviewTab, _layersTab, _inspectTab };
 
@@ -192,30 +192,30 @@ public sealed class ImageDetailView : UserControl
 
         _reference ??= info.IsDangling ? null : info.Tags[0];
         _title.Text = _reference ?? $"<none> · {info.ShortId}";
-        _subtitle.Text = $"ID {info.ShortId} · {Ui.FormatSize(info.Size)} · erstellt {Texts.Ago(info.Created)}";
+        _subtitle.Text = F("ID {0} · {1} · erstellt {2}", "ID {0} · {1} · created {2}", info.ShortId, Ui.FormatSize(info.Size), Texts.Ago(info.Created));
         _use.Content = _uses > 0 ? ImagesPage.UseCell(info with { Containers = _uses }) : null;
 
         var facts = new List<MatFact>
         {
             new("ID", info.Id, IsMono: true),
-            new("Tags", info.IsDangling ? "Ohne Tag" : string.Join(", ", info.Tags)),
-            new("Größe", Ui.FormatSize(info.Size)),
-            new("Erstellt", Ui.FormatDateTime(info.Created)),
+            new("Tags", info.IsDangling ? T("Ohne Tag", "Without a tag") : string.Join(", ", info.Tags)),
+            new(T("Größe", "Size"), Ui.FormatSize(info.Size)),
+            new(T("Erstellt", "Created"), Ui.FormatDateTime(info.Created)),
         };
         if (details.Architecture.Length > 0 || details.Os.Length > 0)
         {
-            facts.Add(new MatFact("Architektur/OS", string.Join("/", new[] { details.Os, details.Architecture }.Where(part => part.Length > 0))));
+            facts.Add(new MatFact(T("Architektur/OS", "Architecture/OS"), string.Join("/", new[] { details.Os, details.Architecture }.Where(part => part.Length > 0))));
         }
 
         if (details.Author.Length > 0)
         {
-            facts.Add(new MatFact("Autor", details.Author));
+            facts.Add(new MatFact(T("Autor", "Author"), details.Author));
         }
 
-        facts.Add(new MatFact("Befehl", details.Command.Length > 0 ? details.Command : "–", IsMono: true));
-        AddIfSet(facts, "Einstiegspunkt", details.Entrypoint, mono: true);
-        AddIfSet(facts, "Arbeitsverzeichnis", details.WorkingDirectory, mono: true);
-        AddIfSet(facts, "Benutzer", details.User);
+        facts.Add(new MatFact(T("Befehl", "Command"), details.Command.Length > 0 ? details.Command : "–", IsMono: true));
+        AddIfSet(facts, T("Einstiegspunkt", "Entrypoint"), details.Entrypoint, mono: true);
+        AddIfSet(facts, T("Arbeitsverzeichnis", "Working directory"), details.WorkingDirectory, mono: true);
+        AddIfSet(facts, T("Benutzer", "User"), details.User);
         AddIfSet(facts, "Ports", string.Join(", ", details.ExposedPorts), mono: true);
         AddIfSet(facts, "Volumes", string.Join(", ", details.Volumes), mono: true);
         _facts.Facts = facts;
@@ -291,11 +291,11 @@ public sealed class ImageDetailView : UserControl
         var info = details.Info;
         var name = _reference ?? info.ShortId;
         var tags = info.Tags.Where(tag => tag != "<none>:<none>").ToList();
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Image löschen?",
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Image löschen?", "Delete image?"),
                 tags.Count > 1
-                    ? $"Das Image „{name}“ wird gelöscht – mit allen {tags.Count} Tags ({string.Join(", ", tags)})."
-                    : $"Das Image „{name}“ wird gelöscht. Es lässt sich wieder ziehen oder bauen.",
-                "Löschen", isDestructive: true))
+                    ? F("Das Image „{0}“ wird gelöscht – mit allen {1} Tags ({2}).", "The image “{0}” will be deleted – with all {1} tags ({2}).", name, tags.Count, string.Join(", ", tags))
+                    : F("Das Image „{0}“ wird gelöscht. Es lässt sich wieder ziehen oder bauen.", "The image “{0}” will be deleted. It can be pulled or built again.", name),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -303,9 +303,11 @@ public sealed class ImageDetailView : UserControl
         var force = false;
         if (_uses > 0)
         {
-            if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Image wird verwendet",
-                    $"{Texts.Count(_uses, "Container verwendet", "Container verwenden")} „{name}“. „Erzwingen“ löscht es trotzdem – gestoppte Container behalten es bis zum Löschen, " +
-                    "laufende verhindern es weiterhin.", "Erzwingen", isDestructive: true))
+            if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Image wird verwendet", "Image is in use"),
+                    F("{0} „{1}“. „Erzwingen“ löscht es trotzdem – gestoppte Container behalten es bis zum Löschen, laufende verhindern es weiterhin.",
+                        "{0} “{1}”. “Force” deletes it anyway – stopped containers keep it until they are deleted, running ones still prevent it.",
+                        Texts.Count(_uses, T("Container verwendet", "container uses"), T("Container verwenden", "containers use")), name),
+                    T("Erzwingen", "Force"), isDestructive: true))
             {
                 return;
             }

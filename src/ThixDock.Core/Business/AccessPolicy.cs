@@ -50,7 +50,7 @@ public static class AccessPolicy
     {
         if (IsConfigurationLocked)
         {
-            throw new BusinessException("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).");
+            throw new BusinessException(T("Die Einstellungen wurden von einem Administrator gesperrt (Richtlinie LockConfiguration).", "The settings have been locked by an administrator (policy LockConfiguration)."));
         }
     }
 
@@ -58,7 +58,7 @@ public static class AccessPolicy
     {
         if (IsCloudDisabled)
         {
-            throw new BusinessException("Die Cloud-Synchronisierung wurde von einem Administrator deaktiviert (Richtlinie DisableCloud).");
+            throw new BusinessException(T("Die Cloud-Synchronisierung wurde von einem Administrator deaktiviert (Richtlinie DisableCloud).", "Cloud sync has been turned off by an administrator (policy DisableCloud)."));
         }
     }
 
@@ -66,7 +66,7 @@ public static class AccessPolicy
     {
         if (AreUpdatesDisabled)
         {
-            throw new BusinessException("Updates wurden von einem Administrator deaktiviert (Richtlinie DisableUpdates).");
+            throw new BusinessException(T("Updates wurden von einem Administrator deaktiviert (Richtlinie DisableUpdates).", "Updates have been turned off by an administrator (policy DisableUpdates)."));
         }
     }
 
@@ -74,7 +74,7 @@ public static class AccessPolicy
     {
         if (AreRemoteEnginesDisabled)
         {
-            throw new BusinessException("Verbindungen zu anderen Computern wurden von einem Administrator deaktiviert (Richtlinie DisableRemoteEngines).");
+            throw new BusinessException(T("Verbindungen zu anderen Computern wurden von einem Administrator deaktiviert (Richtlinie DisableRemoteEngines).", "Connections to other computers have been turned off by an administrator (policy DisableRemoteEngines)."));
         }
     }
 
@@ -82,7 +82,7 @@ public static class AccessPolicy
     {
         if (IsEngineSetupDisabled)
         {
-            throw new BusinessException("Die ThixDock-Engine wird von einem Administrator verwaltet (Richtlinie DisableEngineSetup).");
+            throw new BusinessException(T("Die ThixDock-Engine wird von einem Administrator verwaltet (Richtlinie DisableEngineSetup).", "The ThixDock engine is managed by an administrator (policy DisableEngineSetup)."));
         }
     }
 
@@ -98,7 +98,7 @@ public static class AccessPolicy
         EnsureEngineSetupAllowed();
         if (AreEnginesReadOnly)
         {
-            throw new BusinessException("Änderungen an Engines wurden von einem Administrator gesperrt (Richtlinie ReadOnlyEngines): die ThixDock-Engine wird nicht gestartet oder gestoppt.");
+            throw new BusinessException(T("Änderungen an Engines wurden von einem Administrator gesperrt (Richtlinie ReadOnlyEngines): die ThixDock-Engine wird nicht gestartet oder gestoppt.", "Changes to engines have been locked by an administrator (policy ReadOnlyEngines): the ThixDock engine is not started or stopped."));
         }
     }
 

@@ -49,22 +49,22 @@ public sealed class ContainerDetailView : UserControl
     private readonly StackPanel _environment = new() { Spacing = 2 };
     private readonly LogPanel _logPanel = new("Logs");
     private readonly LineChart _cpu = new() { Label = "CPU", ColorIndex = 0, Minimum = 100 };
-    private readonly LineChart _memory = new() { Label = "Arbeitsspeicher", ColorIndex = 6 };
-    private readonly LineChart _network = new() { Label = "Netzwerk (empfangen + gesendet pro Sekunde)", ColorIndex = 2 };
-    private readonly LineChart _disk = new() { Label = "Festplatte (gelesen + geschrieben pro Sekunde)", ColorIndex = 1 };
+    private readonly LineChart _memory = new() { Label = T("Arbeitsspeicher", "Memory"), ColorIndex = 6 };
+    private readonly LineChart _network = new() { Label = T("Netzwerk (empfangen + gesendet pro Sekunde)", "Network (received + sent per second)"), ColorIndex = 2 };
+    private readonly LineChart _disk = new() { Label = T("Festplatte (gelesen + geschrieben pro Sekunde)", "Disk (read + written per second)"), ColorIndex = 1 };
     private readonly TextBlock _statsNote = new() { TextWrapping = TextWrapping.Wrap };
     private readonly TerminalView _terminal = new() { MinHeight = 320 };
-    private readonly TextBox _terminalCommand = new() { Watermark = "Shell (bash oder sh)", Width = 260 };
-    private readonly Button _connectButton = PageLayout.Primary("terminal", "Verbinden");
-    private readonly Button _disconnectButton = PageLayout.Button("x", "Trennen");
+    private readonly TextBox _terminalCommand = new() { Watermark = T("Shell (bash oder sh)", "Shell (bash or sh)"), Width = 260 };
+    private readonly Button _connectButton = PageLayout.Primary("terminal", T("Verbinden", "Connect"));
+    private readonly Button _disconnectButton = PageLayout.Button("x", T("Trennen", "Disconnect"));
     private readonly LogView _inspect = new("Inspect");
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
-    private readonly Button _startStopButton = PageLayout.Button("play", "Starten");
-    private readonly Button _killButton = PageLayout.Button("power", "Beenden erzwingen");
-    private readonly Button _restartButton = PageLayout.Button("refresh", "Neu starten");
-    private readonly Button _pauseButton = PageLayout.Button("pause", "Pausieren");
-    private readonly Button _duplicateButton = PageLayout.Button("copy", "Duplizieren");
-    private readonly Button _templateButton = PageLayout.Button("template", "Als Vorlage speichern");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
+    private readonly Button _startStopButton = PageLayout.Button("play", T("Starten", "Start"));
+    private readonly Button _killButton = PageLayout.Button("power", T("Beenden erzwingen", "Kill"));
+    private readonly Button _restartButton = PageLayout.Button("refresh", T("Neu starten", "Restart"));
+    private readonly Button _pauseButton = PageLayout.Button("pause", T("Pausieren", "Pause"));
+    private readonly Button _duplicateButton = PageLayout.Button("copy", T("Duplizieren", "Duplicate"));
+    private readonly Button _templateButton = PageLayout.Button("template", T("Als Vorlage speichern", "Save as template"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private ContainerDetails? _details;
     private Dictionary<ContainerMount, string> _hostPaths = [];
@@ -79,12 +79,12 @@ public sealed class ContainerDetailView : UserControl
     {
         this.Use(BackgroundProperty, "Mat.Surface");
         AutomationProperties.SetName(_name, "Name");
-        _overviewTab = PageLayout.Tab("Übersicht", BuildOverview());
+        _overviewTab = PageLayout.Tab(T("Übersicht", "Overview"), BuildOverview());
         _logPanel.TimesChanged += (_, _) => StartStreams();
         _logsTab = PageLayout.Tab("Logs", _logPanel, scroll: false);
-        _statsTab = PageLayout.Tab("Statistik", BuildStats());
+        _statsTab = PageLayout.Tab(T("Statistik", "Stats"), BuildStats());
         _terminalTab = PageLayout.Tab("Terminal", BuildTerminal(), scroll: false);
-        _filesTab = PageLayout.Tab("Dateien", _files, scroll: false);
+        _filesTab = PageLayout.Tab(T("Dateien", "Files"), _files, scroll: false);
         _inspectTab = PageLayout.Tab("Inspect", _inspect.With(view => view.Margin = new Thickness(0, 12, 0, 0)), scroll: false);
         _tabs.ItemsSource = new[] { _overviewTab, _logsTab, _statsTab, _terminalTab, _filesTab, _inspectTab };
         _tabs.SelectionChanged += (_, e) =>
@@ -107,19 +107,19 @@ public sealed class ContainerDetailView : UserControl
             if (_details?.Info is { } info)
             {
                 var stoppable = IsStoppable(info);
-                await ActAsync(stoppable ? ids => ContainerService.StopAsync(ids) : ids => ContainerService.StartAsync(ids), stoppable ? "gestoppt" : "gestartet");
+                await ActAsync(stoppable ? ids => ContainerService.StopAsync(ids) : ids => ContainerService.StartAsync(ids), stoppable ? T("gestoppt", "stopped") : T("gestartet", "started"));
             }
         };
-        _restartButton.Click += async (_, _) => await ActAsync(ids => ContainerService.RestartAsync(ids), "neu gestartet");
+        _restartButton.Click += async (_, _) => await ActAsync(ids => ContainerService.RestartAsync(ids), T("neu gestartet", "restarted"));
         _pauseButton.Click += async (_, _) =>
         {
             if (_details?.Info.State == ContainerState.Paused)
             {
-                await ActAsync(ids => ContainerService.UnpauseAsync(ids), "fortgesetzt");
+                await ActAsync(ids => ContainerService.UnpauseAsync(ids), T("fortgesetzt", "resumed"));
             }
             else
             {
-                await ActAsync(ids => ContainerService.PauseAsync(ids), "pausiert");
+                await ActAsync(ids => ContainerService.PauseAsync(ids), T("pausiert", "paused"));
             }
         };
         _duplicateButton.Click += (_, _) =>
@@ -308,7 +308,7 @@ public sealed class ContainerDetailView : UserControl
     {
         var info = details.Info;
         _title.Text = info.Name;
-        _subtitle.Text = info.Stack.Length > 0 ? $"{info.Image} · Stack {info.Stack}, Dienst {info.Service}" : info.Image;
+        _subtitle.Text = info.Stack.Length > 0 ? F("{0} · Stack {1}, Dienst {2}", "{0} · stack {1}, service {2}", info.Image, info.Stack, info.Service) : info.Image;
         var (word, token) = StatePill.Words(info);
         _state.Show(word, token);
         if (!_name.IsFocused)
@@ -321,35 +321,35 @@ public sealed class ContainerDetailView : UserControl
             new("ID", info.ShortId, IsMono: true),
             new("Image", info.Image),
             new("Status", info.Status),
-            new("Erstellt", Ui.FormatDateTime(info.Created)),
+            new(T("Erstellt", "Created"), Ui.FormatDateTime(info.Created)),
         };
         if (details.StartedAt is { } started)
         {
-            facts.Add(new MatFact(info.IsRunning ? "Läuft seit" : "Zuletzt gestartet", Ui.FormatDateTime(started)));
+            facts.Add(new MatFact(info.IsRunning ? T("Läuft seit", "Running since") : T("Zuletzt gestartet", "Last started"), Ui.FormatDateTime(started)));
         }
 
         if (!info.IsRunning && details.FinishedAt is { } finished)
         {
-            facts.Add(new MatFact("Beendet", $"{Ui.FormatDateTime(finished)} (Code {details.ExitCode}{(details.OomKilled ? ", Speicher voll" : "")})"));
+            facts.Add(new MatFact(T("Beendet", "Ended"), F("{0} (Code {1}{2})", "{0} (code {1}{2})", Ui.FormatDateTime(finished), details.ExitCode, details.OomKilled ? T(", Speicher voll", ", out of memory") : "")));
         }
 
         if (details.Error.Length > 0)
         {
-            facts.Add(new MatFact("Fehler", details.Error));
+            facts.Add(new MatFact(T("Fehler", "Error"), details.Error));
         }
 
-        facts.Add(new MatFact("Befehl", info.Command.Length > 0 ? info.Command : "–", IsMono: true));
+        facts.Add(new MatFact(T("Befehl", "Command"), info.Command.Length > 0 ? info.Command : "–", IsMono: true));
         if (details.Entrypoint.Length > 0)
         {
-            facts.Add(new MatFact("Einstiegspunkt", details.Entrypoint, IsMono: true));
+            facts.Add(new MatFact(T("Einstiegspunkt", "Entrypoint"), details.Entrypoint, IsMono: true));
         }
 
-        facts.Add(new MatFact("Neu starten", Texts.RestartOf(details.Restart) + (details.RestartCount > 0 ? $" ({details.RestartCount}× bisher)" : "")));
+        facts.Add(new MatFact(T("Neu starten", "Restart"), Texts.RestartOf(details.Restart) + (details.RestartCount > 0 ? F(" ({0}× bisher)", " ({0}× so far)", details.RestartCount) : "")));
         if (details.MemoryLimit > 0 || details.Cpus > 0)
         {
-            facts.Add(new MatFact("Grenzen", string.Join(" · ", new[]
+            facts.Add(new MatFact(T("Grenzen", "Limits"), string.Join(" · ", new[]
             {
-                details.MemoryLimit > 0 ? $"{Ui.FormatSize(details.MemoryLimit)} Speicher" : "",
+                details.MemoryLimit > 0 ? F("{0} Speicher", "{0} memory", Ui.FormatSize(details.MemoryLimit)) : "",
                 details.Cpus > 0 ? $"{details.Cpus:0.##} CPUs" : "",
             }.Where(part => part.Length > 0))));
         }
@@ -361,7 +361,7 @@ public sealed class ContainerDetailView : UserControl
         foreach (var port in info.Ports)
         {
             var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            line.Children.Add(new TextBlock { Text = port.HostPort > 0 ? $"{(port.HostIp is "" or "0.0.0.0" or "::" ? "" : port.HostIp + ":")}{port.HostPort} → {port.ContainerPort}/{port.Protocol}" : $"{port.ContainerPort}/{port.Protocol} (nicht veröffentlicht)", FontFamily = MatTheme.MonoFont(), VerticalAlignment = VerticalAlignment.Center });
+            line.Children.Add(new TextBlock { Text = port.HostPort > 0 ? $"{(port.HostIp is "" or "0.0.0.0" or "::" ? "" : port.HostIp + ":")}{port.HostPort} → {port.ContainerPort}/{port.Protocol}" : F("{0}/{1} (nicht veröffentlicht)", "{0}/{1} (not published)", port.ContainerPort, port.Protocol), FontFamily = MatTheme.MonoFont(), VerticalAlignment = VerticalAlignment.Center });
             if (port.Address(host) is { } address && info.IsRunning)
             {
                 var open = new Button { Content = new IconLabel { Icon = "external", Text = address } }.Themed("MatButton.Link");
@@ -374,7 +374,7 @@ public sealed class ContainerDetailView : UserControl
 
         if (info.Ports.Count == 0)
         {
-            _ports.Children.Add(new TextBlock { Text = "Keine Ports veröffentlicht." }.Themed("MatText.Muted"));
+            _ports.Children.Add(new TextBlock { Text = T("Keine Ports veröffentlicht.", "No ports published.") }.Themed("MatText.Muted"));
         }
 
         _networks.Children.Clear();
@@ -394,8 +394,8 @@ public sealed class ContainerDetailView : UserControl
         _inspect.SetText(details.Json);
         var canChange = AccessGuard.CanChange;
         var stoppable = IsStoppable(info);
-        _startStopButton.Content = new IconLabel { Icon = stoppable ? "stop" : "play", Text = stoppable ? "Stoppen" : "Starten" };
-        _pauseButton.Content = new IconLabel { Icon = info.State == ContainerState.Paused ? "play" : "pause", Text = info.State == ContainerState.Paused ? "Fortsetzen" : "Pausieren" };
+        _startStopButton.Content = new IconLabel { Icon = stoppable ? "stop" : "play", Text = stoppable ? T("Stoppen", "Stop") : T("Starten", "Start") };
+        _pauseButton.Content = new IconLabel { Icon = info.State == ContainerState.Paused ? "play" : "pause", Text = info.State == ContainerState.Paused ? T("Fortsetzen", "Resume") : T("Pausieren", "Pause") };
         _saveButton.IsEnabled = _startStopButton.IsEnabled = _restartButton.IsEnabled = _deleteButton.IsEnabled = canChange;
         _killButton.IsEnabled = canChange && info.IsRunning;
         _pauseButton.IsEnabled = canChange && info.State is ContainerState.Running or ContainerState.Paused;
@@ -405,7 +405,7 @@ public sealed class ContainerDetailView : UserControl
 
     private Control BuildOverview()
     {
-        var nameField = FormFields.Field("Name", _name, nameof(RunSpec.Name), "Ein neuer Name wird mit „Speichern“ übernommen.");
+        var nameField = FormFields.Field("Name", _name, nameof(RunSpec.Name), T("Ein neuer Name wird mit „Speichern“ übernommen.", "A new name takes effect with “Save”."));
         return new StackPanel
         {
             MaxWidth = 900,
@@ -417,9 +417,9 @@ public sealed class ContainerDetailView : UserControl
                 new StackPanel { MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left, Children = { nameField } },
                 _facts,
                 Section("Ports", "external", _ports),
-                Section("Netzwerke", "network", _networks),
+                Section(T("Netzwerke", "Networks"), "network", _networks),
                 Section("Volumes", "hard-drive", _mounts),
-                Section("Umgebungsvariablen", "list", _environment),
+                Section(T("Umgebungsvariablen", "Environment variables"), "list", _environment),
             },
         };
     }
@@ -435,7 +435,7 @@ public sealed class ContainerDetailView : UserControl
 
         if (details.Mounts.Count == 0)
         {
-            _mounts.Children.Add(new TextBlock { Text = "Keine Volumes." }.Themed("MatText.Muted"));
+            _mounts.Children.Add(new TextBlock { Text = T("Keine Volumes.", "No volumes.") }.Themed("MatText.Muted"));
         }
     }
 
@@ -446,19 +446,19 @@ public sealed class ContainerDetailView : UserControl
     private Control MountLine(ContainerMount mount, string? hostPath)
     {
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        var target = new TextBlock { Text = $"→ {mount.Destination}{(mount.ReadOnly ? " (nur lesen)" : "")}", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
+        var target = new TextBlock { Text = $"→ {mount.Destination}{(mount.ReadOnly ? T(" (nur lesen)", " (read only)") : "")}", VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap };
         if (mount.Type == "volume" && mount.Name.Length > 0)
         {
             var volume = new Button { Content = new IconLabel { Icon = "hard-drive", Text = $"Volume {VolumesPage.Short(mount.Name)}" }, Padding = new Thickness(0) }.Themed("MatButton.Link");
-            AutomationProperties.SetName(volume, $"Volume {mount.Name} öffnen");
+            AutomationProperties.SetName(volume, F("Volume {0} öffnen", "Open volume {0}", mount.Name));
             volume.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowVolumes(mount.Name);
             line.Children.Add(volume);
         }
         else if (hostPath is not null)
         {
             var folder = new Button { Content = new IconLabel { Icon = "folder-open", Text = hostPath }, Padding = new Thickness(0) }.Themed("MatButton.Link");
-            ToolTip.SetTip(folder, OperatingSystem.IsMacOS() ? "Im Finder zeigen" : "Im Explorer öffnen");
-            AutomationProperties.SetName(folder, $"Ordner {hostPath} öffnen");
+            ToolTip.SetTip(folder, OperatingSystem.IsMacOS() ? T("Im Finder zeigen", "Show in Finder") : T("Im Explorer öffnen", "Open in Explorer"));
+            AutomationProperties.SetName(folder, F("Ordner {0} öffnen", "Open folder {0}", hostPath));
             folder.Click += async (_, _) =>
             {
                 try
@@ -495,7 +495,7 @@ public sealed class ContainerDetailView : UserControl
         _memory.Format = value => Ui.FormatSize((long)value);
         _network.Format = value => Ui.FormatSize((long)value) + "/s";
         _disk.Format = value => Ui.FormatSize((long)value) + "/s";
-        _cpu.Format = value => value.ToString("0.0", System.Globalization.CultureInfo.GetCultureInfo("de-DE")) + " %";
+        _cpu.Format = value => value.ToString("0.0", MatLanguage.Culture) + " %";
         var grid = new TilePanel { MinTileWidth = 380, Spacing = 14 };
         foreach (var chart in new[] { _cpu, _memory, _network, _disk })
         {
@@ -507,7 +507,7 @@ public sealed class ContainerDetailView : UserControl
 
     private Control BuildTerminal()
     {
-        AutomationProperties.SetName(_terminalCommand, "Befehl");
+        AutomationProperties.SetName(_terminalCommand, T("Befehl", "Command"));
         _terminalCommand.KeyDown += async (_, e) =>
         {
             if (e.Key == Avalonia.Input.Key.Enter)
@@ -566,7 +566,9 @@ public sealed class ContainerDetailView : UserControl
             }
 
             _lastStats = null;
-            _statsNote.Text = details.Info.IsRunning ? "Werte der letzten Minute, jede Sekunde neu." : "Der Container läuft nicht – Statistiken gibt es nur von laufenden Containern.";
+            _statsNote.Text = details.Info.IsRunning
+                ? T("Werte der letzten Minute, jede Sekunde neu.", "Values of the last minute, new every second.")
+                : T("Der Container läuft nicht – Statistiken gibt es nur von laufenden Containern.", "The container is not running – there are stats only for running containers.");
             if (details.Info.IsRunning)
             {
                 _ = StreamStatsAsync(id, stream.Token);
@@ -658,8 +660,9 @@ public sealed class ContainerDetailView : UserControl
         }
 
         _lastStats = stats;
-        _statsNote.Text = $"{stats.Processes} Prozesse · {Ui.FormatSize(stats.MemoryUsage)} von {Ui.FormatSize(stats.MemoryLimit)} Speicher ({stats.MemoryPercent:0.#} %) · " +
-                          $"Netzwerk gesamt ↓ {Ui.FormatSize(stats.NetworkReceived)} ↑ {Ui.FormatSize(stats.NetworkSent)}";
+        _statsNote.Text = F("{0} Prozesse · {1} von {2} Speicher ({3:0.#} %) · Netzwerk gesamt ↓ {4} ↑ {5}",
+            "{0} processes · {1} of {2} memory ({3:0.#} %) · network total ↓ {4} ↑ {5}",
+            stats.Processes, Ui.FormatSize(stats.MemoryUsage), Ui.FormatSize(stats.MemoryLimit), stats.MemoryPercent, Ui.FormatSize(stats.NetworkReceived), Ui.FormatSize(stats.NetworkSent));
     }
 
     /// <summary>
@@ -734,7 +737,7 @@ public sealed class ContainerDetailView : UserControl
             if (_session == session)
             {
                 _session = null;
-                _terminal.Receive(Encoding.UTF8.GetBytes("\r\n\u001b[2m[Verbindung beendet]\u001b[0m\r\n"));
+                _terminal.Receive(Encoding.UTF8.GetBytes(T("\r\n\u001b[2m[Verbindung beendet]\u001b[0m\r\n", "\r\n\u001b[2m[Connection closed]\u001b[0m\r\n")));
                 _disconnectButton.IsEnabled = false;
                 _connectButton.IsEnabled = _details?.Info.IsRunning == true && AccessGuard.CanChange;
             }
@@ -789,14 +792,14 @@ public sealed class ContainerDetailView : UserControl
         FormErrors.ShowError(this, null, "");
         if (name == details.Info.Name)
         {
-            _message.Show("Nichts geändert.", InfoSeverity.Info);
+            _message.Show(T("Nichts geändert.", "Nothing changed."), InfoSeverity.Info);
             return;
         }
 
         try
         {
             await ContainerService.RenameAsync(details.Info.Id, name);
-            _message.Show($"Der Container heißt jetzt „{name}“.", InfoSeverity.Success);
+            _message.Show(F("Der Container heißt jetzt „{0}“.", "The container is now called “{0}”.", name), InfoSeverity.Success);
             await LoadAsync(keepTab: true);
         }
         catch (BusinessException exception)
@@ -815,7 +818,7 @@ public sealed class ContainerDetailView : UserControl
         try
         {
             await action([details.Info.Id]);
-            _message.Show($"„{details.Info.Name}“ wurde {done}.", InfoSeverity.Success);
+            _message.Show(F("„{0}“ wurde {1}.", "“{0}” was {1}.", details.Info.Name, done), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -833,12 +836,12 @@ public sealed class ContainerDetailView : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Beenden erzwingen?", ContainersPage.KillQuestion($"„{details.Info.Name}“", 1), "Beenden erzwingen", isDestructive: true, icon: "power"))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Beenden erzwingen?", "Kill?"), ContainersPage.KillQuestion(ContainersPage.Quoted(details.Info.Name), 1), T("Beenden erzwingen", "Kill"), isDestructive: true, icon: "power"))
         {
             return;
         }
 
-        await ActAsync(ids => ContainerService.KillAsync(ids), "beendet");
+        await ActAsync(ids => ContainerService.KillAsync(ids), T("beendet", "killed"));
     }
 
     private async Task DeleteAsync()
@@ -848,9 +851,10 @@ public sealed class ContainerDetailView : UserControl
             return;
         }
 
-        var (confirmed, withVolumes) = await ConfirmDialog.AskWithOptionAsync(Ui.WindowOf(this), "Container löschen?",
-            $"„{details.Info.Name}“ wird gelöscht{(details.Info.IsRunning ? " – er wird vorher gestoppt" : "")}. Volumes mit Namen bleiben erhalten, ebenso das Image.",
-            "Löschen", ContainersPage.AnonymousVolumesOption, isDestructive: true);
+        var (confirmed, withVolumes) = await ConfirmDialog.AskWithOptionAsync(Ui.WindowOf(this), T("Container löschen?", "Delete container?"),
+            F("„{0}“ wird gelöscht{1}. Volumes mit Namen bleiben erhalten, ebenso das Image.", "“{0}” will be deleted{1}. Volumes with a name are kept, and so is the image.",
+                details.Info.Name, details.Info.IsRunning ? T(" – er wird vorher gestoppt", " – it is stopped first") : ""),
+            T("Löschen", "Delete"), ContainersPage.AnonymousVolumesOption, isDestructive: true);
         if (!confirmed)
         {
             return;

@@ -15,9 +15,9 @@ public static class SampleData
     internal static List<EngineTarget> FoundLocalEngines() => OperatingSystem.IsWindows()
         ?
         [
-            new("local:npipe:////./pipe/dockerDesktopLinuxEngine", "Docker Desktop", "Docker Desktop auf diesem PC", EngineSource.Local,
+            new("local:npipe:////./pipe/dockerDesktopLinuxEngine", "Docker Desktop", T("Docker Desktop auf diesem PC", "Docker Desktop on this PC"), EngineSource.Local,
                 new DockerEndpoint(EndpointKind.NamedPipe, "dockerDesktopLinuxEngine")),
-            new("local:npipe:////./pipe/podman-machine-default", "Podman", "Named Pipe podman-machine-default auf diesem PC", EngineSource.Local,
+            new("local:npipe:////./pipe/podman-machine-default", "Podman", T("Named Pipe podman-machine-default auf diesem PC", "Named pipe podman-machine-default on this PC"), EngineSource.Local,
                 new DockerEndpoint(EndpointKind.NamedPipe, "podman-machine-default")),
         ]
         :

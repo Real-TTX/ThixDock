@@ -16,13 +16,17 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class PullForm : UserControl
 {
-    private readonly TextBlock _title = new() { Text = "Image ziehen" };
-    private readonly TextBlock _subtitle = new() { Text = "Lädt ein Image aus dem Docker Hub oder einer anderen Registry auf die Engine. Für eine private Registry gilt ihr Konto unter Registries." };
+    private readonly TextBlock _title = new() { Text = T("Image ziehen", "Pull an image") };
+    private readonly TextBlock _subtitle = new()
+    {
+        Text = T("Lädt ein Image aus dem Docker Hub oder einer anderen Registry auf die Engine. Für eine private Registry gilt ihr Konto unter Registries.",
+            "Loads an image from Docker Hub or another registry onto the engine. For a private registry its account under Registries applies."),
+    };
     private readonly InfoBar _message = new();
-    private readonly TextBox _reference = FormFields.TextBox("z. B. nginx:latest oder ghcr.io/team/app:2.0");
+    private readonly TextBox _reference = FormFields.TextBox(T("z. B. nginx:latest oder ghcr.io/team/app:2.0", "e.g. nginx:latest or ghcr.io/team/app:2.0"));
     private readonly ProgressBar _progress = new() { Maximum = 1, IsVisible = false, Height = 6, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _progressText = new() { IsVisible = false };
-    private readonly Button _pullButton = PageLayout.Primary("download", "Ziehen");
+    private readonly Button _pullButton = PageLayout.Primary("download", T("Ziehen", "Pull"));
     private CancellationTokenSource? _pulling;
 
     public PullForm()
@@ -41,7 +45,8 @@ public sealed class PullForm : UserControl
         };
 
         var body = FormFields.Column(
-            FormFields.Field("Image", _reference, "Reference", "Ohne „:Version“ wird „latest“ gezogen. Ohne Registry davor kommt das Image aus dem Docker Hub."),
+            FormFields.Field("Image", _reference, "Reference", T("Ohne „:Version“ wird „latest“ gezogen. Ohne Registry davor kommt das Image aus dem Docker Hub.",
+                "Without “:version”, “latest” is pulled. Without a registry in front, the image comes from Docker Hub.")),
             new StackPanel { Spacing = 6, Margin = new Thickness(0, 4, 0, 0), Children = { _progressText, _progress } });
         Content = PageLayout.Form(PageLayout.Header(_title, _subtitle), _message, new ScrollViewer { Content = body }, new ActionBar { Children = { _pullButton, back } });
     }
@@ -74,7 +79,7 @@ public sealed class PullForm : UserControl
         _pulling = new CancellationTokenSource();
         _progress.Value = 0;
         _progress.IsVisible = _progressText.IsVisible = true;
-        _progressText.Text = "Verbinde …";
+        _progressText.Text = T("Verbinde …", "Connecting …");
         var reference = (_reference.Text ?? "").Trim();
         try
         {

@@ -51,7 +51,7 @@ public static partial class ImageService
         var folder = input.Folder.Trim();
         if (folder.Length == 0 || !Directory.Exists(folder))
         {
-            throw new BusinessException("Bitte einen Ordner wählen, der einen Dockerfile enthält.", nameof(BuildInput.Folder));
+            throw new BusinessException(T("Bitte einen Ordner wählen, der einen Dockerfile enthält.", "Please choose a folder that contains a Dockerfile."), nameof(BuildInput.Folder));
         }
 
         var dockerfile = DockerfileInContext(folder, input.Dockerfile);
@@ -153,13 +153,13 @@ public static partial class ImageService
         dockerfile = string.IsNullOrWhiteSpace(dockerfile) ? "Dockerfile" : dockerfile.Trim().Replace('\\', '/');
         if (!File.Exists(Path.Combine(folder, dockerfile)))
         {
-            throw new BusinessException($"Im Ordner gibt es keinen „{dockerfile}“.", nameof(BuildInput.Dockerfile));
+            throw new BusinessException(F("Im Ordner gibt es keinen „{0}“.", "The folder has no “{0}”.", dockerfile), nameof(BuildInput.Dockerfile));
         }
 
         var inContext = Path.GetRelativePath(Path.GetFullPath(folder), Path.GetFullPath(Path.Combine(folder, dockerfile))).Replace('\\', '/');
         if (inContext.StartsWith("../", StringComparison.Ordinal) || inContext == ".." || Path.IsPathRooted(inContext))
         {
-            throw new BusinessException($"Der „{dockerfile}“ muss im gewählten Ordner liegen.", nameof(BuildInput.Dockerfile));
+            throw new BusinessException(F("Der „{0}“ muss im gewählten Ordner liegen.", "The “{0}” must be in the chosen folder.", dockerfile), nameof(BuildInput.Dockerfile));
         }
 
         return inContext;
@@ -170,7 +170,7 @@ public static partial class ImageService
         tag = CheckReference(tag, nameof(BuildInput.Tag));
         if (tag.Contains('@', StringComparison.Ordinal) || tag.StartsWith("sha256:", StringComparison.Ordinal))
         {
-            throw new BusinessException("Ein Tag ist ein Name mit „:Version“, kein Digest.", nameof(BuildInput.Tag));
+            throw new BusinessException(T("Ein Tag ist ein Name mit „:Version“, kein Digest.", "A tag is a name with “:version”, not a digest."), nameof(BuildInput.Tag));
         }
 
         return tag;
@@ -187,14 +187,15 @@ public static partial class ImageService
 
         if (!StageName().IsMatch(target))
         {
-            throw new BusinessException("Eine Stufe heißt wie hinter „FROM … AS“: Buchstaben, Ziffern, „_“, „.“ und „-“, vorne ein Buchstabe.", nameof(BuildInput.Target));
+            throw new BusinessException(T("Eine Stufe heißt wie hinter „FROM … AS“: Buchstaben, Ziffern, „_“, „.“ und „-“, vorne ein Buchstabe.", "A stage is named as after “FROM … AS”: letters, digits, “_”, “.” and “-”, starting with a letter."), nameof(BuildInput.Target));
         }
 
         if (!stages.Contains(target, StringComparer.OrdinalIgnoreCase))
         {
             throw new BusinessException(stages.Count == 0
-                ? $"Der Dockerfile hat keine Stufe mit Namen („FROM … AS name“) – „{target}“ gibt es nicht."
-                : $"Der Dockerfile hat keine Stufe „{target}“ (sondern {string.Join(", ", stages.Select(stage => $"„{stage}“"))}).", nameof(BuildInput.Target));
+                ? F("Der Dockerfile hat keine Stufe mit Namen („FROM … AS name“) – „{0}“ gibt es nicht.", "The Dockerfile has no named stage (“FROM … AS name”) – “{0}” does not exist.", target)
+                : F("Der Dockerfile hat keine Stufe „{0}“ (sondern {1}).", "The Dockerfile has no stage “{0}” (but {1}).", target,
+                    string.Join(", ", stages.Select(stage => F("„{0}“", "“{0}”", stage)))), nameof(BuildInput.Target));
         }
 
         return target;
@@ -205,7 +206,7 @@ public static partial class ImageService
         platform = platform.Trim().ToLowerInvariant();
         if (platform.Length > 0 && !KnownPlatforms.Contains(platform))
         {
-            throw new BusinessException("Bitte eine Plattform wie linux/amd64 oder linux/arm64 wählen – leer baut für die Plattform der Engine.", nameof(BuildInput.Platform));
+            throw new BusinessException(T("Bitte eine Plattform wie linux/amd64 oder linux/arm64 wählen – leer baut für die Plattform der Engine.", "Please choose a platform like linux/amd64 or linux/arm64 – empty builds for the engine's platform."), nameof(BuildInput.Platform));
         }
 
         return platform;
@@ -217,7 +218,7 @@ public static partial class ImageService
         var pairs = VolumeService.Pairs(rows, nameof(BuildInput.BuildArgs));
         if (pairs.Keys.FirstOrDefault(name => !ArgumentName().IsMatch(name)) is { } wrong)
         {
-            throw new BusinessException($"„{wrong}“ ist kein Name für ein Build-Argument: Buchstaben, Ziffern und „_“, vorne keine Ziffer.", nameof(BuildInput.BuildArgs));
+            throw new BusinessException(F("„{0}“ ist kein Name für ein Build-Argument: Buchstaben, Ziffern und „_“, vorne keine Ziffer.", "“{0}” is not a name for a build argument: letters, digits and “_”, not starting with a digit.", wrong), nameof(BuildInput.BuildArgs));
         }
 
         return pairs;

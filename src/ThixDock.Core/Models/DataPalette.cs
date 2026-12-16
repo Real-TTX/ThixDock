@@ -12,14 +12,14 @@ public static class DataPalette
 {
     public static IReadOnlyList<PaletteColor> Colors { get; } =
     [
-        new(0, "Blau", "#2a78d6", "#3987e5"),
-        new(1, "Orange", "#eb6834", "#d95926"),
-        new(2, "Grün", "#1baf7a", "#199e70"),
-        new(3, "Gelb", "#eda100", "#c98500"),
-        new(4, "Rosa", "#e87ba4", "#d55181"),
-        new(5, "Waldgrün", "#008300", "#0ca30c"),
-        new(6, "Violett", "#6250d6", "#9085e9"),
-        new(7, "Rot", "#e34948", "#e66767"),
+        new(0, T("Blau", "Blue"), "#2a78d6", "#3987e5"),
+        new(1, T("Orange", "Orange"), "#eb6834", "#d95926"),
+        new(2, T("Grün", "Green"), "#1baf7a", "#199e70"),
+        new(3, T("Gelb", "Yellow"), "#eda100", "#c98500"),
+        new(4, T("Rosa", "Pink"), "#e87ba4", "#d55181"),
+        new(5, T("Waldgrün", "Forest green"), "#008300", "#0ca30c"),
+        new(6, T("Violett", "Violet"), "#6250d6", "#9085e9"),
+        new(7, T("Rot", "Red"), "#e34948", "#e66767"),
     ];
 
     /// <summary>The text on a light fill (a soft card) and on a full fill in dark mode.</summary>

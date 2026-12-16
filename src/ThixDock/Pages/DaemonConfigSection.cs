@@ -33,34 +33,36 @@ public sealed class DaemonConfigSection : StackPanel
 
     private readonly StackPanel _editorPanel = new() { IsVisible = false, Margin = new Thickness(0, 8, 0, 0) };
     private readonly InfoBar _message = new() { Margin = new Thickness(0, 8, 0, 0) };
-    private readonly LogView _log = new("Neustart der ThixDock-Engine") { Height = 120, IsVisible = false, Margin = new Thickness(0, 0, 0, 8) };
+    private readonly LogView _log = new(T("Neustart der ThixDock-Engine", "Restart of the ThixDock engine")) { Height = 120, IsVisible = false, Margin = new Thickness(0, 0, 0, 8) };
     private readonly TextBlock _policyNote = new()
     {
         TextWrapping = TextWrapping.Wrap,
         Margin = new Thickness(0, 0, 0, 8),
-        Text = "Die Engine-Konfiguration ist durch eine Richtlinie deines Unternehmens gesperrt.",
+        Text = T("Die Engine-Konfiguration ist durch eine Richtlinie deines Unternehmens gesperrt.", "The engine configuration is locked by a policy of your organization."),
     };
 
-    private readonly Button _editButton = PageLayout.Button("edit", "Engine-Konfiguration bearbeiten …");
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern und neu starten");
-    private readonly Button _closeButton = PageLayout.Button("x", "Schließen");
+    private readonly Button _editButton = PageLayout.Button("edit", T("Engine-Konfiguration bearbeiten …", "Edit engine configuration …"));
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern und neu starten", "Save and restart"));
+    private readonly Button _closeButton = PageLayout.Button("x", T("Schließen", "Close"));
     private readonly ActionBar _openActions;
     private bool _working;
 
     public DaemonConfigSection()
     {
         Margin = new Thickness(0, 20, 0, 0);
-        var title = new TextBlock { Text = "Engine-Konfiguration" }.Themed("MatText.SectionTitle");
+        var title = new TextBlock { Text = T("Engine-Konfiguration", "Engine configuration") }.Themed("MatText.SectionTitle");
         var intro = new TextBlock
         {
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 4, 0, 8),
-            Text = $"Die Konfiguration von dockerd in der ThixDock-Engine ({ThixEngineService.DaemonConfigPath}): Registry-Spiegel, unsichere Registries, "
-                   + "DNS, Adressbereiche, Log-Optionen. Beim Speichern prüft dockerd sie; eine laufende Engine startet danach neu – ihre Container stoppen dabei kurz.",
+            Text = F("Die Konfiguration von dockerd in der ThixDock-Engine ({0}): Registry-Spiegel, unsichere Registries, "
+                     + "DNS, Adressbereiche, Log-Optionen. Beim Speichern prüft dockerd sie; eine laufende Engine startet danach neu – ihre Container stoppen dabei kurz.",
+                     "The configuration of dockerd in the ThixDock engine ({0}): registry mirrors, insecure registries, "
+                     + "DNS, address pools, log options. dockerd checks it on saving; a running engine then restarts – its containers stop briefly.", ThixEngineService.DaemonConfigPath),
         }.Themed("MatText.Muted");
         _policyNote.Themed("MatText.Muted");
 
-        AutomationProperties.SetName(_editor, "Engine-Konfiguration");
+        AutomationProperties.SetName(_editor, T("Engine-Konfiguration", "Engine configuration"));
         _editor.FontFamily = MatTheme.MonoFont();
         _editor.FontSize = MatTokens.Type.FsSm;
         _editor.Background = null;
@@ -71,7 +73,7 @@ public sealed class DaemonConfigSection : StackPanel
         _editor.Options.AllowScrollBelowDocument = false;
         _editor.TextArea.TextView.Margin = new Thickness(10, 0, 0, 0);
         var frame = new Border { Padding = new Thickness(0), ClipToBounds = true, Child = _editor }.Themed("MatCard");
-        var field = FormFields.Field("daemon.json", frame, Field, "JSON wie in der Dokumentation von dockerd, z. B. { \"registry-mirrors\": [\"https://mirror.example.com\"] }");
+        var field = FormFields.Field("daemon.json", frame, Field, T("JSON wie in der Dokumentation von dockerd, z. B. { \"registry-mirrors\": [\"https://mirror.example.com\"] }", "JSON as in the documentation of dockerd, e.g. { \"registry-mirrors\": [\"https://mirror.example.com\"] }"));
 
         _editButton.Click += async (_, _) => await OpenAsync();
         _saveButton.Click += async (_, _) => await AskAndSaveAsync();
@@ -115,7 +117,7 @@ public sealed class DaemonConfigSection : StackPanel
         _openActions.IsVisible = !_editorPanel.IsVisible;
         _editButton.IsEnabled = allowed && !_working;
         _saveButton.IsEnabled = allowed && !_working && !busy;
-        _saveButton.Content = new IconLabel { Icon = "save", Text = ThixEngineService.State == ThixEngineState.Running ? "Speichern und neu starten" : "Speichern" };
+        _saveButton.Content = new IconLabel { Icon = "save", Text = ThixEngineService.State == ThixEngineState.Running ? T("Speichern und neu starten", "Save and restart") : T("Speichern", "Save") };
         _closeButton.IsEnabled = !_working;
     }
 
@@ -154,9 +156,10 @@ public sealed class DaemonConfigSection : StackPanel
     private async Task AskAndSaveAsync()
     {
         if (ThixEngineService.State == ThixEngineState.Running
-            && !await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Engine neu starten?",
-                "Die ThixDock-Engine startet mit der neuen Konfiguration neu. Ihre laufenden Container stoppen dabei und starten danach wieder, wenn ihre "
-                + "Neustart-Regel das sagt.", "Speichern und neu starten"))
+            && !await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Engine neu starten?", "Restart the engine?"),
+                T("Die ThixDock-Engine startet mit der neuen Konfiguration neu. Ihre laufenden Container stoppen dabei und starten danach wieder, wenn ihre "
+                  + "Neustart-Regel das sagt.", "The ThixDock engine restarts with the new configuration. Its running containers stop and start again afterwards if their "
+                  + "restart policy says so."), T("Speichern und neu starten", "Save and restart")))
         {
             return;
         }
@@ -180,12 +183,12 @@ public sealed class DaemonConfigSection : StackPanel
                 _log.AppendLines(line);
             }));
             _message.Show(restarted
-                ? "Gespeichert – die ThixDock-Engine läuft mit der neuen Konfiguration."
-                : "Gespeichert – die Konfiguration gilt beim nächsten Start der ThixDock-Engine.", InfoSeverity.Success);
+                ? T("Gespeichert – die ThixDock-Engine läuft mit der neuen Konfiguration.", "Saved – the ThixDock engine runs with the new configuration.")
+                : T("Gespeichert – die Konfiguration gilt beim nächsten Start der ThixDock-Engine.", "Saved – the configuration takes effect at the next start of the ThixDock engine."), InfoSeverity.Success);
         }
         catch (OperationCanceledException)
         {
-            _message.Show("Abgebrochen.", InfoSeverity.Info);
+            _message.Show(T("Abgebrochen.", "Canceled."), InfoSeverity.Info);
         }
         catch (BusinessException exception)
         {

@@ -22,21 +22,21 @@ public sealed class OverviewPage : UserControl, IEnginePage
     private readonly TextBlock _engineName = new() { FontWeight = FontWeight.SemiBold, FontSize = 18 };
     private readonly StatePill _engineState = new();
     private readonly MatFacts _engineFacts = new();
-    private readonly Button _setUpButton = PageLayout.Primary("server", "Engine einrichten …");
-    private readonly StatTile _containers = new("box", "Container");
+    private readonly Button _setUpButton = PageLayout.Primary("server", T("Engine einrichten …", "Set up an engine …"));
+    private readonly StatTile _containers = new("box", T("Container", "Containers"));
     private readonly StatTile _images = new("layers", "Images");
     private readonly StatTile _volumes = new("hard-drive", "Volumes");
-    private readonly StatTile _networks = new("network", "Netzwerke");
+    private readonly StatTile _networks = new("network", T("Netzwerke", "Networks"));
     private readonly StatTile _stacks = new("grid", "Stacks");
     private readonly SegmentedBar _disk = new() { ColorIndex = 0 };
     private readonly TextBlock _diskText = new() { TextWrapping = TextWrapping.Wrap };
-    private readonly CheckBox _cleanContainers = FormFields.Check("Gestoppte Container");
-    private readonly CheckBox _cleanImages = FormFields.Check("Images ohne Tag");
-    private readonly CheckBox _cleanAllImages = FormFields.Check("Alle Images, die kein Container nutzt");
-    private readonly CheckBox _cleanNetworks = FormFields.Check("Ungenutzte Netzwerke");
-    private readonly CheckBox _cleanCache = FormFields.Check("Build-Cache");
-    private readonly CheckBox _cleanVolumes = FormFields.Check("Ungenutzte Volumes (ihre Daten sind dann weg)");
-    private readonly Button _cleanButton = PageLayout.Button("broom", "Aufräumen …");
+    private readonly CheckBox _cleanContainers = FormFields.Check(T("Gestoppte Container", "Stopped containers"));
+    private readonly CheckBox _cleanImages = FormFields.Check(T("Images ohne Tag", "Images without a tag"));
+    private readonly CheckBox _cleanAllImages = FormFields.Check(T("Alle Images, die kein Container nutzt", "All images no container uses"));
+    private readonly CheckBox _cleanNetworks = FormFields.Check(T("Ungenutzte Netzwerke", "Unused networks"));
+    private readonly CheckBox _cleanCache = FormFields.Check(T("Build-Cache", "Build cache"));
+    private readonly CheckBox _cleanVolumes = FormFields.Check(T("Ungenutzte Volumes (ihre Daten sind dann weg)", "Unused volumes (their data is gone then)"));
+    private readonly Button _cleanButton = PageLayout.Button("broom", T("Aufräumen …", "Clean up …"));
     private readonly StackPanel _events = new() { Spacing = 6 };
     private readonly List<EngineEvent> _recent = [];
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromSeconds(1.5) };
@@ -103,12 +103,12 @@ public sealed class OverviewPage : UserControl, IEnginePage
         var loading = _loading = new CancellationTokenSource();
         var status = EngineService.Status;
         var target = status.Target ?? EngineService.Current;
-        _engineName.Text = target?.Name ?? "Keine Engine";
+        _engineName.Text = target?.Name ?? T("Keine Engine", "No engine");
         _setUpButton.IsVisible = target is null || status.State is EngineState.NotSetUp or EngineState.Stopped or EngineState.Unreachable;
         _setUpButton.Content = new IconLabel
         {
             Icon = "server",
-            Text = status.State == EngineState.Stopped ? "Engine starten …" : status.State == EngineState.Unreachable ? "Engines …" : "Engine einrichten …",
+            Text = status.State == EngineState.Stopped ? T("Engine starten …", "Start the engine …") : status.State == EngineState.Unreachable ? "Engines …" : T("Engine einrichten …", "Set up an engine …"),
         };
         try
         {
@@ -148,7 +148,7 @@ public sealed class OverviewPage : UserControl, IEnginePage
         }
         catch (BusinessException exception)
         {
-            _engineState.Show(status.State == EngineState.Connecting ? "Verbinde …" : "Nicht verfügbar", status.State == EngineState.Connecting ? "Mat.Warning" : "Mat.Danger");
+            _engineState.Show(status.State == EngineState.Connecting ? T("Verbinde …", "Connecting …") : T("Nicht verfügbar", "Not available"), status.State == EngineState.Connecting ? "Mat.Warning" : "Mat.Danger");
             _engineFacts.Facts = [new MatFact("Status", status.Message)];
             _message.Show(status.State is EngineState.NotSetUp or EngineState.Stopped ? status.Message : exception.Message, InfoSeverity.Warning);
             foreach (var tile in new[] { _containers, _images, _volumes, _networks, _stacks })
@@ -166,21 +166,21 @@ public sealed class OverviewPage : UserControl, IEnginePage
     private void Show(EngineOverview overview, EngineTarget? target)
     {
         var info = overview.Info;
-        _engineState.Show("Läuft", "Mat.Success");
+        _engineState.Show(T("Läuft", "Running"), "Mat.Success");
         var facts = new List<MatFact>
         {
             new("Docker", $"{info.ServerVersion} (API {info.ApiVersion})"),
             new("System", $"{info.OperatingSystem} · {info.Architecture}"),
-            new("Ressourcen", $"{info.Cpus} CPUs · {Ui.FormatSize(info.Memory)} Arbeitsspeicher"),
+            new(T("Ressourcen", "Resources"), F("{0} CPUs · {1} Arbeitsspeicher", "{0} CPUs · {1} memory", info.Cpus, Ui.FormatSize(info.Memory))),
         };
         if (target is not null)
         {
-            facts.Add(new MatFact("Verbunden über", target.Endpoint.Text, IsMono: true));
+            facts.Add(new MatFact(T("Verbunden über", "Connected through"), target.Endpoint.Text, IsMono: true));
         }
 
         if (target?.IsReadOnly == true || AccessPolicy.AreEnginesReadOnly)
         {
-            facts.Add(new MatFact("Zugriff", "Nur ansehen"));
+            facts.Add(new MatFact(T("Zugriff", "Access"), T("Nur ansehen", "Read only")));
         }
 
         _engineFacts.Facts = facts;
@@ -188,14 +188,15 @@ public sealed class OverviewPage : UserControl, IEnginePage
         var running = overview.Containers.Count(container => container.IsRunning);
         var failed = overview.Containers.Count(container => StatePill.Words(container).Token == "Mat.Danger");
         _containers.Value = Ui.FormatCount(overview.Containers.Count);
-        _containers.SetDetail(failed > 0 ? $"{running} laufen · {failed} mit Fehler" : $"{running} laufen", failed > 0 ? "alert" : running > 0 ? "check-circle" : null,
+        _containers.SetDetail(failed > 0 ? F("{0} laufen · {1} mit Fehler", "{0} running · {1} with errors", running, failed) : F("{0} laufen", "{0} running", running),
+            failed > 0 ? "alert" : running > 0 ? "check-circle" : null,
             failed > 0 ? "Mat.DangerText" : "Mat.SuccessText");
         _images.Value = Ui.FormatCount(overview.Images);
         _volumes.Value = Ui.FormatCount(overview.Volumes);
         _networks.Value = Ui.FormatCount(overview.Networks);
-        _networks.Detail = "mit bridge, host und none";
+        _networks.Detail = T("mit bridge, host und none", "with bridge, host and none");
         _stacks.Value = Ui.FormatCount(Math.Max(overview.Stacks.Count, StackService.List().Count));
-        _stacks.Detail = overview.Stacks.Count > 0 ? string.Join(", ", overview.Stacks.Take(3)) : "Compose-Projekte";
+        _stacks.Detail = overview.Stacks.Count > 0 ? string.Join(", ", overview.Stacks.Take(3)) : T("Compose-Projekte", "Compose projects");
 
         _cleanButton.IsEnabled = AccessGuard.CanChange;
         ShowEvents();
@@ -224,9 +225,10 @@ public sealed class OverviewPage : UserControl, IEnginePage
 
     private void ShowDiskMeasuring()
     {
-        _images.Detail = _volumes.Detail = "Größe wird gemessen …";
+        _images.Detail = _volumes.Detail = T("Größe wird gemessen …", "Measuring size …");
         _disk.Segments = [];
-        _diskText.Text = "Docker misst gerade, was es auf der Festplatte belegt – bei vielen Images und Volumes dauert das einige Sekunden.";
+        _diskText.Text = T("Docker misst gerade, was es auf der Festplatte belegt – bei vielen Images und Volumes dauert das einige Sekunden.",
+            "Docker is measuring what it takes up on the disk – with many images and volumes that takes a few seconds.");
     }
 
     private void ShowDiskMissing(string message)
@@ -242,12 +244,15 @@ public sealed class OverviewPage : UserControl, IEnginePage
         _volumes.Detail = Ui.FormatSize(disk.Volumes);
         _disk.Segments =
         [
-            new BarSegment("Images", disk.Images, Ui.FormatSize(disk.Images), $"Images: {Ui.FormatSize(disk.Images)}, davon {Ui.FormatSize(disk.ImagesReclaimable)} ungenutzt"),
-            new BarSegment("Container", disk.Containers, Ui.FormatSize(disk.Containers), $"Container: {Ui.FormatSize(disk.Containers)}"),
-            new BarSegment("Volumes", disk.Volumes, Ui.FormatSize(disk.Volumes), $"Volumes: {Ui.FormatSize(disk.Volumes)}, davon {Ui.FormatSize(disk.VolumesReclaimable)} ungenutzt"),
-            new BarSegment("Build-Cache", disk.BuildCache, Ui.FormatSize(disk.BuildCache), $"Build-Cache: {Ui.FormatSize(disk.BuildCache)}"),
+            new BarSegment("Images", disk.Images, Ui.FormatSize(disk.Images),
+                F("Images: {0}, davon {1} ungenutzt", "Images: {0}, {1} of it unused", Ui.FormatSize(disk.Images), Ui.FormatSize(disk.ImagesReclaimable))),
+            new BarSegment(T("Container", "Containers"), disk.Containers, Ui.FormatSize(disk.Containers), F("Container: {0}", "Containers: {0}", Ui.FormatSize(disk.Containers))),
+            new BarSegment("Volumes", disk.Volumes, Ui.FormatSize(disk.Volumes),
+                F("Volumes: {0}, davon {1} ungenutzt", "Volumes: {0}, {1} of it unused", Ui.FormatSize(disk.Volumes), Ui.FormatSize(disk.VolumesReclaimable))),
+            new BarSegment(T("Build-Cache", "Build cache"), disk.BuildCache, Ui.FormatSize(disk.BuildCache), F("Build-Cache: {0}", "Build cache: {0}", Ui.FormatSize(disk.BuildCache))),
         ];
-        _diskText.Text = $"Docker belegt {Ui.FormatSize(disk.Total)}; {Ui.FormatSize(disk.Reclaimable)} davon nutzt gerade nichts und ließe sich freigeben.";
+        _diskText.Text = F("Docker belegt {0}; {1} davon nutzt gerade nichts und ließe sich freigeben.", "Docker takes up {0}; {1} of it is not in use right now and could be freed.",
+            Ui.FormatSize(disk.Total), Ui.FormatSize(disk.Reclaimable));
     }
 
     private void ShowEvents()
@@ -255,14 +260,15 @@ public sealed class OverviewPage : UserControl, IEnginePage
         _events.Children.Clear();
         if (_recent.Count == 0)
         {
-            _events.Children.Add(new TextBlock { Text = "Seit dem Start ist in der Engine nichts passiert." }.Themed("MatText.Muted"));
+            _events.Children.Add(new TextBlock { Text = T("Seit dem Start ist in der Engine nichts passiert.", "Nothing has happened in the engine since the start.") }.Themed("MatText.Muted"));
             return;
         }
 
         foreach (var engineEvent in _recent)
         {
-            var line = new Grid { ColumnDefinitions = new ColumnDefinitions("70,*") };
-            line.Children.Add(new TextBlock { Text = engineEvent.Time.ToLocalTime().ToString("HH:mm:ss") }.Themed("MatText.Muted"));
+            // the time of the culture: "14:32:00", in English maybe "2:32:00 PM" (wider)
+            var line = new Grid { ColumnDefinitions = new ColumnDefinitions(IsGerman ? "70,*" : "90,*") };
+            line.Children.Add(new TextBlock { Text = engineEvent.Time.ToLocalTime().ToString("T", MatLanguage.Culture) }.Themed("MatText.Muted"));
             var text = new TextBlock { Text = Describe(engineEvent), TextTrimming = TextTrimming.CharacterEllipsis };
             Grid.SetColumn(text, 1);
             line.Children.Add(text);
@@ -278,32 +284,32 @@ public sealed class OverviewPage : UserControl, IEnginePage
             "container" => "Container",
             "image" => "Image",
             "volume" => "Volume",
-            "network" => "Netzwerk",
+            "network" => T("Netzwerk", "Network"),
             _ => engineEvent.Type,
         };
         var name = engineEvent.Name.Length > 0 ? engineEvent.Name : engineEvent.Id.Length > 12 ? engineEvent.Id[..12] : engineEvent.Id;
         var action = engineEvent.Action.Split(':')[0] switch
         {
-            "start" => "gestartet",
-            "stop" => "gestoppt",
-            "die" => engineEvent.Attributes.TryGetValue("exitCode", out var code) && code != "0" ? $"beendet (Code {code})" : "beendet",
-            "kill" => "abgebrochen",
-            "restart" => "neu gestartet",
-            "pause" => "pausiert",
-            "unpause" => "fortgesetzt",
-            "create" => "angelegt",
-            "destroy" or "delete" => "gelöscht",
-            "rename" => "umbenannt",
-            "pull" => "gezogen",
-            "push" => "hochgeladen",
-            "tag" => "getaggt",
-            "untag" => "Tag entfernt",
-            "connect" => "verbunden",
-            "disconnect" => "getrennt",
-            "health_status" => "Gesundheit geprüft",
+            "start" => T("gestartet", "started"),
+            "stop" => T("gestoppt", "stopped"),
+            "die" => engineEvent.Attributes.TryGetValue("exitCode", out var code) && code != "0" ? F("beendet (Code {0})", "ended (code {0})", code) : T("beendet", "ended"),
+            "kill" => T("abgebrochen", "killed"),
+            "restart" => T("neu gestartet", "restarted"),
+            "pause" => T("pausiert", "paused"),
+            "unpause" => T("fortgesetzt", "resumed"),
+            "create" => T("angelegt", "created"),
+            "destroy" or "delete" => T("gelöscht", "deleted"),
+            "rename" => T("umbenannt", "renamed"),
+            "pull" => T("gezogen", "pulled"),
+            "push" => T("hochgeladen", "pushed"),
+            "tag" => T("getaggt", "tagged"),
+            "untag" => T("Tag entfernt", "tag removed"),
+            "connect" => T("verbunden", "connected"),
+            "disconnect" => T("getrennt", "disconnected"),
+            "health_status" => T("Gesundheit geprüft", "health checked"),
             _ => engineEvent.Action,
         };
-        return $"{kind} „{name}“ {action}";
+        return F("{0} „{1}“ {2}", "{0} “{1}” {2}", kind, name, action);
     }
 
     private Control Build()
@@ -357,7 +363,7 @@ public sealed class OverviewPage : UserControl, IEnginePage
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock { Text = "Speicherplatz" }.Themed("MatText.SectionTitle"),
+                    new TextBlock { Text = T("Speicherplatz", "Disk space") }.Themed("MatText.SectionTitle"),
                     _diskText,
                     _disk,
                     cleanOptions,
@@ -368,12 +374,12 @@ public sealed class OverviewPage : UserControl, IEnginePage
 
         var eventsCard = new Border
         {
-            Child = new StackPanel { Spacing = 10, Children = { new TextBlock { Text = "Zuletzt in der Engine" }.Themed("MatText.SectionTitle"), _events } },
+            Child = new StackPanel { Spacing = 10, Children = { new TextBlock { Text = T("Zuletzt in der Engine", "Recently in the engine") }.Themed("MatText.SectionTitle"), _events } },
         }.Themed("MatCard");
 
-        var run = PageLayout.Primary("plus", "Container ausführen");
+        var run = PageLayout.Primary("plus", T("Container ausführen", "Run a container"));
         run.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowRunForm();
-        var pull = PageLayout.Button("download", "Image ziehen …");
+        var pull = PageLayout.Button("download", T("Image ziehen …", "Pull an image …"));
         pull.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowPullForm();
 
         ShowEvents();
@@ -385,7 +391,7 @@ public sealed class OverviewPage : UserControl, IEnginePage
             HorizontalAlignment = HorizontalAlignment.Left,
             Children =
             {
-                new TextBlock { Text = "Übersicht" }.Themed("MatText.PageTitle"),
+                new TextBlock { Text = T("Übersicht", "Overview") }.Themed("MatText.PageTitle"),
                 _message,
                 engineCard,
                 tiles,
@@ -407,19 +413,20 @@ public sealed class OverviewPage : UserControl, IEnginePage
             _cleanVolumes.IsChecked == true);
         var kinds = new[]
         {
-            options.Containers ? "gestoppte Container" : null,
-            options.AllUnusedImages ? "alle ungenutzten Images" : options.Images ? "Images ohne Tag" : null,
-            options.Networks ? "ungenutzte Netzwerke" : null,
-            options.BuildCache ? "den Build-Cache" : null,
-            options.Volumes ? "ungenutzte Volumes mit ihren Daten" : null,
+            options.Containers ? T("gestoppte Container", "stopped containers") : null,
+            options.AllUnusedImages ? T("alle ungenutzten Images", "all unused images") : options.Images ? T("Images ohne Tag", "images without a tag") : null,
+            options.Networks ? T("ungenutzte Netzwerke", "unused networks") : null,
+            options.BuildCache ? T("den Build-Cache", "the build cache") : null,
+            options.Volumes ? T("ungenutzte Volumes mit ihren Daten", "unused volumes with their data") : null,
         }.OfType<string>().ToList();
         if (kinds.Count == 0)
         {
-            _message.Show("Bitte mindestens eine Art wählen.", InfoSeverity.Info);
+            _message.Show(T("Bitte mindestens eine Art wählen.", "Please choose at least one kind."), InfoSeverity.Info);
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Aufräumen?", $"ThixDock entfernt {string.Join(", ", kinds)}. Das lässt sich nicht rückgängig machen.", "Aufräumen",
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Aufräumen?", "Clean up?"),
+                F("ThixDock entfernt {0}. Das lässt sich nicht rückgängig machen.", "ThixDock removes {0}. This cannot be undone.", string.Join(", ", kinds)), T("Aufräumen", "Clean up"),
                 isDestructive: true))
         {
             return;
@@ -430,7 +437,8 @@ public sealed class OverviewPage : UserControl, IEnginePage
         {
             var result = await SystemService.CleanUpAsync(options);
             await LoadAsync(measureDiskAgain: true);
-            _message.Show($"Aufgeräumt: {result.Containers} Container, {result.Images} Images, {result.Networks} Netzwerke, {result.Volumes} Volumes – {Ui.FormatSize(result.SpaceReclaimed)} frei.",
+            _message.Show(F("Aufgeräumt: {0} Container, {1} Images, {2} Netzwerke, {3} Volumes – {4} frei.", "Cleaned up: {0} containers, {1} images, {2} networks, {3} volumes – {4} freed.",
+                    result.Containers, result.Images, result.Networks, result.Volumes, Ui.FormatSize(result.SpaceReclaimed)),
                 InfoSeverity.Success);
         }
         catch (BusinessException exception)

@@ -17,17 +17,18 @@ namespace ThixDock.Pages;
 public sealed class RegistriesPage : UserControl, IEnginePage
 {
     /// <summary>The filters of the toolbar, in the order of <see cref="RegistryFilter"/>.</summary>
-    public static readonly string[] Filters = ["Alle Konten", "Docker Hub", "Andere Registries", "Mit Passwort", "Ohne Passwort"];
+    public static string[] Filters =>
+        [T("Alle Konten", "All accounts"), "Docker Hub", T("Andere Registries", "Other registries"), T("Mit Passwort", "With password"), T("Ohne Passwort", "Without password")];
 
-    private static readonly string[] Sorts = ["Nach Registry", "Nach Benutzer"];
+    private static string[] Sorts => [T("Nach Registry", "By registry"), T("Nach Benutzer", "By user")];
 
-    private readonly ListToolbar _toolbar = new("Konten suchen", Filters, Sorts);
+    private readonly ListToolbar _toolbar = new(T("Konten suchen", "Search accounts"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _newButton = PageLayout.Primary("plus", "Neues Konto");
-    private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
-    private readonly Button _testButton = PageLayout.Button("login", "Anmelden testen");
+    private readonly Button _newButton = PageLayout.Primary("plus", T("Neues Konto", "New account"));
+    private readonly Button _editButton = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _testButton = PageLayout.Button("login", T("Anmelden testen", "Test sign-in"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Control _listView;
     private readonly RegistryForm _form = new();
@@ -40,12 +41,12 @@ public sealed class RegistriesPage : UserControl, IEnginePage
         _table = new DataTable(
         [
             new TableColumn("Registry", new GridLength(3, GridUnitType.Star), row => DataTable.TwoLines(ServerName((RegistryAccount)row), ((RegistryAccount)row).Description, "registry")),
-            new TableColumn("Benutzer", new GridLength(2, GridUnitType.Star), row => DataTable.Text(((RegistryAccount)row).UserName)),
-            new TableColumn("Passwort", new GridLength(2, GridUnitType.Star), row => PasswordCell((RegistryAccount)row)),
-        ], "Registry-Konten")
+            new TableColumn(T("Benutzer", "User"), new GridLength(2, GridUnitType.Star), row => DataTable.Text(((RegistryAccount)row).UserName)),
+            new TableColumn(T("Passwort", "Password"), new GridLength(2, GridUnitType.Star), row => PasswordCell((RegistryAccount)row)),
+        ], T("Registry-Konten", "Registry accounts"))
         {
             KeyOf = row => ((RegistryAccount)row).Id,
-            EmptyText = "Noch kein Konto. Lege eins an, um private Images zu ziehen oder Images hochzuladen.",
+            EmptyText = T("Noch kein Konto. Lege eins an, um private Images zu ziehen oder Images hochzuladen.", "No account yet. Create one to pull private images or to push images."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowAccount(((RegistryAccount)row).Id);
@@ -114,7 +115,7 @@ public sealed class RegistriesPage : UserControl, IEnginePage
     {
         if (RegistryService.Get(id) is not { } account)
         {
-            _message.Show("Dieses Konto gibt es nicht mehr.", InfoSeverity.Warning);
+            _message.Show(T("Dieses Konto gibt es nicht mehr.", "This account no longer exists."), InfoSeverity.Warning);
             Load();
             return;
         }
@@ -137,7 +138,7 @@ public sealed class RegistriesPage : UserControl, IEnginePage
         if (Content == _form && _form.AccountId is { } id && RegistryService.Get(id) is null)
         {
             ShowList();
-            _message.Show("Das Konto wurde auf einem anderen Gerät gelöscht.", InfoSeverity.Info);
+            _message.Show(T("Das Konto wurde auf einem anderen Gerät gelöscht.", "The account was deleted on another device."), InfoSeverity.Info);
             return;
         }
 
@@ -166,7 +167,9 @@ public sealed class RegistriesPage : UserControl, IEnginePage
 
         var list = shown.ToList();
         _table.Items = list.Cast<object>().ToList();
-        _count.Text = list.Count == _accounts.Count ? Texts.Count(_accounts.Count, "Konto", "Konten") : $"{list.Count} von {_accounts.Count} Konten";
+        _count.Text = list.Count == _accounts.Count
+            ? Texts.Count(_accounts.Count, T("Konto", "account"), T("Konten", "accounts"))
+            : F("{0} von {1} Konten", "{0} of {1} accounts", list.Count, _accounts.Count);
         UpdateActions();
     }
 
@@ -185,8 +188,10 @@ public sealed class RegistriesPage : UserControl, IEnginePage
 
         var actions = new ActionBar { Children = { _newButton, _editButton, _testButton, _deleteButton } };
         return PageLayout.List("Registries",
-            "Deine Konten bei Container-Registries. ThixDock meldet sich damit an, wenn es Images einer Registry zieht oder hochlädt. Die Konten gelten auf allen deinen "
-            + "Geräten, Passwörter und Zugriffstoken bleiben auf dem Gerät, auf dem du sie eingibst.",
+            T("Deine Konten bei Container-Registries. ThixDock meldet sich damit an, wenn es Images einer Registry zieht oder hochlädt. Die Konten gelten auf allen deinen "
+              + "Geräten, Passwörter und Zugriffstoken bleiben auf dem Gerät, auf dem du sie eingibst.",
+                "Your accounts at container registries. ThixDock signs in with them when it pulls or pushes images of a registry. The accounts apply on all your "
+                + "devices, passwords and access tokens stay on the device where you enter them."),
             _toolbar, _message, _table, actions, _count);
     }
 
@@ -209,11 +214,11 @@ public sealed class RegistriesPage : UserControl, IEnginePage
 
         var testing = _testing = new CancellationTokenSource();
         UpdateActions();
-        _message.Show($"Melde bei {ServerName(account)} an …", InfoSeverity.Info);
+        _message.Show(F("Melde bei {0} an …", "Signing in to {0} …", ServerName(account)), InfoSeverity.Info);
         try
         {
             var status = await RegistryService.TestAsync(new RegistryInput(account.Server, account.UserName, ""), account.Id, testing.Token);
-            _message.Show($"{ServerName(account)} nimmt das Konto „{account.UserName}“ an ({status}).", InfoSeverity.Success);
+            _message.Show(F("{0} nimmt das Konto „{1}“ an ({2}).", "{0} accepts the account “{1}” ({2}).", ServerName(account), account.UserName, status), InfoSeverity.Success);
         }
         catch (OperationCanceledException)
         {
@@ -222,7 +227,8 @@ public sealed class RegistriesPage : UserControl, IEnginePage
         catch (BusinessException exception)
         {
             _message.Show(exception.Field == nameof(RegistryInput.Password)
-                ? $"Auf diesem Gerät fehlt das Passwort von „{account.UserName}“ bei {ServerName(account)}. Trage es unter „Bearbeiten“ ein."
+                ? F("Auf diesem Gerät fehlt das Passwort von „{0}“ bei {1}. Trage es unter „Bearbeiten“ ein.",
+                    "This device is missing the password of “{0}” at {1}. Enter it under “Edit”.", account.UserName, ServerName(account))
                 : $"{ServerName(account)}: {exception.Message}", InfoSeverity.Error);
         }
         finally
@@ -240,8 +246,10 @@ public sealed class RegistriesPage : UserControl, IEnginePage
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Konto löschen?",
-                $"Das Konto „{account.UserName}“ bei {ServerName(account)} wird auf allen deinen Geräten gelöscht, das Passwort auf diesem Gerät auch.", "Löschen",
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Konto löschen?", "Delete account?"),
+                F("Das Konto „{0}“ bei {1} wird auf allen deinen Geräten gelöscht, das Passwort auf diesem Gerät auch.",
+                    "The account “{0}” at {1} will be deleted on all your devices, and the password on this device too.", account.UserName, ServerName(account)),
+                T("Löschen", "Delete"),
                 isDestructive: true))
         {
             return;
@@ -250,7 +258,7 @@ public sealed class RegistriesPage : UserControl, IEnginePage
         try
         {
             RegistryService.Delete(account.Id);
-            _message.Show($"Das Konto bei {ServerName(account)} ist gelöscht.", InfoSeverity.Success);
+            _message.Show(F("Das Konto bei {0} ist gelöscht.", "The account at {0} is deleted.", ServerName(account)), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -261,8 +269,8 @@ public sealed class RegistriesPage : UserControl, IEnginePage
     }
 
     private static Control PasswordCell(RegistryAccount account) => RegistryService.HasPassword(account.Id)
-        ? DataTable.Badge("Auf diesem Gerät")
-        : DataTable.Text("Fehlt auf diesem Gerät", muted: true);
+        ? DataTable.Badge(T("Auf diesem Gerät", "On this device"))
+        : DataTable.Text(T("Fehlt auf diesem Gerät", "Missing on this device"), muted: true);
 
     /// <summary>The filters of the toolbar (<see cref="Filters"/>): the registry, and whether this device knows the password.</summary>
     public enum RegistryFilter

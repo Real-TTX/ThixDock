@@ -41,7 +41,7 @@ public static class MacAppBundle
     [SupportedOSPlatform("macos")]
     internal static void StartReplacement(string zipFile)
     {
-        var bundle = Current ?? throw new BusinessException("Nur die installierte ThixDock.app kann sich aktualisieren.");
+        var bundle = Current ?? throw new BusinessException(T("Nur die installierte ThixDock.app kann sich aktualisieren.", "Only the installed ThixDock.app can update itself."));
         var unpacked = Path.Combine(AppPaths.UpdateDirectory, "unpacked");
         if (Directory.Exists(unpacked))
         {
@@ -50,7 +50,7 @@ public static class MacAppBundle
 
         Run("/usr/bin/ditto", "-x", "-k", zipFile, unpacked);
         var newBundle = Directory.GetDirectories(unpacked, "*.app").FirstOrDefault()
-                        ?? throw new BusinessException("Das Update enthält keine ThixDock.app.");
+                        ?? throw new BusinessException(T("Das Update enthält keine ThixDock.app.", "The update contains no ThixDock.app."));
 
         var script = Path.Combine(AppPaths.UpdateDirectory, "replace-app.sh");
         File.WriteAllText(script, ReplacementScript(Environment.ProcessId, bundle, newBundle, Path.Combine(AppPaths.LogDirectory, "update.log")));
@@ -94,7 +94,7 @@ public static class MacAppBundle
         process.WaitForExit();
         if (process.ExitCode != 0)
         {
-            throw new BusinessException($"Das Update konnte nicht entpackt werden: {errors.Trim()}");
+            throw new BusinessException(F("Das Update konnte nicht entpackt werden: {0}", "The update could not be unpacked: {0}", errors.Trim()));
         }
     }
 }

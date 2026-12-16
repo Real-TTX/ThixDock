@@ -47,15 +47,15 @@ public sealed class StatePill : StackPanel
 
     public static (string Word, string Token) Words(ContainerInfo container) => container.State switch
     {
-        ContainerState.Running when container.Health == "unhealthy" => ("Läuft · ungesund", "Mat.Danger"),
-        ContainerState.Running when container.Health == "starting" => ("Läuft · prüft", "Mat.Warning"),
-        ContainerState.Running => ("Läuft", "Mat.Success"),
-        ContainerState.Paused => ("Pausiert", "Mat.Warning"),
-        ContainerState.Restarting => ("Startet neu", "Mat.Warning"),
-        ContainerState.Removing => ("Wird entfernt", "Mat.Warning"),
-        ContainerState.Created => ("Angelegt", "Mat.TextFaint"),
-        ContainerState.Dead => ("Defekt", "Mat.Danger"),
-        _ => ExitCode(container.Status) is { } code and not 0 and not 137 and not 143 ? ($"Beendet ({code})", "Mat.Danger") : ("Gestoppt", "Mat.TextFaint"),
+        ContainerState.Running when container.Health == "unhealthy" => (T("Läuft · ungesund", "Running · unhealthy"), "Mat.Danger"),
+        ContainerState.Running when container.Health == "starting" => (T("Läuft · prüft", "Running · checking"), "Mat.Warning"),
+        ContainerState.Running => (T("Läuft", "Running"), "Mat.Success"),
+        ContainerState.Paused => (T("Pausiert", "Paused"), "Mat.Warning"),
+        ContainerState.Restarting => (T("Startet neu", "Restarting"), "Mat.Warning"),
+        ContainerState.Removing => (T("Wird entfernt", "Removing"), "Mat.Warning"),
+        ContainerState.Created => (T("Angelegt", "Created"), "Mat.TextFaint"),
+        ContainerState.Dead => (T("Defekt", "Dead"), "Mat.Danger"),
+        _ => ExitCode(container.Status) is { } code and not 0 and not 137 and not 143 ? (F("Beendet ({0})", "Exited ({0})", code), "Mat.Danger") : (T("Gestoppt", "Stopped"), "Mat.TextFaint"),
     };
 
     /// <summary>The exit code in Docker's status ("Exited (1) 3 hours ago" → 1).</summary>

@@ -112,31 +112,31 @@ public static class ThixEngineService
             var wsl = WslPath();
             if (wsl is null)
             {
-                return new EngineRequirements(false, "Das Windows-Subsystem für Linux (WSL) fehlt. ThixDock kann es installieren (Administratorrechte, danach ein Neustart).", true, "wsl-install");
+                return new EngineRequirements(false, T("Das Windows-Subsystem für Linux (WSL) fehlt. ThixDock kann es installieren (Administratorrechte, danach ein Neustart).", "The Windows Subsystem for Linux (WSL) is missing. ThixDock can install it (administrator rights, then a restart)."), true, "wsl-install");
             }
 
             var status = await ProcessRunner.RunAsync(wsl, ["--status"], cancellationToken: cancellationToken);
             if (!status.Succeeded && status.Message.Contains("--install", StringComparison.OrdinalIgnoreCase))
             {
-                return new EngineRequirements(false, "WSL ist noch nicht eingerichtet. ThixDock kann es installieren (Administratorrechte, danach ein Neustart).", true, "wsl-install");
+                return new EngineRequirements(false, T("WSL ist noch nicht eingerichtet. ThixDock kann es installieren (Administratorrechte, danach ein Neustart).", "WSL is not set up yet. ThixDock can install it (administrator rights, then a restart)."), true, "wsl-install");
             }
 
-            return new EngineRequirements(true, "WSL 2 ist bereit.", false);
+            return new EngineRequirements(true, T("WSL 2 ist bereit.", "WSL 2 is ready."), false);
         }
 
         if (OperatingSystem.IsMacOS())
         {
             if (ColimaPath() is not null)
             {
-                return new EngineRequirements(true, "Colima ist installiert.", false);
+                return new EngineRequirements(true, T("Colima ist installiert.", "Colima is installed."), false);
             }
 
             return BrewPath() is not null
-                ? new EngineRequirements(true, "Homebrew ist da: ThixDock installiert Colima, docker und docker compose damit.", false)
-                : new EngineRequirements(false, "Homebrew fehlt. Installiere es von brew.sh – danach richtet ThixDock die Engine ein.", false, "https://brew.sh");
+                ? new EngineRequirements(true, T("Homebrew ist da: ThixDock installiert Colima, docker und docker compose damit.", "Homebrew is there: ThixDock installs Colima, docker and docker compose with it."), false)
+                : new EngineRequirements(false, T("Homebrew fehlt. Installiere es von brew.sh – danach richtet ThixDock die Engine ein.", "Homebrew is missing. Install it from brew.sh – then ThixDock sets up the engine."), false, "https://brew.sh");
         }
 
-        return new EngineRequirements(false, "Die ThixDock-Engine gibt es für Windows und macOS.", false);
+        return new EngineRequirements(false, T("Die ThixDock-Engine gibt es für Windows und macOS.", "The ThixDock engine is available for Windows and macOS."), false);
     }
 
     /// <summary>Windows: installs WSL as administrator (the system asks for the permission); a restart finishes it.</summary>
@@ -154,7 +154,7 @@ public static class ThixEngineService
         }
         catch (System.ComponentModel.Win32Exception exception)
         {
-            throw new BusinessException($"WSL konnte nicht installiert werden ({exception.Message}).");
+            throw new BusinessException(F("WSL konnte nicht installiert werden ({0}).", "WSL could not be installed ({0}).", exception.Message));
         }
     }
 
@@ -166,12 +166,12 @@ public static class ThixEngineService
         AccessPolicy.EnsureEngineSetupAllowed();
         if (!IsSupported)
         {
-            throw new BusinessException("Die ThixDock-Engine gibt es für Windows und macOS.");
+            throw new BusinessException(T("Die ThixDock-Engine gibt es für Windows und macOS.", "The ThixDock engine is available for Windows and macOS."));
         }
 
         if (State is ThixEngineState.Installing or ThixEngineState.Removing)
         {
-            throw new BusinessException("Die ThixDock-Engine wird gerade eingerichtet oder entfernt.");
+            throw new BusinessException(T("Die ThixDock-Engine wird gerade eingerichtet oder entfernt.", "The ThixDock engine is being set up or removed right now."));
         }
 
         var requirements = await CheckRequirementsAsync(cancellationToken);
@@ -180,7 +180,7 @@ public static class ThixEngineService
             throw new BusinessException(requirements.Message);
         }
 
-        SetState(ThixEngineState.Installing, "Die ThixDock-Engine wird eingerichtet …");
+        SetState(ThixEngineState.Installing, T("Die ThixDock-Engine wird eingerichtet …", "Setting up the ThixDock engine …"));
         try
         {
             if (OperatingSystem.IsWindows())
@@ -193,7 +193,7 @@ public static class ThixEngineService
             }
 
             ForgetInstalled();
-            SetState(ThixEngineState.Stopped, "Eingerichtet.");
+            SetState(ThixEngineState.Stopped, T("Eingerichtet.", "Set up."));
             Log.Info("ThixDock engine set up");
         }
         catch (Exception exception)
@@ -201,14 +201,14 @@ public static class ThixEngineService
             // whatever ended it (a cancel, no access to a folder, a program that could not start): the state follows what is there now,
             // never "Installing" for good
             ForgetInstalled();
-            SetState(IsInstalled ? ThixEngineState.Stopped : ThixEngineState.NotInstalled, exception is OperationCanceledException ? "Abgebrochen." : exception.Message);
+            SetState(IsInstalled ? ThixEngineState.Stopped : ThixEngineState.NotInstalled, exception is OperationCanceledException ? T("Abgebrochen.", "Canceled.") : exception.Message);
             if (exception is BusinessException or OperationCanceledException)
             {
                 throw;
             }
 
             Log.Error("Setting up the ThixDock engine failed", exception);
-            throw new BusinessException($"Die Einrichtung ist fehlgeschlagen: {exception.Message}");
+            throw new BusinessException(F("Die Einrichtung ist fehlgeschlagen: {0}", "Setup failed: {0}", exception.Message));
         }
 
         // the setup was allowed (DisableEngineSetup checked above): its start is part of it
@@ -217,16 +217,16 @@ public static class ThixEngineService
 
     private static async Task InstallWslDistributionAsync(IProgress<string>? progress, CancellationToken cancellationToken)
     {
-        var wsl = WslPath() ?? throw new BusinessException("wsl.exe wurde nicht gefunden.");
+        var wsl = WslPath() ?? throw new BusinessException(T("wsl.exe wurde nicht gefunden.", "wsl.exe was not found."));
         var arch = RuntimeInformation.OSArchitecture == Architecture.Arm64 ? "aarch64" : "x86_64";
         Directory.CreateDirectory(AppPaths.EngineDirectory);
         using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
         http.DefaultRequestHeaders.UserAgent.ParseAdd("ThixDock");
 
-        progress?.Report("Suche das aktuelle Alpine Linux …");
+        progress?.Report(T("Suche das aktuelle Alpine Linux …", "Looking for the current Alpine Linux …"));
         var releases = await http.GetStringAsync($"{AlpineMirror}/{arch}/latest-releases.yaml", cancellationToken);
         var (file, sha256) = MiniRootFileSystem(releases);
-        progress?.Report($"Lade {file} …");
+        progress?.Report(F("Lade {0} …", "Downloading {0} …", file));
         var archive = Path.Combine(AppPaths.EngineDirectory, file);
         var tar = Path.ChangeExtension(archive, null);
         try
@@ -242,11 +242,11 @@ public static class ThixEngineService
                 var actual = Convert.ToHexStringLower(await SHA256.HashDataAsync(check, cancellationToken));
                 if (!string.Equals(actual, sha256, StringComparison.OrdinalIgnoreCase))
                 {
-                    throw new BusinessException("Die heruntergeladene Datei ist nicht die, die Alpine veröffentlicht (SHA-256 stimmt nicht).");
+                    throw new BusinessException(T("Die heruntergeladene Datei ist nicht die, die Alpine veröffentlicht (SHA-256 stimmt nicht).", "The downloaded file is not the one Alpine publishes (SHA-256 does not match)."));
                 }
             }
 
-            progress?.Report("Entpacke das Dateisystem …");
+            progress?.Report(T("Entpacke das Dateisystem …", "Unpacking the file system …"));
             await using (var source = new GZipStream(File.OpenRead(archive), CompressionMode.Decompress))
             await using (var target = File.Create(tar))
             {
@@ -270,7 +270,7 @@ public static class ThixEngineService
     /// </summary>
     internal static async Task ImportDistributionAsync(string wsl, string tar, IProgress<string>? progress, CancellationToken cancellationToken)
     {
-        progress?.Report("Lege die WSL-Distribution „ThixDock“ an …");
+        progress?.Report(T("Lege die WSL-Distribution „ThixDock“ an …", "Creating the WSL distribution “ThixDock” …"));
         var disk = Path.Combine(AppPaths.EngineDirectory, "disk");
         Directory.CreateDirectory(disk);
         var mayBeRegistered = true;
@@ -281,16 +281,16 @@ public static class ThixEngineService
             if (!import.Succeeded)
             {
                 mayBeRegistered = false;
-                throw new BusinessException($"WSL hat die Distribution nicht angelegt: {import.Message}");
+                throw new BusinessException(F("WSL hat die Distribution nicht angelegt: {0}", "WSL did not create the distribution: {0}", import.Message));
             }
 
             DeleteQuietly(tar);
-            progress?.Report("Installiere docker und docker compose (Alpine-Pakete) …");
+            progress?.Report(T("Installiere docker und docker compose (Alpine-Pakete) …", "Installing docker and docker compose (Alpine packages) …"));
             var setup = await ProcessRunner.RunAsync(wsl, ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", Script(SetupScript)], line => progress?.Report(line),
                 cancellationToken: cancellationToken);
             if (!setup.Succeeded)
             {
-                throw new BusinessException($"Docker konnte in der Distribution nicht installiert werden: {setup.Message}");
+                throw new BusinessException(F("Docker konnte in der Distribution nicht installiert werden: {0}", "Docker could not be installed in the distribution: {0}", setup.Message));
             }
 
             // wsl.conf applies after a restart of the distribution
@@ -409,27 +409,27 @@ public static class ThixEngineService
             }
         }
 
-        throw new BusinessException("Alpine Linux nennt kein Mini-Root-Dateisystem (latest-releases.yaml).");
+        throw new BusinessException(T("Alpine Linux nennt kein Mini-Root-Dateisystem (latest-releases.yaml).", "Alpine Linux names no mini root file system (latest-releases.yaml)."));
     }
 
     private static async Task InstallColimaAsync(IProgress<string>? progress, CancellationToken cancellationToken)
     {
         if (ColimaPath() is null)
         {
-            var brew = BrewPath() ?? throw new BusinessException("Homebrew fehlt (brew.sh).");
-            progress?.Report("Installiere colima, docker, docker-compose und docker-buildx mit Homebrew …");
+            var brew = BrewPath() ?? throw new BusinessException(T("Homebrew fehlt (brew.sh).", "Homebrew is missing (brew.sh)."));
+            progress?.Report(T("Installiere colima, docker, docker-compose und docker-buildx mit Homebrew …", "Installing colima, docker, docker-compose and docker-buildx with Homebrew …"));
             var install = await ProcessRunner.RunAsync(brew, ["install", "colima", "docker", "docker-compose", "docker-buildx"], line => progress?.Report(line),
                 environment: MacEnvironment(), cancellationToken: cancellationToken);
             if (!install.Succeeded)
             {
-                throw new BusinessException($"Homebrew konnte Colima nicht installieren: {install.Message}");
+                throw new BusinessException(F("Homebrew konnte Colima nicht installieren: {0}", "Homebrew could not install Colima: {0}", install.Message));
             }
 
             // "docker compose" and "docker buildx" find Homebrew's plugins only through ~/.docker/config.json
             await DockerToolsService.ConfigureMacPluginsAsync(brew, progress, cancellationToken);
         }
 
-        progress?.Report("Lege die virtuelle Maschine „thixdock“ an …");
+        progress?.Report(T("Lege die virtuelle Maschine „thixdock“ an …", "Creating the virtual machine “thixdock” …"));
     }
 
     // ---- Start and stop ----------------------------------------------------------------------------------------------
@@ -453,7 +453,7 @@ public static class ThixEngineService
         // macOS: the machine of Colima exists only after its first start
         if (!IsInstalled && !(OperatingSystem.IsMacOS() && ColimaPath() is not null))
         {
-            throw new BusinessException("Die ThixDock-Engine ist noch nicht eingerichtet.");
+            throw new BusinessException(T("Die ThixDock-Engine ist noch nicht eingerichtet.", "The ThixDock engine is not set up yet."));
         }
 
         if (await AnswersAsync(cancellationToken))
@@ -463,7 +463,7 @@ public static class ThixEngineService
         }
 
         ForgetInstalled();
-        SetState(ThixEngineState.Starting, "Die ThixDock-Engine startet …");
+        SetState(ThixEngineState.Starting, T("Die ThixDock-Engine startet …", "The ThixDock engine is starting …"));
         EngineService.Kick();
         try
         {
@@ -483,7 +483,7 @@ public static class ThixEngineService
             }
 
             Log.Error("Starting the ThixDock engine failed", exception);
-            throw new BusinessException($"Die ThixDock-Engine ist nicht gestartet: {exception.Message}");
+            throw new BusinessException(F("Die ThixDock-Engine ist nicht gestartet: {0}", "The ThixDock engine did not start: {0}", exception.Message));
         }
     }
 
@@ -499,7 +499,7 @@ public static class ThixEngineService
         if (cancelled && OperatingSystem.IsWindows())
         {
             // the start was called off: the dockerd that is still coming up goes too, else it would run behind a "Gestoppt"
-            SetState(ThixEngineState.Stopping, "Die ThixDock-Engine wird gestoppt …");
+            SetState(ThixEngineState.Stopping, T("Die ThixDock-Engine wird gestoppt …", "Stopping the ThixDock engine …"));
             try
             {
                 await StopDistributionAsync(CancellationToken.None);
@@ -510,7 +510,7 @@ public static class ThixEngineService
             }
         }
 
-        SetState(cancelled ? ThixEngineState.Stopped : ThixEngineState.Failed, cancelled ? "Abgebrochen." : exception.Message);
+        SetState(cancelled ? ThixEngineState.Stopped : ThixEngineState.Failed, cancelled ? T("Abgebrochen.", "Canceled.") : exception.Message);
         EngineService.Kick();
     }
 
@@ -523,13 +523,13 @@ public static class ThixEngineService
         else
         {
             var settings = SettingsService.Get();
-            progress?.Report("Starte die virtuelle Maschine (das erste Mal dauert es ein paar Minuten) …");
+            progress?.Report(T("Starte die virtuelle Maschine (das erste Mal dauert es ein paar Minuten) …", "Starting the virtual machine (the first time takes a few minutes) …"));
             var start = await ProcessRunner.RunAsync(ColimaPath()!, ["start", ColimaProfile, "--runtime", "docker", "--cpu", settings.EngineCpus.ToString(),
                     "--memory", settings.EngineMemoryGb.ToString(), "--disk", settings.EngineDiskGb.ToString()], line => progress?.Report(line), environment: MacEnvironment(),
                 cancellationToken: cancellationToken);
             if (!start.Succeeded)
             {
-                SetState(ThixEngineState.Failed, $"Colima ist nicht gestartet: {start.Message}");
+                SetState(ThixEngineState.Failed, F("Colima ist nicht gestartet: {0}", "Colima did not start: {0}", start.Message));
                 throw new BusinessException(_message);
             }
         }
@@ -545,14 +545,14 @@ public static class ThixEngineService
 
             if ((_daemon is { HasExited: true } ended ? ended.ExitCode : _daemonExitForTests) is { } exitCode)
             {
-                SetState(ThixEngineState.Failed, $"dockerd hat sich beendet (Code {exitCode}). Details im Protokoll der Engine ({EngineLogFile}).");
+                SetState(ThixEngineState.Failed, F("dockerd hat sich beendet (Code {0}). Details im Protokoll der Engine ({1}).", "dockerd exited (code {0}). Details in the engine's log ({1}).", exitCode, EngineLogFile));
                 throw new BusinessException(_message);
             }
 
             await Task.Delay(1000, cancellationToken);
         }
 
-        SetState(ThixEngineState.Failed, "Die ThixDock-Engine antwortet nicht.");
+        SetState(ThixEngineState.Failed, T("Die ThixDock-Engine antwortet nicht.", "The ThixDock engine does not respond."));
         throw new BusinessException(_message);
     }
 
@@ -561,7 +561,7 @@ public static class ThixEngineService
 
     private static void StartDaemon(IProgress<string>? progress)
     {
-        progress?.Report("Starte dockerd in WSL …");
+        progress?.Report(T("Starte dockerd in WSL …", "Starting dockerd in WSL …"));
         Directory.CreateDirectory(AppPaths.EngineDirectory);
         var wsl = WslPath() ?? "wsl.exe";
         // --exec: the arguments reach sh as they are (no second round through the login shell); $1 is the log file
@@ -598,7 +598,7 @@ public static class ThixEngineService
             UnpublishPipe();
             if (_state is ThixEngineState.Running or ThixEngineState.Starting)
             {
-                SetState(ThixEngineState.Stopped, "Die ThixDock-Engine wurde beendet.");
+                SetState(ThixEngineState.Stopped, T("Die ThixDock-Engine wurde beendet.", "The ThixDock engine has stopped."));
                 EngineService.Kick();
             }
         };
@@ -652,7 +652,7 @@ public static class ThixEngineService
             return;
         }
 
-        SetState(ThixEngineState.Stopping, "Die ThixDock-Engine wird gestoppt …");
+        SetState(ThixEngineState.Stopping, T("Die ThixDock-Engine wird gestoppt …", "Stopping the ThixDock engine …"));
         UnpublishPipe();
         try
         {
@@ -680,7 +680,7 @@ public static class ThixEngineService
             }
             else
             {
-                SetState(ThixEngineState.Stopped, exception is OperationCanceledException ? "Gestoppt." : exception.Message);
+                SetState(ThixEngineState.Stopped, exception is OperationCanceledException ? T("Gestoppt.", "Stopped.") : exception.Message);
                 EngineService.Kick();
             }
 
@@ -690,10 +690,10 @@ public static class ThixEngineService
             }
 
             Log.Error("Stopping the ThixDock engine failed", exception);
-            throw new BusinessException($"Die ThixDock-Engine konnte nicht gestoppt werden: {exception.Message}");
+            throw new BusinessException(F("Die ThixDock-Engine konnte nicht gestoppt werden: {0}", "The ThixDock engine could not be stopped: {0}", exception.Message));
         }
 
-        SetState(ThixEngineState.Stopped, "Gestoppt.");
+        SetState(ThixEngineState.Stopped, T("Gestoppt.", "Stopped."));
         EngineService.Kick();
     }
 
@@ -811,7 +811,7 @@ public static class ThixEngineService
         }
 
         await StopCoreAsync(cancellationToken);
-        SetState(ThixEngineState.Removing, "Die ThixDock-Engine wird entfernt …");
+        SetState(ThixEngineState.Removing, T("Die ThixDock-Engine wird entfernt …", "Removing the ThixDock engine …"));
         var result = OperatingSystem.IsWindows()
             ? await ProcessRunner.RunAsync(WslPath() ?? "wsl.exe", ["--unregister", DistributionName], cancellationToken: cancellationToken)
             : await ProcessRunner.RunAsync(ColimaPath() ?? "colima", ["delete", ColimaProfile, "--force"], environment: MacEnvironment(), cancellationToken: cancellationToken);
@@ -819,7 +819,7 @@ public static class ThixEngineService
         if (!result.Succeeded && IsInstalled)
         {
             SetState(ThixEngineState.Stopped, result.Message);
-            throw new BusinessException($"Die Engine konnte nicht entfernt werden: {result.Message}");
+            throw new BusinessException(F("Die Engine konnte nicht entfernt werden: {0}", "The engine could not be removed: {0}", result.Message));
         }
 
         if (OperatingSystem.IsWindows())
@@ -833,7 +833,7 @@ public static class ThixEngineService
             }
         }
 
-        SetState(ThixEngineState.NotInstalled, "Entfernt.");
+        SetState(ThixEngineState.NotInstalled, T("Entfernt.", "Removed."));
         EngineService.Kick();
     }
 
@@ -857,7 +857,7 @@ public static class ThixEngineService
 
         if (!SettingsService.Get().StartEngineWithApp)
         {
-            SetState(ThixEngineState.Stopped, "Gestoppt.");
+            SetState(ThixEngineState.Stopped, T("Gestoppt.", "Stopped."));
             return;
         }
 
@@ -899,11 +899,11 @@ public static class ThixEngineService
     {
         if (State is ThixEngineState.Running or ThixEngineState.Starting)
         {
-            progress?.Report("Stoppe die ThixDock-Engine …");
+            progress?.Report(T("Stoppe die ThixDock-Engine …", "Stopping the ThixDock engine …"));
             await StopCoreAsync(cancellationToken);
         }
 
-        progress?.Report("Starte die ThixDock-Engine …");
+        progress?.Report(T("Starte die ThixDock-Engine …", "Starting the ThixDock engine …"));
         await StartCoreAsync(progress, cancellationToken);
     }
 
@@ -953,7 +953,7 @@ public static class ThixEngineService
             cancellationToken: cancellationToken);
         if (!result.Succeeded)
         {
-            throw new BusinessException($"Die Engine-Konfiguration konnte nicht gelesen werden: {result.Message}");
+            throw new BusinessException(F("Die Engine-Konfiguration konnte nicht gelesen werden: {0}", "The engine configuration could not be read: {0}", result.Message));
         }
 
         var text = result.Output.Replace("\0", "", StringComparison.Ordinal).Trim();
@@ -969,27 +969,27 @@ public static class ThixEngineService
         const string field = "DaemonConfig";
         if (string.IsNullOrWhiteSpace(text))
         {
-            throw new BusinessException("Die Konfiguration ist leer – eine leere Konfiguration ist {}.", field);
+            throw new BusinessException(T("Die Konfiguration ist leer – eine leere Konfiguration ist {}.", "The configuration is empty – an empty configuration is {}."), field);
         }
 
         JsonObject config;
         try
         {
-            config = JsonNode.Parse(text) as JsonObject ?? throw new BusinessException("Die Konfiguration muss ein JSON-Objekt sein: { … }.", field);
+            config = JsonNode.Parse(text) as JsonObject ?? throw new BusinessException(T("Die Konfiguration muss ein JSON-Objekt sein: { … }.", "The configuration must be a JSON object: { … }."), field);
             _ = config.Count; // reads every key: a key twice fails here
         }
         catch (JsonException exception)
         {
-            throw new BusinessException($"Das ist kein gültiges JSON: {exception.Message}", field);
+            throw new BusinessException(F("Das ist kein gültiges JSON: {0}", "This is not valid JSON: {0}", exception.Message), field);
         }
         catch (ArgumentException exception)
         {
-            throw new BusinessException($"Ein Schlüssel steht doppelt in der Konfiguration ({exception.Message}).", field);
+            throw new BusinessException(F("Ein Schlüssel steht doppelt in der Konfiguration ({0}).", "A key appears twice in the configuration ({0}).", exception.Message), field);
         }
 
         if (DaemonKeysOfThixDock.FirstOrDefault(config.ContainsKey) is { } own)
         {
-            throw new BusinessException($"„{own}“ legt ThixDock selbst fest (die Engine antwortet über WSL und die Pipe; der Stopp findet dockerd über seine PID-Datei).", field);
+            throw new BusinessException(F("„{0}“ legt ThixDock selbst fest (die Engine antwortet über WSL und die Pipe; der Stopp findet dockerd über seine PID-Datei).", "ThixDock sets “{0}” itself (the engine answers through WSL and the pipe; the stop finds dockerd through its PID file).", own), field);
         }
 
         return text.ReplaceLineEndings("\n").Trim() + "\n";
@@ -1007,15 +1007,15 @@ public static class ThixEngineService
         var config = ValidateDaemonConfig(text);
         if (State is ThixEngineState.Installing or ThixEngineState.Removing or ThixEngineState.Starting or ThixEngineState.Stopping)
         {
-            throw new BusinessException("Die ThixDock-Engine ist gerade beschäftigt – versuche es gleich noch einmal.");
+            throw new BusinessException(T("Die ThixDock-Engine ist gerade beschäftigt – versuche es gleich noch einmal.", "The ThixDock engine is busy right now – try again in a moment."));
         }
 
-        progress?.Report($"dockerd prüft die Konfiguration und ThixDock schreibt {DaemonConfigPath} …");
+        progress?.Report(F("dockerd prüft die Konfiguration und ThixDock schreibt {0} …", "dockerd checks the configuration and ThixDock writes {0} …", DaemonConfigPath));
         var write = await ProcessRunner.RunAsync(WslPath() ?? "wsl.exe", ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", Script(WriteConfigScript)],
             line => progress?.Report(line), standardInput: config, cancellationToken: cancellationToken);
         if (!write.Succeeded)
         {
-            throw new BusinessException($"dockerd nimmt die Konfiguration nicht an: {write.Message}", "DaemonConfig");
+            throw new BusinessException(F("dockerd nimmt die Konfiguration nicht an: {0}", "dockerd does not accept the configuration: {0}", write.Message), "DaemonConfig");
         }
 
         Log.Info("ThixDock engine: daemon.json written");
@@ -1044,13 +1044,15 @@ public static class ThixEngineService
     {
         const string field = "DaemonConfig";
         Log.Warning($"ThixDock engine: dockerd did not start with the new daemon.json ({failure.Message}); the one before is restored");
-        progress?.Report("dockerd startet mit der neuen Konfiguration nicht – ThixDock stellt die vorige wieder her …");
+        progress?.Report(T("dockerd startet mit der neuen Konfiguration nicht – ThixDock stellt die vorige wieder her …", "dockerd does not start with the new configuration – ThixDock restores the previous one …"));
         var restore = await ProcessRunner.RunAsync(WslPath() ?? "wsl.exe", ["-d", DistributionName, "-u", "root", "--exec", "/bin/sh", "-c", Script(RestoreConfigScript)],
             cancellationToken: CancellationToken.None);
         if (!restore.Succeeded)
         {
-            throw new BusinessException($"dockerd startet mit der neuen Konfiguration nicht ({failure.Message}), und die vorige ließ sich nicht wiederherstellen: " +
-                                        $"{restore.Message}. Sie liegt in {DaemonConfigPath}.bak.", field);
+            throw new BusinessException(F("dockerd startet mit der neuen Konfiguration nicht ({0}), und die vorige ließ sich nicht wiederherstellen: " +
+                                          "{1}. Sie liegt in {2}.bak.",
+                                          "dockerd does not start with the new configuration ({0}), and the previous one could not be restored: " +
+                                          "{1}. It is in {2}.bak.", failure.Message, restore.Message, DaemonConfigPath), field);
         }
 
         try
@@ -1059,24 +1061,28 @@ public static class ThixEngineService
         }
         catch (BusinessException again)
         {
-            throw new BusinessException($"dockerd startet mit der neuen Konfiguration nicht ({failure.Message}). Die vorige ist wiederhergestellt, aber auch mit ihr " +
-                                        $"startet die Engine nicht: {again.Message}", field);
+            throw new BusinessException(F("dockerd startet mit der neuen Konfiguration nicht ({0}). Die vorige ist wiederhergestellt, aber auch mit ihr " +
+                                          "startet die Engine nicht: {1}",
+                                          "dockerd does not start with the new configuration ({0}). The previous one is restored, but the engine does not " +
+                                          "start with it either: {1}", failure.Message, again.Message), field);
         }
 
-        throw new BusinessException($"dockerd startet mit dieser Konfiguration nicht ({failure.Message}) – ThixDock hat die vorige wiederhergestellt, die Engine " +
-                                    "läuft wieder damit.", field);
+        throw new BusinessException(F("dockerd startet mit dieser Konfiguration nicht ({0}) – ThixDock hat die vorige wiederhergestellt, die Engine " +
+                                      "läuft wieder damit.",
+                                      "dockerd does not start with this configuration ({0}) – ThixDock restored the previous one, the engine " +
+                                      "runs with it again.", failure.Message), field);
     }
 
     private static void EnsureDaemonConfigEditable()
     {
         if (!CanEditDaemonConfig)
         {
-            throw new BusinessException("Die Engine-Konfiguration der ThixDock-Engine lässt sich hier nur unter Windows bearbeiten (macOS: „colima start --edit thixdock“).");
+            throw new BusinessException(T("Die Engine-Konfiguration der ThixDock-Engine lässt sich hier nur unter Windows bearbeiten (macOS: „colima start --edit thixdock“).", "The engine configuration of the ThixDock engine can only be edited here on Windows (macOS: “colima start --edit thixdock”)."));
         }
 
         if (!IsInstalled)
         {
-            throw new BusinessException("Die ThixDock-Engine ist noch nicht eingerichtet.");
+            throw new BusinessException(T("Die ThixDock-Engine ist noch nicht eingerichtet.", "The ThixDock engine is not set up yet."));
         }
     }
 
@@ -1138,7 +1144,7 @@ public static class ThixEngineService
 
     private static void SetRunning()
     {
-        SetState(ThixEngineState.Running, "Läuft.");
+        SetState(ThixEngineState.Running, T("Läuft.", "Running."));
         PublishPipe();
         EngineService.Kick();
     }

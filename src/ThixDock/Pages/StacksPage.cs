@@ -20,20 +20,20 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class StacksPage : UserControl, IEnginePage
 {
-    private static readonly string[] Filters = ["Alle", "Laufend", "Gestoppt", "Nur gespeichert", "Nur in der Engine"];
-    private static readonly string[] Sorts = ["Nach Name", "Nach Containern"];
+    private static string[] Filters => [T("Alle", "All"), T("Laufend", "Running"), T("Gestoppt", "Stopped"), T("Nur gespeichert", "Saved only"), T("Nur in der Engine", "Only in the engine")];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Nach Containern", "By containers")];
 
-    private readonly ListToolbar _toolbar = new("Stacks suchen", Filters, Sorts);
+    private readonly ListToolbar _toolbar = new(T("Stacks suchen", "Search stacks"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _newButton = PageLayout.Primary("plus", "Neuer Stack");
-    private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
-    private readonly Button _deployButton = PageLayout.Button("rocket", "Bereitstellen");
-    private readonly Button _startButton = PageLayout.Button("play", "Starten");
-    private readonly Button _stopButton = PageLayout.Button("stop", "Stoppen");
-    private readonly Button _restartButton = PageLayout.Button("refresh", "Neu starten");
-    private readonly Button _downButton = PageLayout.Button("power", "Herunterfahren …");
+    private readonly Button _newButton = PageLayout.Primary("plus", T("Neuer Stack", "New stack"));
+    private readonly Button _editButton = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _deployButton = PageLayout.Button("rocket", T("Bereitstellen", "Deploy"));
+    private readonly Button _startButton = PageLayout.Button("play", T("Starten", "Start"));
+    private readonly Button _stopButton = PageLayout.Button("stop", T("Stoppen", "Stop"));
+    private readonly Button _restartButton = PageLayout.Button("refresh", T("Neu starten", "Restart"));
+    private readonly Button _downButton = PageLayout.Button("power", T("Herunterfahren …", "Shut down …"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Control _listView;
     private readonly StackForm _form = new();
@@ -49,13 +49,14 @@ public sealed class StacksPage : UserControl, IEnginePage
         _table = new DataTable(
         [
             new TableColumn("Name", new GridLength(3, GridUnitType.Star), row => NameCell((StackOverview)row)),
-            new TableColumn("Dienste", new GridLength(3, GridUnitType.Star), row => DataTable.Text(ServicesText((StackOverview)row), muted: true)),
-            new TableColumn("Container", new GridLength(2, GridUnitType.Star), row => ContainerCell((StackOverview)row)),
-            new TableColumn("Quelle", new GridLength(2, GridUnitType.Star), row => SourceCell((StackOverview)row)),
+            new TableColumn(T("Dienste", "Services"), new GridLength(3, GridUnitType.Star), row => DataTable.Text(ServicesText((StackOverview)row), muted: true)),
+            new TableColumn(T("Container", "Containers"), new GridLength(2, GridUnitType.Star), row => ContainerCell((StackOverview)row)),
+            new TableColumn(T("Quelle", "Source"), new GridLength(2, GridUnitType.Star), row => SourceCell((StackOverview)row)),
         ], "Stacks")
         {
             KeyOf = row => ((StackOverview)row).Name,
-            EmptyText = "Keine Stacks. Lege mit „Neuer Stack“ eine Compose-Datei an – ThixDock behält sie und startet sie in der gewählten Engine.",
+            EmptyText = T("Keine Stacks. Lege mit „Neuer Stack“ eine Compose-Datei an – ThixDock behält sie und startet sie in der gewählten Engine.",
+                "No stacks. Create a compose file with “New stack” – ThixDock keeps it and starts it in the chosen engine."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowForm((StackOverview)row);
@@ -215,10 +216,12 @@ public sealed class StacksPage : UserControl, IEnginePage
     {
         if (!stack.IsDeployed)
         {
-            return ("Nicht bereitgestellt", "Mat.TextFaint");
+            return (T("Nicht bereitgestellt", "Not deployed"), "Mat.TextFaint");
         }
 
-        var word = $"{stack.Running} von {stack.Containers.Count} {(stack.Running == 1 ? "läuft" : "laufen")}";
+        var word = stack.Running == 1
+            ? F("{0} von {1} läuft", "{0} of {1} running", stack.Running, stack.Containers.Count)
+            : F("{0} von {1} laufen", "{0} of {1} running", stack.Running, stack.Containers.Count);
         return stack.Running == stack.Containers.Count ? (word, "Mat.Success")
             : stack.Running > 0 ? (word, "Mat.Warning")
             : (word, "Mat.TextFaint");
@@ -257,8 +260,8 @@ public sealed class StacksPage : UserControl, IEnginePage
         _table.Items = list.Cast<object>().ToList();
         var running = _stacks.Count(stack => stack.Running > 0);
         _count.Text = list.Count == _stacks.Count
-            ? $"{Texts.Count(_stacks.Count, "Stack", "Stacks")} · {running} {(running == 1 ? "läuft" : "laufen")}"
-            : $"{list.Count} von {_stacks.Count} Stacks";
+            ? $"{Texts.Count(_stacks.Count, T("Stack", "stack"), T("Stacks", "stacks"))} · {(running == 1 ? F("{0} läuft", "{0} running", running) : F("{0} laufen", "{0} running", running))}"
+            : F("{0} von {1} Stacks", "{0} of {1} stacks", list.Count, _stacks.Count);
         UpdateActions();
     }
 
@@ -281,21 +284,24 @@ public sealed class StacksPage : UserControl, IEnginePage
                 await _form.DeployAsync();
             }
         };
-        ToolTip.SetTip(_deployButton, "Startet den gespeicherten Stack mit „docker compose up“ in der gewählten Engine (die Ausgabe zeigt sich dabei).");
-        _startButton.Click += async (_, _) => await ActAsync(name => StackService.StartAsync(name), "gestartet");
-        _stopButton.Click += async (_, _) => await ActAsync(name => StackService.StopAsync(name), "gestoppt");
-        _restartButton.Click += async (_, _) => await ActAsync(name => StackService.RestartAsync(name), "neu gestartet");
+        ToolTip.SetTip(_deployButton, T("Startet den gespeicherten Stack mit „docker compose up“ in der gewählten Engine (die Ausgabe zeigt sich dabei).",
+            "Starts the saved stack with “docker compose up” in the chosen engine (its output shows meanwhile)."));
+        _startButton.Click += async (_, _) => await ActAsync(name => StackService.StartAsync(name), T("gestartet", "started"));
+        _stopButton.Click += async (_, _) => await ActAsync(name => StackService.StopAsync(name), T("gestoppt", "stopped"));
+        _restartButton.Click += async (_, _) => await ActAsync(name => StackService.RestartAsync(name), T("neu gestartet", "restarted"));
         _downButton.Click += async (_, _) => await DownAsync();
-        ToolTip.SetTip(_downButton, "docker compose down: entfernt die Container und Netzwerke des Stacks in der Engine.");
+        ToolTip.SetTip(_downButton, T("docker compose down: entfernt die Container und Netzwerke des Stacks in der Engine.",
+            "docker compose down: removes the containers and networks of the stack in the engine."));
         _deleteButton.Click += async (_, _) => await DeleteAsync();
-        ToolTip.SetTip(_deleteButton, "ThixDock vergisst den gespeicherten Stack; die Engine bleibt unberührt.");
+        ToolTip.SetTip(_deleteButton, T("ThixDock vergisst den gespeicherten Stack; die Engine bleibt unberührt.", "ThixDock forgets the saved stack; the engine stays untouched."));
 
         // the two that remove something come after the gap
         ActionBar.SetSeparated(_downButton, true);
         ActionBar.SetSeparated(_deleteButton, false);
         var actions = new ActionBar { Children = { _newButton, _editButton, _deployButton, _startButton, _stopButton, _restartButton, _downButton, _deleteButton } };
         return PageLayout.List("Stacks",
-            "Compose-Projekte: die Stacks, die ThixDock behält (auch in der Cloud), und alle, die in der gewählten Engine laufen. „Bereitstellen“ startet einen gespeicherten Stack mit „docker compose up“ dort, wo die Engine läuft.",
+            T("Compose-Projekte: die Stacks, die ThixDock behält (auch in der Cloud), und alle, die in der gewählten Engine laufen. „Bereitstellen“ startet einen gespeicherten Stack mit „docker compose up“ dort, wo die Engine läuft.",
+                "Compose projects: the stacks ThixDock keeps (in the cloud too) and all that run in the chosen engine. “Deploy” starts a saved stack with “docker compose up” where the engine runs."),
             _toolbar, _message, _table, actions, _count);
     }
 
@@ -332,7 +338,7 @@ public sealed class StacksPage : UserControl, IEnginePage
             return;
         }
 
-        var what = selected.Count == 1 ? $"Der Stack „{selected[0].Name}“" : $"{selected.Count} Stacks";
+        var what = selected.Count == 1 ? F("Der Stack „{0}“", "The stack “{0}”", selected[0].Name) : F("{0} Stacks", "{0} stacks", selected.Count);
         _message.Show($"{what} …", InfoSeverity.Info);
         try
         {
@@ -341,7 +347,7 @@ public sealed class StacksPage : UserControl, IEnginePage
                 await action(stack.Name);
             }
 
-            _message.Show($"{what} {(selected.Count == 1 ? "wurde" : "wurden")} {done}.", InfoSeverity.Success);
+            _message.Show(selected.Count == 1 ? F("{0} wurde {1}.", "{0} was {1}.", what, done) : F("{0} wurden {1}.", "{0} were {1}.", what, done), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -371,13 +377,15 @@ public sealed class StacksPage : UserControl, IEnginePage
     /// <summary>"docker compose down" of a stack (also for tests, without the question).</summary>
     public async Task DownAsync(string name, bool removeVolumes)
     {
-        _message.Show($"Der Stack „{name}“ wird heruntergefahren …", InfoSeverity.Info);
+        _message.Show(F("Der Stack „{0}“ wird heruntergefahren …", "Shutting down the stack “{0}” …", name), InfoSeverity.Info);
         try
         {
             await StackService.DownAsync(name, removeVolumes);
             _message.Show(removeVolumes
-                ? $"Der Stack „{name}“ ist heruntergefahren: Container, Netzwerke und Volumes sind entfernt."
-                : $"Der Stack „{name}“ ist heruntergefahren: Container und Netzwerke sind entfernt, die Volumes blieben.", InfoSeverity.Success);
+                ? F("Der Stack „{0}“ ist heruntergefahren: Container, Netzwerke und Volumes sind entfernt.",
+                    "The stack “{0}” is shut down: containers, networks and volumes are removed.", name)
+                : F("Der Stack „{0}“ ist heruntergefahren: Container und Netzwerke sind entfernt, die Volumes blieben.",
+                    "The stack “{0}” is shut down: containers and networks are removed, the volumes stayed.", name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -394,9 +402,13 @@ public sealed class StacksPage : UserControl, IEnginePage
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Stack löschen?",
-                $"ThixDock vergisst den Stack „{stack.Name}“ mit seiner Compose-Datei und .env – auf allen Geräten der Cloud. Die Engine bleibt unberührt: {(stack.IsDeployed ? "seine Container laufen weiter (dafür gibt es „Herunterfahren“)." : "dort ist von ihm nichts.")}",
-                "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Stack löschen?", "Delete stack?"),
+                F("ThixDock vergisst den Stack „{0}“ mit seiner Compose-Datei und .env – auf allen Geräten der Cloud. Die Engine bleibt unberührt: {1}",
+                    "ThixDock forgets the stack “{0}” with its compose file and .env – on every device of the cloud. The engine stays untouched: {1}", stack.Name,
+                    stack.IsDeployed
+                        ? T("seine Container laufen weiter (dafür gibt es „Herunterfahren“).", "its containers keep running (that is what “Shut down” is for).")
+                        : T("dort ist von ihm nichts.", "nothing of it is there.")),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -404,7 +416,8 @@ public sealed class StacksPage : UserControl, IEnginePage
         try
         {
             StackService.Delete(definition.Id);
-            _message.Show($"Der Stack „{stack.Name}“ ist gelöscht. Was in der Engine läuft, blieb unberührt.", InfoSeverity.Success);
+            _message.Show(F("Der Stack „{0}“ ist gelöscht. Was in der Engine läuft, blieb unberührt.", "The stack “{0}” is deleted. What runs in the engine stayed untouched.", stack.Name),
+                InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -415,7 +428,7 @@ public sealed class StacksPage : UserControl, IEnginePage
     }
 
     private static Control NameCell(StackOverview stack) =>
-        DataTable.TwoLines(stack.Name, stack.Definition is { Description.Length: > 0 } definition ? definition.Description : stack.IsDeployed ? "Compose-Projekt" : "", "layers");
+        DataTable.TwoLines(stack.Name, stack.Definition is { Description.Length: > 0 } definition ? definition.Description : stack.IsDeployed ? T("Compose-Projekt", "Compose project") : "", "layers");
 
     /// <summary>The services of a stack: of its containers and of its compose file.</summary>
     private static string ServicesText(StackOverview stack)
@@ -441,12 +454,12 @@ public sealed class StacksPage : UserControl, IEnginePage
         var panel = new WrapPanel { Orientation = Orientation.Horizontal };
         if (stack.Definition is not null)
         {
-            panel.Children.Add(DataTable.Badge("Gespeichert").With(badge => badge.Margin = new Thickness(0, 2, 6, 2)));
+            panel.Children.Add(DataTable.Badge(T("Gespeichert", "Saved")).With(badge => badge.Margin = new Thickness(0, 2, 6, 2)));
         }
 
         if (stack.IsDeployed)
         {
-            panel.Children.Add(DataTable.Badge("In der Engine", soft: false).With(badge => badge.Margin = new Thickness(0, 2, 6, 2)));
+            panel.Children.Add(DataTable.Badge(T("In der Engine", "In the engine"), soft: false).With(badge => badge.Margin = new Thickness(0, 2, 6, 2)));
         }
 
         return panel;
@@ -456,12 +469,12 @@ public sealed class StacksPage : UserControl, IEnginePage
 /// <summary>"Stack herunterfahren?": the question of docker compose down, with the choice to remove the volumes too.</summary>
 internal sealed class StackDownDialog : MatWindow
 {
-    private readonly CheckBox _volumes = new() { Content = "Volumes auch löschen (die Daten des Stacks gehen verloren)" };
+    private readonly CheckBox _volumes = new() { Content = T("Volumes auch löschen (die Daten des Stacks gehen verloren)", "Delete the volumes too (the data of the stack is lost)") };
     private bool _confirmed;
 
     private StackDownDialog(StackOverview stack)
     {
-        Title = "Stack herunterfahren?";
+        Title = T("Stack herunterfahren?", "Shut down stack?");
         Width = 460;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
@@ -469,20 +482,24 @@ internal sealed class StackDownDialog : MatWindow
         ShowInTaskbar = false;
         this.Use(BackgroundProperty, "Mat.Surface");
 
-        var confirm = new Button { Content = new IconLabel { Icon = "power", Text = "Herunterfahren" }, Theme = Ui.Theme("MatButton.Danger") };
+        var confirm = new Button { Content = new IconLabel { Icon = "power", Text = T("Herunterfahren", "Shut down") }, Theme = Ui.Theme("MatButton.Danger") };
         confirm.Click += (_, _) =>
         {
             _confirmed = true;
             Close();
         };
-        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = "Abbrechen" }, IsCancel = true, IsDefault = true };
+        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = T("Abbrechen", "Cancel") }, IsCancel = true, IsDefault = true };
         cancel.Click += (_, _) => Close();
 
         var heading = new TextBlock { Text = Title, FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
         var text = new SelectableTextBlock
         {
-            Text = $"Die {Texts.Count(stack.Containers.Count, "Container", "Container")} und die Netzwerke von „{stack.Name}“ werden aus der Engine entfernt (docker compose down). "
-                   + (stack.Definition is null ? "ThixDock kennt seine Compose-Datei nicht – danach ist er aus der Liste verschwunden." : "Der gespeicherte Stack bleibt; „Bereitstellen“ startet ihn wieder."),
+            Text = F("Die {0} und die Netzwerke von „{1}“ werden aus der Engine entfernt (docker compose down). ",
+                       "The {0} and the networks of “{1}” are removed from the engine (docker compose down). ",
+                       Texts.Count(stack.Containers.Count, T("Container", "container"), T("Container", "containers")), stack.Name)
+                   + (stack.Definition is null
+                       ? T("ThixDock kennt seine Compose-Datei nicht – danach ist er aus der Liste verschwunden.", "ThixDock does not know its compose file – afterwards it is gone from the list.")
+                       : T("Der gespeicherte Stack bleibt; „Bereitstellen“ startet ihn wieder.", "The saved stack stays; “Deploy” starts it again.")),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 14),
         }.Use(SelectableTextBlock.ForegroundProperty, "Mat.TextMuted");

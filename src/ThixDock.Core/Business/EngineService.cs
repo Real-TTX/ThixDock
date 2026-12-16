@@ -23,7 +23,7 @@ public static class EngineService
 
     private static readonly object Gate = new();
     private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(5);
-    private static EngineStatus _status = new(null, EngineState.Unknown, "Suche Engine …");
+    private static EngineStatus _status = new(null, EngineState.Unknown, T("Suche Engine …", "Looking for an engine …"));
     private static CancellationTokenSource? _stop;
     private static CancellationTokenSource _kick = new();
     private static Task? _loop;
@@ -83,18 +83,18 @@ public static class EngineService
         }
     }
 
-    public static EngineTarget ThixEngineTarget => new(ThixEngineKey, "ThixDock-Engine",
-        OperatingSystem.IsWindows() ? "Eigene Engine in WSL 2 auf diesem PC" : "Eigene Engine in einer virtuellen Maschine (Colima) auf diesem Mac",
+    public static EngineTarget ThixEngineTarget => new(ThixEngineKey, T("ThixDock-Engine", "ThixDock engine"),
+        OperatingSystem.IsWindows() ? T("Eigene Engine in WSL 2 auf diesem PC", "Own engine in WSL 2 on this PC") : T("Eigene Engine in einer virtuellen Maschine (Colima) auf diesem Mac", "Own engine in a virtual machine (Colima) on this Mac"),
         EngineSource.ThixEngine, ThixEngineService.Endpoint);
 
-    public static EngineTarget DemoTarget { get; } = new(DemoKey, "Demo", "Eine Engine im Speicher mit Beispielen", EngineSource.Demo, new DockerEndpoint(EndpointKind.Demo, "demo"));
+    public static EngineTarget DemoTarget => new(DemoKey, "Demo", T("Eine Engine im Speicher mit Beispielen", "An engine in memory with examples"), EngineSource.Demo, new DockerEndpoint(EndpointKind.Demo, "demo"));
 
     /// <summary>Shows another engine (remembered in the settings; the loop connects to it at once).</summary>
     public static void Select(string key)
     {
         if (Targets().All(target => target.Key != key))
         {
-            throw new BusinessException("Diese Engine gibt es nicht mehr.");
+            throw new BusinessException(T("Diese Engine gibt es nicht mehr.", "This engine no longer exists."));
         }
 
         SettingsService.Remember(settings => settings with { SelectedEngine = key });
@@ -158,7 +158,7 @@ public static class EngineService
     /// </summary>
     internal static async Task<T> UseAsync<T>(Func<DockerClient, Task<T>> call, CancellationToken cancellationToken = default)
     {
-        var target = Current ?? throw new BusinessException("Es ist keine Docker-Engine eingerichtet. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine.");
+        var target = Current ?? throw new BusinessException(CoreLanguage.T("Es ist keine Docker-Engine eingerichtet. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine.", "No Docker engine is set up. Set up the ThixDock engine or connect to an engine."));
         if (IsStoppedThixEngine(target))
         {
             // asking it would start the WSL distribution again (and fail, without dockerd)
@@ -211,7 +211,7 @@ public static class EngineService
     /// <summary>Tries an engine of the list without choosing it ("Testen"): what it says about itself.</summary>
     public static Task<EngineInfo> TestAsync(string key, CancellationToken cancellationToken = default)
     {
-        var target = Targets().FirstOrDefault(candidate => candidate.Key == key) ?? throw new BusinessException("Diese Engine gibt es nicht mehr.");
+        var target = Targets().FirstOrDefault(candidate => candidate.Key == key) ?? throw new BusinessException(T("Diese Engine gibt es nicht mehr.", "This engine no longer exists."));
         if (target.Source == EngineSource.Connection)
         {
             AccessPolicy.EnsureRemoteEnginesAllowed();
@@ -220,7 +220,7 @@ public static class EngineService
         if (IsStoppedThixEngine(target))
         {
             // asking it would start the WSL distribution again (and fail, without dockerd)
-            throw new BusinessException(ThixEngineService.IsInstalled ? StoppedMessage : "Die ThixDock-Engine ist noch nicht eingerichtet.");
+            throw new BusinessException(ThixEngineService.IsInstalled ? StoppedMessage : T("Die ThixDock-Engine ist noch nicht eingerichtet.", "The ThixDock engine is not set up yet."));
         }
 
         if (IsServedByThixEngine(target))
@@ -263,7 +263,7 @@ public static class EngineService
             catch (Exception exception) when (IsUnreachable(exception) || exception is CryptographicException)
             {
                 var reason = client.TransportError ?? exception.InnerException?.Message ?? exception.Message;
-                throw new BusinessException($"Keine Antwort von {endpoint.Text}: {reason}");
+                throw new BusinessException(F("Keine Antwort von {0}: {1}", "No answer from {0}: {1}", endpoint.Text, reason));
             }
         }
     }
@@ -280,7 +280,7 @@ public static class EngineService
             DemoEngine.Restart();
         }
 
-        _status = new EngineStatus(null, EngineState.Unknown, "Suche Engine …");
+        _status = new EngineStatus(null, EngineState.Unknown, T("Suche Engine …", "Looking for an engine …"));
     }
 
     /// <summary>The demo in the list of a development build (THIXDOCK_DEMO=1).</summary>
@@ -292,7 +292,7 @@ public static class EngineService
         var target = Current;
         if (target is null)
         {
-            SetStatus(new EngineStatus(null, EngineState.NotSetUp, "Keine Docker-Engine gefunden."));
+            SetStatus(new EngineStatus(null, EngineState.NotSetUp, T("Keine Docker-Engine gefunden.", "No Docker engine found.")));
             return;
         }
 
@@ -346,14 +346,14 @@ public static class EngineService
                 target = Current;
                 if (target is null)
                 {
-                    SetStatus(new EngineStatus(null, EngineState.NotSetUp, "Keine Docker-Engine gefunden. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine."));
+                    SetStatus(new EngineStatus(null, EngineState.NotSetUp, T("Keine Docker-Engine gefunden. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine.", "No Docker engine found. Set up the ThixDock engine or connect to an engine.")));
                     await Task.Delay(TimeSpan.FromSeconds(15), round.Token);
                     continue;
                 }
 
                 if (target.Source == EngineSource.ThixEngine && !ThixEngineService.IsInstalled)
                 {
-                    SetStatus(new EngineStatus(target, EngineState.NotSetUp, "Die ThixDock-Engine ist noch nicht eingerichtet."));
+                    SetStatus(new EngineStatus(target, EngineState.NotSetUp, T("Die ThixDock-Engine ist noch nicht eingerichtet.", "The ThixDock engine is not set up yet.")));
                     await Task.Delay(TimeSpan.FromSeconds(15), round.Token);
                     continue;
                 }
@@ -368,7 +368,7 @@ public static class EngineService
 
                 if (_status.Target?.Key != target.Key || _status.State != EngineState.Running)
                 {
-                    SetStatus(new EngineStatus(target, EngineState.Connecting, $"Verbinde mit {target.Name} …", _status.Target?.Key == target.Key ? _status.Info : null));
+                    SetStatus(new EngineStatus(target, EngineState.Connecting, F("Verbinde mit {0} …", "Connecting to {0} …", target.Name), _status.Target?.Key == target.Key ? _status.Info : null));
                 }
 
                 var connected = ClientFor(target);
@@ -427,7 +427,7 @@ public static class EngineService
     {
         if (target is null)
         {
-            return new EngineStatus(null, EngineState.Unreachable, $"Die Engine ist nicht erreichbar ({exception.Message}).");
+            return new EngineStatus(null, EngineState.Unreachable, F("Die Engine ist nicht erreichbar ({0}).", "The engine cannot be reached ({0}).", exception.Message));
         }
 
         if (target.Source == EngineSource.ThixEngine && !ThixEngineService.IsRunning)
@@ -445,7 +445,7 @@ public static class EngineService
         return new EngineStatus(target, EngineState.Unreachable, message);
     }
 
-    private const string StoppedMessage = "Die ThixDock-Engine ist gestoppt.";
+    private static string StoppedMessage => T("Die ThixDock-Engine ist gestoppt.", "The ThixDock engine is stopped.");
 
     /// <summary>
     /// The ThixDock engine of Windows while it is stopped: every connection (wsl -d ThixDock … dial-stdio) would boot the distribution again,
@@ -459,10 +459,10 @@ public static class EngineService
         exception is HttpRequestException or IOException or SocketException or TimeoutException or TaskCanceledException or AuthenticationException
             or ObjectDisposedException;
 
-    private static string NoDockerMessage(string name) => $"„{name}“ antwortet, aber nicht wie eine Docker-Engine.";
+    private static string NoDockerMessage(string name) => F("„{0}“ antwortet, aber nicht wie eine Docker-Engine.", "“{0}” answers, but not like a Docker engine.", name);
 
     private static string CertificateMessage(string name, Exception exception) =>
-        $"Die Zertifikatsdateien für „{name}“ lassen sich nicht lesen (ca.pem, cert.pem, key.pem; ein Schlüssel mit Passwort geht nicht): {exception.Message}";
+        F("Die Zertifikatsdateien für „{0}“ lassen sich nicht lesen (ca.pem, cert.pem, key.pem; ein Schlüssel mit Passwort geht nicht): {1}", "The certificate files for “{0}” cannot be read (ca.pem, cert.pem, key.pem; a key with a password does not work): {1}", name, exception.Message);
 
     private static int _infoPending;
 
@@ -494,17 +494,17 @@ public static class EngineService
     }
 
     private static string RunningMessage(EngineInfo info) =>
-        $"Docker {info.ServerVersion} · {info.ContainersRunning} von {info.Containers} Containern laufen";
+        F("Docker {0} · {1} von {2} Containern laufen", "Docker {0} · {1} of {2} containers running", info.ServerVersion, info.ContainersRunning, info.Containers);
 
     private static string UnreachableMessage(EngineTarget target, string? transportError)
     {
         if (target.Source == EngineSource.ThixEngine)
         {
-            return ThixEngineService.IsRunning ? "Die ThixDock-Engine startet …" : "Die ThixDock-Engine ist gestoppt.";
+            return ThixEngineService.IsRunning ? T("Die ThixDock-Engine startet …", "The ThixDock engine is starting …") : T("Die ThixDock-Engine ist gestoppt.", "The ThixDock engine is stopped.");
         }
 
         var reason = string.IsNullOrWhiteSpace(transportError) ? "" : $" ({transportError.Split('\n')[0].Trim()})";
-        return $"Die Engine „{target.Name}“ ist nicht erreichbar{reason}.";
+        return F("Die Engine „{0}“ ist nicht erreichbar{1}.", "The engine “{0}” cannot be reached{1}.", target.Name, reason);
     }
 
     private static void SetStatus(EngineStatus status)
@@ -571,7 +571,7 @@ public static class EngineService
             "local:" + entry.Endpoint.Text,
             entry.Engine.Name,
             IsPublishedPipe(entry.Endpoint) ? ServedByThixEngineMessage
-                : found.FirstOrDefault(target => SameEndpoint(target.Endpoint, entry.Endpoint))?.Description ?? "Gerade nicht gefunden – läuft die Engine?",
+                : found.FirstOrDefault(target => SameEndpoint(target.Endpoint, entry.Endpoint))?.Description ?? T("Gerade nicht gefunden – läuft die Engine?", "Not found right now – is the engine running?"),
             EngineSource.Local,
             entry.Endpoint,
             LocalEngineId: entry.Engine.Id)).ToList();
@@ -585,7 +585,7 @@ public static class EngineService
             ? string.Equals(first.Address, second.Address, StringComparison.OrdinalIgnoreCase)
             : first == second;
 
-    private const string ServedByThixEngineMessage = "Diese Pipe bedient gerade die ThixDock-Engine – solange sie läuft, ist das keine Engine für sich.";
+    private static string ServedByThixEngineMessage => T("Diese Pipe bedient gerade die ThixDock-Engine – solange sie läuft, ist das keine Engine für sich.", "This pipe currently serves the ThixDock engine – while it runs, it is not an engine of its own.");
 
     /// <summary>
     /// An added engine of this computer at the pipe the ThixDock engine publishes right now (docker_engine through EngineBridge): connecting
@@ -646,7 +646,7 @@ public static class EngineService
                 (Path.Combine(home, ".colima", "default", "docker.sock"), "Colima"),
                 (Path.Combine(home, ".rd", "docker.sock"), "Rancher Desktop"),
                 (Path.Combine(home, ".local", "share", "containers", "podman", "machine", "podman.sock"), "Podman"),
-                ("/var/run/docker.sock", "Docker-Engine"),
+                ("/var/run/docker.sock", T("Docker-Engine", "Docker Engine")),
             ];
             foreach (var (path, name) in sockets)
             {
@@ -678,17 +678,17 @@ public static class EngineService
         var desktop = pipes.Contains(DockerDesktopPipe);
         if (desktop)
         {
-            found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, DockerDesktopPipe), "Docker Desktop", "Docker Desktop auf diesem PC"));
+            found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, DockerDesktopPipe), "Docker Desktop", T("Docker Desktop auf diesem PC", "Docker Desktop on this PC")));
         }
 
         if (!desktop && pipes.Contains(DefaultPipe) && !string.Equals(publishedByThixDock, DefaultPipe, StringComparison.OrdinalIgnoreCase))
         {
-            found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, DefaultPipe), "Docker-Engine", $"Named Pipe {DefaultPipe} auf diesem PC"));
+            found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, DefaultPipe), T("Docker-Engine", "Docker Engine"), F("Named Pipe {0} auf diesem PC", "Named pipe {0} on this PC", DefaultPipe)));
         }
 
         foreach (var podman in pipes.Where(pipe => pipe.StartsWith("podman-machine", StringComparison.OrdinalIgnoreCase)).Order(StringComparer.OrdinalIgnoreCase))
         {
-            found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, podman), "Podman", $"Named Pipe {podman} auf diesem PC"));
+            found.Add(Local(new DockerEndpoint(EndpointKind.NamedPipe, podman), "Podman", F("Named Pipe {0} auf diesem PC", "Named pipe {0} on this PC", podman)));
         }
 
         return found;

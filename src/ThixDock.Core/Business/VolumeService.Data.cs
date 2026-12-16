@@ -80,7 +80,7 @@ public static partial class VolumeService
         AccessGuard.EnsureWritable();
         if (string.IsNullOrWhiteSpace(targetFile))
         {
-            throw new BusinessException("Bitte eine Zieldatei wählen.");
+            throw new BusinessException(T("Bitte eine Zieldatei wählen.", "Please choose a target file."));
         }
 
         await EnsureExistsAsync(volume, cancellationToken);
@@ -168,7 +168,7 @@ public static partial class VolumeService
                 if (code != 0)
                 {
                     var log = await EngineService.UseAsync(client => client.ReadLogTailAsync(helper, 5, CancellationToken.None));
-                    throw new BusinessException($"Der Hilfscontainer endete mit Code {code}{(log.Length > 0 ? $": {log}" : ".")}");
+                    throw new BusinessException(F("Der Hilfscontainer endete mit Code {0}{1}", "The helper container ended with code {0}{1}", code, (log.Length > 0 ? $": {log}" : ".")));
                 }
             }
 

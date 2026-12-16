@@ -32,7 +32,7 @@ public static partial class ImageService
         AccessGuard.EnsureWritable();
         reference = CheckReference(reference, "Reference");
         var auth = RegistryService.AuthFor(reference)
-                   ?? throw new BusinessException($"Für {RegistryService.RegistryOf(reference)} ist kein Registry-Konto eingerichtet (Registries › Neues Konto).", "Reference");
+                   ?? throw new BusinessException(F("Für {0} ist kein Registry-Konto eingerichtet (Registries › Neues Konto).", "No registry account is set up for {0} (Registries › New account).", RegistryService.RegistryOf(reference)), "Reference");
         await EngineService.UseAsync(client => client.PushImageAsync(reference, auth, progress, cancellationToken), cancellationToken);
     }
 
@@ -43,7 +43,7 @@ public static partial class ImageService
         reference = CheckReference(reference, "Reference");
         if (reference.Contains('@', StringComparison.Ordinal))
         {
-            throw new BusinessException("Ein Tag ist ein Name mit „:Version“, kein Digest.", "Reference");
+            throw new BusinessException(T("Ein Tag ist ein Name mit „:Version“, kein Digest.", "A tag is a name with “:version”, not a digest."), "Reference");
         }
 
         var (repository, tag) = ImageInfo.SplitTag(reference);
@@ -56,7 +56,7 @@ public static partial class ImageService
         AccessGuard.EnsureWritable();
         if (references.Count == 0)
         {
-            throw new BusinessException("Bitte zuerst ein Image wählen.");
+            throw new BusinessException(T("Bitte zuerst ein Image wählen.", "Please choose an image first."));
         }
 
         var removed = 0;
@@ -73,7 +73,7 @@ public static partial class ImageService
         term = term.Trim();
         if (term.Length < 2)
         {
-            throw new BusinessException("Bitte mindestens zwei Zeichen eingeben.", "Term");
+            throw new BusinessException(T("Bitte mindestens zwei Zeichen eingeben.", "Please enter at least two characters."), "Term");
         }
 
         return await EngineService.UseAsync(client => client.SearchImagesAsync(term, 25, cancellationToken), cancellationToken);
@@ -114,7 +114,7 @@ public static partial class ImageService
         reference = reference.Trim();
         if (reference.Length == 0)
         {
-            throw new BusinessException("Bitte ein Image angeben (z. B. nginx:latest).", field);
+            throw new BusinessException(T("Bitte ein Image angeben (z. B. nginx:latest).", "Please enter an image (e.g. nginx:latest)."), field);
         }
 
         if (reference.StartsWith("sha256:", StringComparison.Ordinal) || HexId().IsMatch(reference))
@@ -124,7 +124,7 @@ public static partial class ImageService
 
         if (!Reference().IsMatch(reference))
         {
-            throw new BusinessException("Ein Image-Name besteht aus kleinen Buchstaben, Ziffern und „/ . - _“, dahinter optional „:Version“ (z. B. nginx:1.27).", field);
+            throw new BusinessException(T("Ein Image-Name besteht aus kleinen Buchstaben, Ziffern und „/ . - _“, dahinter optional „:Version“ (z. B. nginx:1.27).", "An image name consists of lowercase letters, digits and “/ . - _”, optionally followed by “:version” (e.g. nginx:1.27)."), field);
         }
 
         return reference;

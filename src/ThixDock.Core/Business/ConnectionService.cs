@@ -32,13 +32,13 @@ public static partial class ConnectionService
         ConnectionKind.Ssh => "SSH",
         ConnectionKind.Tcp => "TCP",
         ConnectionKind.MatDock => "MatDock",
-        _ => "TCP mit TLS",
+        _ => T("TCP mit TLS", "TCP with TLS"),
     };
 
     /// <summary>How the list of engines describes a connection: "SSH · web1.example.com", "MatDock · prod auf dock.example.com".</summary>
     public static string DescriptionOf(EngineConnection connection) =>
         connection.Kind == ConnectionKind.MatDock && Uri.TryCreate(connection.Host, UriKind.Absolute, out var address)
-            ? $"MatDock · {connection.EnvironmentName} auf {address.Authority}"
+            ? F("MatDock · {0} auf {1}", "MatDock · {0} on {1}", connection.EnvironmentName, address.Authority)
             : $"{KindName(connection.Kind)} · {connection.Host}";
 
     /// <summary>
@@ -82,15 +82,15 @@ public static partial class ConnectionService
         }
         catch (BusinessException exception) when (exception.Field is nameof(ConnectionInput.KeyFile) or nameof(ConnectionInput.CertificateFolder))
         {
-            return $"Auf diesem Gerät: {exception.Message} Schlüssel und Zertifikate bleiben Dateien jedes Geräts.";
+            return F("Auf diesem Gerät: {0} Schlüssel und Zertifikate bleiben Dateien jedes Geräts.", "On this device: {0} Keys and certificates stay files of each device.", exception.Message);
         }
         catch (BusinessException exception) when (exception.Field == MatDockService.SignInField)
         {
-            return $"Auf diesem Gerät: {exception.Message} Jedes Gerät meldet sich bei MatDock selbst an.";
+            return F("Auf diesem Gerät: {0} Jedes Gerät meldet sich bei MatDock selbst an.", "On this device: {0} Every device signs in to MatDock itself.", exception.Message);
         }
         catch (BusinessException exception)
         {
-            return $"Diese Verbindung hat ungültige Angaben, ThixDock verbindet sich so nicht: {exception.Message}";
+            return F("Diese Verbindung hat ungültige Angaben, ThixDock verbindet sich so nicht: {0}", "This connection has invalid details, ThixDock does not connect like this: {0}", exception.Message);
         }
     }
 
@@ -109,7 +109,7 @@ public static partial class ConnectionService
     public static EngineConnection Update(Guid id, ConnectionInput input)
     {
         AccessPolicy.EnsureRemoteEnginesAllowed();
-        var existing = Get(id) ?? throw new BusinessException("Diese Verbindung gibt es nicht mehr.");
+        var existing = Get(id) ?? throw new BusinessException(T("Diese Verbindung gibt es nicht mehr.", "This connection no longer exists."));
         var checkedInput = Validate(input, id);
         var connection = Apply(existing, checkedInput) with { UpdateDate = AppClock.Stamp() };
         DockStore.Save(connection);
@@ -131,7 +131,7 @@ public static partial class ConnectionService
     public static void Delete(Guid id)
     {
         AccessPolicy.EnsureRemoteEnginesAllowed();
-        var existing = Get(id) ?? throw new BusinessException("Diese Verbindung gibt es nicht mehr.");
+        var existing = Get(id) ?? throw new BusinessException(T("Diese Verbindung gibt es nicht mehr.", "This connection no longer exists."));
 
         // always a tombstone: a delete made while signed out (or offline) still reaches the cloud with the next sign-in
         DockStore.Delete(EntityKind.Connection, id, AppClock.Stamp(), keepTombstone: true);
@@ -178,24 +178,24 @@ public static partial class ConnectionService
         var name = input.Name.Trim();
         if (checkName && name.Length == 0)
         {
-            throw new BusinessException("Bitte einen Namen angeben.", nameof(ConnectionInput.Name));
+            throw new BusinessException(T("Bitte einen Namen angeben.", "Please enter a name."), nameof(ConnectionInput.Name));
         }
 
         if (name.Length > MaxNameLength)
         {
-            throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", nameof(ConnectionInput.Name));
+            throw new BusinessException(F("Der Name ist zu lang (höchstens {0} Zeichen).", "The name is too long (at most {0} characters).", MaxNameLength), nameof(ConnectionInput.Name));
         }
 
         if (checkName && DockStore.Load<EngineConnection>().Any(other => other.Id != id && string.Equals(other.Name, name, StringComparison.CurrentCultureIgnoreCase)))
         {
-            throw new BusinessException($"Eine Verbindung „{name}“ gibt es schon.", nameof(ConnectionInput.Name));
+            throw new BusinessException(F("Eine Verbindung „{0}“ gibt es schon.", "A connection “{0}” already exists.", name), nameof(ConnectionInput.Name));
         }
 
         // like the files, the key of a MatDock is one of this device: checked here, on the device that uses it – before the environment, which
         // only the sign-in offers (an address that is none is the address's error)
         if (input.Kind == ConnectionKind.MatDock && MatDockService.Normalize(input.Host) is not null && !MatDockService.IsSignedIn(input.Host))
         {
-            throw new BusinessException("Dieser Computer ist bei MatDock noch nicht angemeldet: „Im Browser anmelden“.", MatDockService.SignInField);
+            throw new BusinessException(T("Dieser Computer ist bei MatDock noch nicht angemeldet: „Im Browser anmelden“.", "This computer is not signed in to MatDock yet: “Sign in in the browser”."), MatDockService.SignInField);
         }
 
         var fields = CheckFields(input);
@@ -204,7 +204,7 @@ public static partial class ConnectionService
         var keyFile = input.Kind == ConnectionKind.Ssh ? input.KeyFile.Trim() : "";
         if (keyFile.Length > 0 && !File.Exists(keyFile))
         {
-            throw new BusinessException("Die Schlüsseldatei gibt es auf diesem Computer nicht.", nameof(ConnectionInput.KeyFile));
+            throw new BusinessException(T("Die Schlüsseldatei gibt es auf diesem Computer nicht.", "The key file does not exist on this computer."), nameof(ConnectionInput.KeyFile));
         }
 
         var certificates = input.Kind == ConnectionKind.Tls ? input.CertificateFolder.Trim() : "";
@@ -212,13 +212,13 @@ public static partial class ConnectionService
         {
             if (certificates.Length == 0 || !Directory.Exists(certificates))
             {
-                throw new BusinessException("Bitte den Ordner mit ca.pem, cert.pem und key.pem wählen.", nameof(ConnectionInput.CertificateFolder));
+                throw new BusinessException(T("Bitte den Ordner mit ca.pem, cert.pem und key.pem wählen.", "Please choose the folder with ca.pem, cert.pem and key.pem."), nameof(ConnectionInput.CertificateFolder));
             }
 
             var missing = new[] { "ca.pem", "cert.pem", "key.pem" }.Where(file => !File.Exists(Path.Combine(certificates, file))).ToList();
             if (missing.Count > 0)
             {
-                throw new BusinessException($"Im Ordner fehlt {string.Join(", ", missing)}.", nameof(ConnectionInput.CertificateFolder));
+                throw new BusinessException(F("Im Ordner fehlt {0}.", "The folder is missing {0}.", string.Join(", ", missing)), nameof(ConnectionInput.CertificateFolder));
             }
         }
 
@@ -233,7 +233,7 @@ public static partial class ConnectionService
     {
         if (!Enum.IsDefined(input.Kind))
         {
-            throw new BusinessException("Diese Art gibt es nicht.", nameof(ConnectionInput.Kind));
+            throw new BusinessException(T("Diese Art gibt es nicht.", "This kind does not exist."), nameof(ConnectionInput.Kind));
         }
 
         if (input.Kind == ConnectionKind.MatDock)
@@ -244,23 +244,23 @@ public static partial class ConnectionService
         var host = input.Host.Trim();
         if (host.Length == 0)
         {
-            throw new BusinessException("Bitte den Rechner angeben (Name oder Adresse).", nameof(ConnectionInput.Host));
+            throw new BusinessException(T("Bitte den Rechner angeben (Name oder Adresse).", "Please enter the computer (name or address)."), nameof(ConnectionInput.Host));
         }
 
         if (host.StartsWith('-') || host.Contains("://", StringComparison.Ordinal) || Uri.CheckHostName(host.Trim('[', ']')) == UriHostNameType.Unknown)
         {
-            throw new BusinessException("Bitte nur den Rechner angeben, z. B. server.example.com oder 192.168.1.20.", nameof(ConnectionInput.Host));
+            throw new BusinessException(T("Bitte nur den Rechner angeben, z. B. server.example.com oder 192.168.1.20.", "Please enter only the computer, e.g. server.example.com or 192.168.1.20."), nameof(ConnectionInput.Host));
         }
 
         if (input.Port is < 0 or > 65535)
         {
-            throw new BusinessException("Der Port liegt zwischen 1 und 65535 (leer: der übliche).", nameof(ConnectionInput.Port));
+            throw new BusinessException(T("Der Port liegt zwischen 1 und 65535 (leer: der übliche).", "The port is between 1 and 65535 (empty: the usual one)."), nameof(ConnectionInput.Port));
         }
 
         var userName = input.Kind == ConnectionKind.Ssh ? input.UserName.Trim() : "";
         if (userName.Length > 0 && !UserName().IsMatch(userName))
         {
-            throw new BusinessException("Der Benutzername enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“ und beginnt nicht mit „-“.", nameof(ConnectionInput.UserName));
+            throw new BusinessException(T("Der Benutzername enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“ und beginnt nicht mit „-“.", "The user name contains only letters, digits, “_”, “.” and “-” and does not start with “-”."), nameof(ConnectionInput.UserName));
         }
 
         return input with { Host = host, UserName = userName };
@@ -272,13 +272,13 @@ public static partial class ConnectionService
         var address = MatDockService.CheckAddress(input.Host);
         if (input.EnvironmentId <= 0)
         {
-            throw new BusinessException("Bitte eine Umgebung von MatDock wählen (nach der Anmeldung).", nameof(ConnectionInput.EnvironmentId));
+            throw new BusinessException(T("Bitte eine Umgebung von MatDock wählen (nach der Anmeldung).", "Please choose an environment of MatDock (after signing in)."), nameof(ConnectionInput.EnvironmentId));
         }
 
         var environmentName = input.EnvironmentName.Trim();
         if (environmentName.Length > MaxEnvironmentNameLength)
         {
-            throw new BusinessException($"Der Name der Umgebung ist zu lang (höchstens {MaxEnvironmentNameLength} Zeichen).", nameof(ConnectionInput.EnvironmentId));
+            throw new BusinessException(F("Der Name der Umgebung ist zu lang (höchstens {0} Zeichen).", "The name of the environment is too long (at most {0} characters).", MaxEnvironmentNameLength), nameof(ConnectionInput.EnvironmentId));
         }
 
         return input with { Host = address, Port = 0, UserName = "", EnvironmentName = environmentName };

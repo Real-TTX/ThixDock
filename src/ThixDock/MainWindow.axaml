@@ -20,7 +20,7 @@
       <mat:MatTitleBar.Center>
         <!-- The chosen engine: always in sight; a click lists the engines to switch to -->
         <Button x:Name="EngineButton" Theme="{StaticResource MatButton.Ghost}" HorizontalAlignment="Center"
-                AutomationProperties.Name="Engine wählen">
+                AutomationProperties.Name="{mat:T Engine wählen, Choose engine}">
           <StackPanel Orientation="Horizontal" Spacing="10">
             <Ellipse x:Name="EngineDot" Width="9" Height="9" VerticalAlignment="Center" />
             <mat:MatIcon Icon="server" Size="16" VerticalAlignment="Center" />

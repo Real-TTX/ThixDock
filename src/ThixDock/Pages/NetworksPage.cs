@@ -17,16 +17,16 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class NetworksPage : UserControl, IEnginePage
 {
-    private static readonly string[] Filters = ["Alle", "Eigene", "Von Docker"];
-    private static readonly string[] Sorts = ["Nach Name", "Nach Treiber", "Zuletzt angelegt"];
+    private static string[] Filters => [T("Alle", "All"), T("Eigene", "Own"), T("Von Docker", "Docker’s")];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Nach Treiber", "By driver"), T("Zuletzt angelegt", "Last created")];
 
-    private readonly ListToolbar _toolbar = new("Netzwerke suchen", Filters, Sorts);
+    private readonly ListToolbar _toolbar = new(T("Netzwerke suchen", "Search networks"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _openButton = PageLayout.Button("eye", "Öffnen");
+    private readonly Button _openButton = PageLayout.Button("eye", T("Öffnen", "Open"));
     private readonly Button _deleteButton = PageLayout.Delete();
-    private readonly Button _pruneButton = PageLayout.Button("broom", "Aufräumen …");
+    private readonly Button _pruneButton = PageLayout.Button("broom", T("Aufräumen …", "Clean up …"));
     private readonly Control _listView;
     private readonly NetworkDetailView _details;
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
@@ -39,14 +39,15 @@ public sealed class NetworksPage : UserControl, IEnginePage
         _table = new DataTable(
         [
             new TableColumn("Name", new GridLength(3, GridUnitType.Star), row => NameCell((NetworkInfo)row)),
-            new TableColumn("Treiber", new GridLength(100), row => DataTable.Text(((NetworkInfo)row).Driver, muted: true)),
-            new TableColumn("Subnetz", new GridLength(2, GridUnitType.Star), row => SubnetCell((NetworkInfo)row)),
-            new TableColumn("Container", new GridLength(3, GridUnitType.Star), row => ContainersCell((NetworkInfo)row)),
-            new TableColumn("Angelegt", new GridLength(120), row => DataTable.Text(((NetworkInfo)row).Created is { } created ? Texts.Ago(created) : "–", muted: true)),
-        ], "Netzwerke")
+            new TableColumn(T("Treiber", "Driver"), new GridLength(100), row => DataTable.Text(((NetworkInfo)row).Driver, muted: true)),
+            new TableColumn(T("Subnetz", "Subnet"), new GridLength(2, GridUnitType.Star), row => SubnetCell((NetworkInfo)row)),
+            new TableColumn(T("Container", "Containers"), new GridLength(3, GridUnitType.Star), row => ContainersCell((NetworkInfo)row)),
+            new TableColumn(T("Angelegt", "Created"), new GridLength(120), row => DataTable.Text(((NetworkInfo)row).Created is { } created ? Texts.Ago(created) : "–", muted: true)),
+        ], T("Netzwerke", "Networks"))
         {
             KeyOf = row => ((NetworkInfo)row).Id,
-            EmptyText = "Keine Netzwerke. Container im selben Netzwerk erreichen sich über ihre Namen – lege eines mit „Neues Netzwerk“ an.",
+            EmptyText = T("Keine Netzwerke. Container im selben Netzwerk erreichen sich über ihre Namen – lege eines mit „Neues Netzwerk“ an.",
+                "No networks. Containers in the same network reach each other by their names – create one with “New network”."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) => ShowDetails(((NetworkInfo)row).Id);
@@ -183,14 +184,14 @@ public sealed class NetworksPage : UserControl, IEnginePage
         _table.Items = list.Cast<object>().ToList();
         var own = _networks.Count(network => !network.IsBuiltIn);
         _count.Text = list.Count == _networks.Count
-            ? $"{Texts.Count(_networks.Count, "Netzwerk", "Netzwerke")} · {own} eigene"
-            : $"{list.Count} von {_networks.Count} Netzwerken";
+            ? $"{Texts.Count(_networks.Count, T("Netzwerk", "network"), T("Netzwerke", "networks"))} · {F("{0} eigene", "{0} own", own)}"
+            : F("{0} von {1} Netzwerken", "{0} of {1} networks", list.Count, _networks.Count);
         UpdateActions();
     }
 
     private Control BuildList()
     {
-        var newButton = PageLayout.Primary("plus", "Neues Netzwerk");
+        var newButton = PageLayout.Primary("plus", T("Neues Netzwerk", "New network"));
         newButton.Click += (_, _) => ShowNew();
         _openButton.Click += (_, _) =>
         {
@@ -203,8 +204,9 @@ public sealed class NetworksPage : UserControl, IEnginePage
         _pruneButton.Click += async (_, _) => await PruneAsync();
 
         var actions = new ActionBar { Children = { newButton, _openButton, _deleteButton, _pruneButton } };
-        return PageLayout.List("Netzwerke",
-            "Container im selben Netzwerk erreichen sich über ihre Namen. Ein Stack bekommt sein eigenes Netzwerk; bridge, host und none bringt Docker mit.",
+        return PageLayout.List(T("Netzwerke", "Networks"),
+            T("Container im selben Netzwerk erreichen sich über ihre Namen. Ein Stack bekommt sein eigenes Netzwerk; bridge, host und none bringt Docker mit.",
+                "Containers in the same network reach each other by their names. A stack gets a network of its own; bridge, host and none come with Docker."),
             _toolbar, _message, _table, actions, _count);
     }
 
@@ -216,7 +218,9 @@ public sealed class NetworksPage : UserControl, IEnginePage
         var canChange = AccessGuard.CanChange;
         _openButton.IsEnabled = selected.Count == 1;
         _deleteButton.IsEnabled = canChange && selected.Count > 0 && selected.All(network => !network.IsBuiltIn);
-        ToolTip.SetTip(_deleteButton, selected.Any(network => network.IsBuiltIn) ? "bridge, host und none gehören zu Docker und lassen sich nicht löschen." : null);
+        ToolTip.SetTip(_deleteButton, selected.Any(network => network.IsBuiltIn)
+            ? T("bridge, host und none gehören zu Docker und lassen sich nicht löschen.", "bridge, host and none belong to Docker and cannot be deleted.")
+            : null);
         _pruneButton.IsEnabled = canChange && _networks.Any(network => !network.IsBuiltIn && network.Containers.Count == 0);
     }
 
@@ -228,10 +232,14 @@ public sealed class NetworksPage : UserControl, IEnginePage
             return;
         }
 
-        var what = selected.Count == 1 ? $"„{selected[0].Name}“" : $"{selected.Count} Netzwerke";
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), selected.Count == 1 ? "Netzwerk löschen?" : "Netzwerke löschen?",
-                $"{what} {(selected.Count == 1 ? "wird" : "werden")} gelöscht. Laufende Container darin müssen vorher getrennt oder gestoppt sein.",
-                "Löschen", isDestructive: true))
+        var what = selected.Count == 1 ? F("„{0}“", "“{0}”", selected[0].Name) : F("{0} Netzwerke", "{0} networks", selected.Count);
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), selected.Count == 1 ? T("Netzwerk löschen?", "Delete network?") : T("Netzwerke löschen?", "Delete networks?"),
+                selected.Count == 1
+                    ? F("{0} wird gelöscht. Laufende Container darin müssen vorher getrennt oder gestoppt sein.",
+                        "{0} will be deleted. Running containers in it must be disconnected or stopped first.", what)
+                    : F("{0} werden gelöscht. Laufende Container darin müssen vorher getrennt oder gestoppt sein.",
+                        "{0} will be deleted. Running containers in them must be disconnected or stopped first.", what),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -239,7 +247,7 @@ public sealed class NetworksPage : UserControl, IEnginePage
         try
         {
             await NetworkService.RemoveAsync(selected.Select(network => network.Id).ToList());
-            _message.Show(selected.Count == 1 ? $"{what} wurde gelöscht." : $"{what} wurden gelöscht.", InfoSeverity.Success);
+            _message.Show(selected.Count == 1 ? F("{0} wurde gelöscht.", "{0} was deleted.", what) : F("{0} wurden gelöscht.", "{0} were deleted.", what), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -252,9 +260,10 @@ public sealed class NetworksPage : UserControl, IEnginePage
     private async Task PruneAsync()
     {
         var unused = _networks.Count(network => !network.IsBuiltIn && network.Containers.Count == 0);
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Unbenutzte Netzwerke entfernen?",
-                $"{Texts.Count(unused, "eigenes Netzwerk ohne Container wird", "eigene Netzwerke ohne Container werden")} gelöscht. bridge, host und none von Docker bleiben.",
-                "Entfernen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Unbenutzte Netzwerke entfernen?", "Remove unused networks?"),
+                F("{0} gelöscht. bridge, host und none von Docker bleiben.", "{0} deleted. Docker’s bridge, host and none stay.",
+                    Texts.Count(unused, T("eigenes Netzwerk ohne Container wird", "own network without containers will be"), T("eigene Netzwerke ohne Container werden", "own networks without containers will be"))),
+                T("Entfernen", "Remove"), isDestructive: true))
         {
             return;
         }
@@ -262,7 +271,7 @@ public sealed class NetworksPage : UserControl, IEnginePage
         try
         {
             var result = await NetworkService.PruneAsync();
-            _message.Show($"{Texts.Count(result.Count, "Netzwerk", "Netzwerke")} entfernt.", InfoSeverity.Success);
+            _message.Show(F("{0} entfernt.", "{0} removed.", Texts.Count(result.Count, T("Netzwerk", "network"), T("Netzwerke", "networks"))), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -289,7 +298,7 @@ public sealed class NetworksPage : UserControl, IEnginePage
 
     private static Control ContainersCell(NetworkInfo network) => network.Containers.Count == 0
         ? DataTable.Text("–", muted: true)
-        : Lines(DataTable.Text(Texts.Count(network.Containers.Count, "Container", "Container")), string.Join(", ", network.Containers));
+        : Lines(DataTable.Text(Texts.Count(network.Containers.Count, T("Container", "container"), T("Container", "containers"))), string.Join(", ", network.Containers));
 
     /// <summary>A cell with a muted line under it.</summary>
     private static StackPanel Lines(TextBlock first, string second)

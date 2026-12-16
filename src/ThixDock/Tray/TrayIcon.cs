@@ -176,22 +176,22 @@ internal sealed class TrayIcon : IDisposable
         var status = EngineService.Status;
         var target = status.Target ?? EngineService.Current;
         _menu.State = State;
-        _menu.TooltipText = target is null ? "Keine Engine" : status.IsRunning && status.Info is { } info
-            ? $"{target.Name}: {info.ContainersRunning} von {info.Containers} Containern laufen"
+        _menu.TooltipText = target is null ? T("Keine Engine", "No engine") : status.IsRunning && status.Info is { } info
+            ? F("{0}: {1} von {2} Containern laufen", "{0}: {1} of {2} containers running", target.Name, info.ContainersRunning, info.Containers)
             : $"{target.Name}: {status.Message}";
         _menu.InstallUpdate = _updateAvailable ? () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.UpdatesTab)) : null;
         _menu.ClearOwn();
 
-        _menu.AddOwn(target is null ? "Engine einrichten …" : $"Engine: {target.Name}", () => _app.ShowMainWindow(window => window.ShowEngines()));
+        _menu.AddOwn(target is null ? T("Engine einrichten …", "Set up an engine …") : $"Engine: {target.Name}", () => _app.ShowMainWindow(window => window.ShowEngines()));
         if (ThixEngineService.IsInstalled && AccessPolicy.CanStartStopEngine)
         {
             if (ThixEngineService.State is ThixEngineState.Running or ThixEngineState.Starting)
             {
-                _menu.AddOwn("ThixDock-Engine stoppen", () => _ = RunEngineAsync(stop: true));
+                _menu.AddOwn(T("ThixDock-Engine stoppen", "Stop the ThixDock engine"), () => _ = RunEngineAsync(stop: true));
             }
             else if (ThixEngineService.State is ThixEngineState.Stopped or ThixEngineState.Failed)
             {
-                _menu.AddOwn("ThixDock-Engine starten", () => _ = RunEngineAsync(stop: false));
+                _menu.AddOwn(T("ThixDock-Engine starten", "Start the ThixDock engine"), () => _ = RunEngineAsync(stop: false));
             }
         }
 
@@ -206,12 +206,12 @@ internal sealed class TrayIcon : IDisposable
 
             if (_running.Count > ContainersInMenu)
             {
-                _menu.AddOwn($"… und {_running.Count - ContainersInMenu} weitere", () => _app.ShowMainWindow(window => window.ShowContainers()));
+                _menu.AddOwn(F("… und {0} weitere", "… and {0} more", _running.Count - ContainersInMenu), () => _app.ShowMainWindow(window => window.ShowContainers()));
             }
         }
 
         _menu.AddOwnSeparator();
-        _menu.AddOwn("Container ausführen …", () => _app.ShowMainWindow(window => window.ShowRunForm()));
+        _menu.AddOwn(T("Container ausführen …", "Run a container …"), () => _app.ShowMainWindow(window => window.ShowRunForm()));
     }
 
     private async Task RunEngineAsync(bool stop)
@@ -229,7 +229,7 @@ internal sealed class TrayIcon : IDisposable
         }
         catch (BusinessException exception)
         {
-            ShowNotification("ThixDock-Engine", exception.Message, isWarning: true, navigate: window => window.ShowEngines());
+            ShowNotification(T("ThixDock-Engine", "ThixDock engine"), exception.Message, isWarning: true, navigate: window => window.ShowEngines());
         }
     }
 

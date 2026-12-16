@@ -76,7 +76,7 @@ public static partial class ContainerService
         AccessGuard.EnsureWritable();
         if (ids.Count == 0)
         {
-            throw new BusinessException("Bitte zuerst einen Container wählen.");
+            throw new BusinessException(T("Bitte zuerst einen Container wählen.", "Please choose a container first."));
         }
 
         var failures = new List<string>();
@@ -94,7 +94,7 @@ public static partial class ContainerService
 
         if (failures.Count > 0)
         {
-            throw new BusinessException(failures.Count == 1 ? failures[0] : $"{failures.Count} von {ids.Count} Containern: {failures[0]}");
+            throw new BusinessException(failures.Count == 1 ? failures[0] : F("{0} von {1} Containern: {2}", "{0} of {1} containers: {2}", failures.Count, ids.Count, failures[0]));
         }
     }
 
@@ -124,7 +124,7 @@ public static partial class ContainerService
         }
         catch (BusinessException exception)
         {
-            throw new BusinessException($"Der Container wurde angelegt, startet aber nicht: {exception.Message}");
+            throw new BusinessException(F("Der Container wurde angelegt, startet aber nicht: {0}", "The container was created but does not start: {0}", exception.Message));
         }
 
         return id;
@@ -140,19 +140,19 @@ public static partial class ContainerService
         {
             if (port.ContainerPort is < 1 or > 65535 || port.HostPort is < 0 or > 65535)
             {
-                throw new BusinessException("Ports liegen zwischen 1 und 65535.", nameof(RunSpec.Ports));
+                throw new BusinessException(T("Ports liegen zwischen 1 und 65535.", "Ports are between 1 and 65535."), nameof(RunSpec.Ports));
             }
 
             var protocol = port.Protocol.Trim().ToLowerInvariant();
             if (protocol is not ("tcp" or "udp" or "sctp"))
             {
-                throw new BusinessException("Das Protokoll ist tcp oder udp.", nameof(RunSpec.Ports));
+                throw new BusinessException(T("Das Protokoll ist tcp oder udp.", "The protocol is tcp or udp."), nameof(RunSpec.Ports));
             }
 
             var hostIp = port.HostIp.Trim();
             if (hostIp.Length > 0 && !System.Net.IPAddress.TryParse(hostIp, out _))
             {
-                throw new BusinessException($"„{hostIp}“ ist keine IP-Adresse.", nameof(RunSpec.Ports));
+                throw new BusinessException(F("„{0}“ ist keine IP-Adresse.", "“{0}” is not an IP address.", hostIp), nameof(RunSpec.Ports));
             }
 
             ports.Add(port with { Protocol = protocol, HostIp = hostIp });
@@ -161,7 +161,7 @@ public static partial class ContainerService
         var duplicate = ports.Where(port => port.HostPort > 0).GroupBy(port => (port.HostIp, port.HostPort, port.Protocol)).FirstOrDefault(group => group.Count() > 1);
         if (duplicate is not null)
         {
-            throw new BusinessException($"Der Port {duplicate.Key.HostPort} ist zweimal vergeben.", nameof(RunSpec.Ports));
+            throw new BusinessException(F("Der Port {0} ist zweimal vergeben.", "The port {0} is used twice.", duplicate.Key.HostPort), nameof(RunSpec.Ports));
         }
 
         var environment = new List<EnvironmentVariable>();
@@ -170,7 +170,7 @@ public static partial class ContainerService
             var variableName = variable.Name.Trim();
             if (!VariableName().IsMatch(variableName))
             {
-                throw new BusinessException($"„{variableName}“ ist kein gültiger Name für eine Variable (Buchstaben, Ziffern, „_“, „.“, „-“).", nameof(RunSpec.Environment));
+                throw new BusinessException(F("„{0}“ ist kein gültiger Name für eine Variable (Buchstaben, Ziffern, „_“, „.“, „-“).", "“{0}” is not a valid name for a variable (letters, digits, “_”, “.”, “-”).", variableName), nameof(RunSpec.Environment));
             }
 
             environment.Add(new EnvironmentVariable(variableName, variable.Value));
@@ -183,23 +183,23 @@ public static partial class ContainerService
             var target = mount.Target.Trim();
             if (source.Length == 0 || target.Length == 0)
             {
-                throw new BusinessException("Ein Volume braucht eine Quelle und ein Ziel im Container.", nameof(RunSpec.Mounts));
+                throw new BusinessException(T("Ein Volume braucht eine Quelle und ein Ziel im Container.", "A volume needs a source and a target in the container."), nameof(RunSpec.Mounts));
             }
 
             if (!target.StartsWith('/'))
             {
-                throw new BusinessException($"Das Ziel „{target}“ muss ein absoluter Pfad im Container sein (z. B. /data).", nameof(RunSpec.Mounts));
+                throw new BusinessException(F("Das Ziel „{0}“ muss ein absoluter Pfad im Container sein (z. B. /data).", "The target “{0}” must be an absolute path in the container (e.g. /data).", target), nameof(RunSpec.Mounts));
             }
 
             if (mount.Kind == MountKind.Volume && !VolumeService.IsValidName(source))
             {
-                throw new BusinessException($"„{source}“ ist kein gültiger Volume-Name (mindestens 2 Zeichen).", nameof(RunSpec.Mounts));
+                throw new BusinessException(F("„{0}“ ist kein gültiger Volume-Name (mindestens 2 Zeichen).", "“{0}” is not a valid volume name (at least 2 characters).", source), nameof(RunSpec.Mounts));
             }
 
             // Docker reads a source that is no absolute path as the name of a volume: "data" would become an empty new volume, not the folder
             if (mount.Kind == MountKind.Bind && !IsAbsoluteHostPath(source))
             {
-                throw new BusinessException($"Der Ordner „{source}“ muss ein absoluter Pfad auf dem Rechner der Engine sein (z. B. /srv/data, unter Windows auch C:\\Daten).", nameof(RunSpec.Mounts));
+                throw new BusinessException(F("Der Ordner „{0}“ muss ein absoluter Pfad auf dem Rechner der Engine sein (z. B. /srv/data, unter Windows auch C:\\Daten).", "The folder “{0}” must be an absolute path on the engine's computer (e.g. /srv/data, on Windows also C:\\Data).", source), nameof(RunSpec.Mounts));
             }
 
             mounts.Add(mount with { Source = source, Target = target });
@@ -207,17 +207,17 @@ public static partial class ContainerService
 
         if (spec.MemoryMegabytes is < 0 or > 1_048_576 || (spec.MemoryMegabytes is > 0 and < 6))
         {
-            throw new BusinessException("Der Arbeitsspeicher liegt bei mindestens 6 MB.", nameof(RunSpec.MemoryMegabytes));
+            throw new BusinessException(T("Der Arbeitsspeicher liegt bei mindestens 6 MB.", "The memory is at least 6 MB."), nameof(RunSpec.MemoryMegabytes));
         }
 
         if (spec.Cpus is < 0 or > 512)
         {
-            throw new BusinessException("Bitte eine CPU-Zahl zwischen 0 und 512.", nameof(RunSpec.Cpus));
+            throw new BusinessException(T("Bitte eine CPU-Zahl zwischen 0 und 512.", "Please enter a number of CPUs between 0 and 512."), nameof(RunSpec.Cpus));
         }
 
         if (spec.AutoRemove && spec.Restart != RestartPolicy.No)
         {
-            throw new BusinessException("Ein Container, der sich nach dem Stopp entfernt, kann nicht automatisch neu starten.", nameof(RunSpec.Restart));
+            throw new BusinessException(T("Ein Container, der sich nach dem Stopp entfernt, kann nicht automatisch neu starten.", "A container that removes itself after stopping cannot restart automatically."), nameof(RunSpec.Restart));
         }
 
         // a command or entry point that does not split is an error at its field
@@ -265,7 +265,7 @@ public static partial class ContainerService
         {
             if (required)
             {
-                throw new BusinessException("Bitte einen Namen angeben.", nameof(RunSpec.Name));
+                throw new BusinessException(T("Bitte einen Namen angeben.", "Please enter a name."), nameof(RunSpec.Name));
             }
 
             return "";
@@ -273,7 +273,7 @@ public static partial class ContainerService
 
         if (name.Length > MaxNameLength || !ContainerName().IsMatch(name))
         {
-            throw new BusinessException("Ein Containername beginnt mit einem Buchstaben oder einer Ziffer, hat mindestens 2 Zeichen und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", nameof(RunSpec.Name));
+            throw new BusinessException(T("Ein Containername beginnt mit einem Buchstaben oder einer Ziffer, hat mindestens 2 Zeichen und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", "A container name starts with a letter or a digit, has at least 2 characters and contains only letters, digits, “_”, “.” and “-”."), nameof(RunSpec.Name));
         }
 
         return name;
@@ -575,7 +575,7 @@ public static partial class ContainerService
         var details = await GetAsync(id, cancellationToken);
         if (!details.Info.IsRunning)
         {
-            throw new BusinessException("Ein Terminal gibt es nur in einem laufenden Container.");
+            throw new BusinessException(T("Ein Terminal gibt es nur in einem laufenden Container.", "A terminal is only available in a running container."));
         }
 
         var parts = command.Trim().Length > 0 ? CommandLine.Split(command) : ["/bin/sh", "-c", "if [ -x /bin/bash ]; then exec /bin/bash; else exec /bin/sh; fi"];

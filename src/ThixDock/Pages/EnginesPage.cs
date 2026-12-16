@@ -20,20 +20,25 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class EnginesPage : UserControl, IEnginePage
 {
-    private static readonly string[] Filters = ["Alle", "Dieser Computer", "Verbindungen"];
-    private static readonly string[] Sorts = ["Nach Name", "Nach Art"];
+    private static string[] Filters => [T("Alle", "All"), T("Dieser Computer", "This computer"), T("Verbindungen", "Connections")];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Nach Art", "By kind")];
 
-    private readonly ListToolbar _toolbar = new("Engines suchen", Filters, Sorts);
-    private readonly TextBlock _remoteNote = new() { Text = "Verbindungen zu anderen Computern sind durch eine Richtlinie abgeschaltet.", TextWrapping = Avalonia.Media.TextWrapping.Wrap };
+    private readonly ListToolbar _toolbar = new(T("Engines suchen", "Search engines"), Filters, Sorts);
+    private readonly TextBlock _remoteNote = new()
+    {
+        Text = T("Verbindungen zu anderen Computern sind durch eine Richtlinie abgeschaltet.", "Connections to other computers are turned off by a policy."),
+        TextWrapping = Avalonia.Media.TextWrapping.Wrap,
+    };
+
     private readonly ThixEngineCard _card = new();
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _useButton = PageLayout.Primary("check", "Verwenden");
-    private readonly Button _addLocalButton = PageLayout.Button("server", "Lokale Engine hinzufügen");
-    private readonly Button _newButton = PageLayout.Button("plus", "Neue Verbindung");
-    private readonly Button _editButton = PageLayout.Button("edit", "Bearbeiten");
-    private readonly Button _testButton = PageLayout.Button("plug", "Testen");
+    private readonly Button _useButton = PageLayout.Primary("check", T("Verwenden", "Use"));
+    private readonly Button _addLocalButton = PageLayout.Button("server", T("Lokale Engine hinzufügen", "Add a local engine"));
+    private readonly Button _newButton = PageLayout.Button("plus", T("Neue Verbindung", "New connection"));
+    private readonly Button _editButton = PageLayout.Button("edit", T("Bearbeiten", "Edit"));
+    private readonly Button _testButton = PageLayout.Button("plug", T("Testen", "Test"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Control _listView;
     private readonly ConnectionForm _form = new();
@@ -47,13 +52,14 @@ public sealed class EnginesPage : UserControl, IEnginePage
         _table = new DataTable(
         [
             new TableColumn("Name", new GridLength(3, GridUnitType.Star), row => NameCell((EngineTarget)row)),
-            new TableColumn("Art", new GridLength(130), row => DataTable.Text(Texts.SourceOf(((EngineTarget)row).Source), muted: true)),
-            new TableColumn("Adresse", new GridLength(3, GridUnitType.Star), row => DataTable.Text(((EngineTarget)row).Endpoint.Text, muted: true, mono: true)),
-            new TableColumn("Zustand", new GridLength(3, GridUnitType.Star), row => StateCell((EngineTarget)row)),
+            new TableColumn(T("Art", "Kind"), new GridLength(130), row => DataTable.Text(Texts.SourceOf(((EngineTarget)row).Source), muted: true)),
+            new TableColumn(T("Adresse", "Address"), new GridLength(3, GridUnitType.Star), row => DataTable.Text(((EngineTarget)row).Endpoint.Text, muted: true, mono: true)),
+            new TableColumn(T("Zustand", "State"), new GridLength(3, GridUnitType.Star), row => StateCell((EngineTarget)row)),
         ], "Engines")
         {
             KeyOf = row => ((EngineTarget)row).Key,
-            EmptyText = "Keine Engine gefunden. Richte die ThixDock-Engine ein, füge eine Engine dieses Computers hinzu oder lege eine Verbindung zu einem anderen Computer an.",
+            EmptyText = T("Keine Engine gefunden. Richte die ThixDock-Engine ein, füge eine Engine dieses Computers hinzu oder lege eine Verbindung zu einem anderen Computer an.",
+                "No engine found. Set up the ThixDock engine, add an engine of this computer or create a connection to another computer."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) =>
@@ -184,7 +190,8 @@ public sealed class EnginesPage : UserControl, IEnginePage
     {
         if (AccessPolicy.IsConfigurationLocked)
         {
-            _message.Show("Die Einstellungen wurden von einem Administrator gesperrt: Engines lassen sich nicht hinzufügen.", InfoSeverity.Info);
+            _message.Show(T("Die Einstellungen wurden von einem Administrator gesperrt: Engines lassen sich nicht hinzufügen.",
+                "The settings were locked by an administrator: engines cannot be added."), InfoSeverity.Info);
             return;
         }
 
@@ -197,13 +204,14 @@ public sealed class EnginesPage : UserControl, IEnginePage
     {
         if (AccessPolicy.IsConfigurationLocked)
         {
-            _message.Show("Die Einstellungen wurden von einem Administrator gesperrt: Engines lassen sich nicht ändern.", InfoSeverity.Info);
+            _message.Show(T("Die Einstellungen wurden von einem Administrator gesperrt: Engines lassen sich nicht ändern.",
+                "The settings were locked by an administrator: engines cannot be changed."), InfoSeverity.Info);
             return;
         }
 
         if (LocalEngineService.Get(id) is not { } engine)
         {
-            _message.Show("Diese Engine ist nicht mehr in der Liste.", InfoSeverity.Warning);
+            _message.Show(T("Diese Engine ist nicht mehr in der Liste.", "This engine is no longer in the list."), InfoSeverity.Warning);
             Load();
             return;
         }
@@ -217,7 +225,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
     {
         if (ConnectionService.Get(id) is not { } connection)
         {
-            _message.Show("Diese Verbindung gibt es nicht mehr.", InfoSeverity.Warning);
+            _message.Show(T("Diese Verbindung gibt es nicht mehr.", "This connection no longer exists."), InfoSeverity.Warning);
             Load();
             return;
         }
@@ -229,9 +237,9 @@ public sealed class EnginesPage : UserControl, IEnginePage
     /// <summary>"Docker 28.5.1 auf Ubuntu 24.04 (x86_64), 4 CPUs, 7,8 GB" – what a tested engine said about itself.</summary>
     internal static string Answer(EngineInfo info)
     {
-        var system = info.OperatingSystem.Length > 0 ? $" auf {info.OperatingSystem}{(info.Architecture.Length > 0 ? $" ({info.Architecture})" : "")}" : "";
-        var resources = info.Cpus > 0 ? $", {info.Cpus} CPUs, {Ui.FormatSize(info.Memory)} Arbeitsspeicher" : "";
-        return $"Die Engine antwortet: Docker {info.ServerVersion}{system}{resources}.";
+        var system = info.OperatingSystem.Length > 0 ? F(" auf {0}{1}", " on {0}{1}", info.OperatingSystem, info.Architecture.Length > 0 ? $" ({info.Architecture})" : "") : "";
+        var resources = info.Cpus > 0 ? F(", {0} CPUs, {1} Arbeitsspeicher", ", {0} CPUs, {1} memory", info.Cpus, Ui.FormatSize(info.Memory)) : "";
+        return F("Die Engine antwortet: Docker {0}{1}{2}.", "The engine answers: Docker {0}{1}{2}.", info.ServerVersion, system, resources);
     }
 
     /// <summary>Reads the engines again and shows them.</summary>
@@ -247,7 +255,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
         {
             // deleted elsewhere (another device through the cloud)
             ShowList();
-            _message.Show("Die Verbindung wurde auf einem anderen Gerät gelöscht.", InfoSeverity.Info);
+            _message.Show(T("Die Verbindung wurde auf einem anderen Gerät gelöscht.", "The connection was deleted on another device."), InfoSeverity.Info);
             return;
         }
 
@@ -275,7 +283,9 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
         var list = shown.ToList();
         _table.Items = list.Cast<object>().ToList();
-        _count.Text = list.Count == _targets.Count ? Texts.Count(_targets.Count, "Engine", "Engines") : $"{list.Count} von {_targets.Count} Engines";
+        _count.Text = list.Count == _targets.Count
+            ? Texts.Count(_targets.Count, T("Engine", "engine"), T("Engines", "engines"))
+            : F("{0} von {1} Engines", "{0} of {1} engines", list.Count, _targets.Count);
         _remoteNote.IsVisible = AccessPolicy.AreRemoteEnginesDisabled;
         UpdateActions();
     }
@@ -309,9 +319,12 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
         var actions = new ActionBar { Children = { _useButton, _addLocalButton, _newButton, _editButton, _testButton, _deleteButton } };
         return PageLayout.List("Engines",
-            "Die Docker-Engines, die ThixDock zeigen kann: die eigene ThixDock-Engine, die Engines dieses Computers (Docker Desktop und Co. findet ThixDock selbst; "
-            + "mit „Lokale Engine hinzufügen“ bleiben sie unter ihrem Namen in der Liste) und deine Verbindungen zu anderen Computern. "
-            + "Mit „Verwenden“ zeigen alle Seiten die gewählte Engine.",
+            T("Die Docker-Engines, die ThixDock zeigen kann: die eigene ThixDock-Engine, die Engines dieses Computers (Docker Desktop und Co. findet ThixDock selbst; "
+              + "mit „Lokale Engine hinzufügen“ bleiben sie unter ihrem Namen in der Liste) und deine Verbindungen zu anderen Computern. "
+              + "Mit „Verwenden“ zeigen alle Seiten die gewählte Engine.",
+                "The Docker engines ThixDock can show: its own ThixDock engine, the engines of this computer (ThixDock finds Docker Desktop and the like itself; "
+                + "with “Add a local engine” they stay in the list under their name) and your connections to other computers. "
+                + "With “Use” every page shows the chosen engine."),
             _toolbar, _message, _table, actions, _count, _card);
     }
 
@@ -336,7 +349,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
         // an added engine leaves the list ("Entfernen" – the engine stays); a connection is deleted on every device
         if (_deleteButton.Content is IconLabel deleteLabel)
         {
-            deleteLabel.Text = isAdded ? "Entfernen" : "Löschen";
+            deleteLabel.Text = isAdded ? T("Entfernen", "Remove") : T("Löschen", "Delete");
         }
     }
 
@@ -350,7 +363,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
         try
         {
             EngineService.Select(target.Key);
-            _message.Show($"ThixDock zeigt jetzt „{target.Name}“.", InfoSeverity.Success);
+            _message.Show(F("ThixDock zeigt jetzt „{0}“.", "ThixDock now shows “{0}”.", target.Name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -369,14 +382,14 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
         var testing = _testing = new CancellationTokenSource();
         UpdateActions();
-        _message.Show($"Verbinde mit „{target.Name}“ …", InfoSeverity.Info);
+        _message.Show(F("Verbinde mit „{0}“ …", "Connecting to “{0}” …", target.Name), InfoSeverity.Info);
         try
         {
             var info = target.ConnectionId is { } id && ConnectionService.Get(id) is { } connection
                 ? await ConnectionService.TestAsync(new ConnectionInput(connection.Name, connection.Kind, connection.Host, connection.Port, connection.UserName,
                     connection.KeyFile, connection.CertificateFolder, connection.IsReadOnly, connection.Description), testing.Token)
                 : await EngineService.TestAsync(target.Key, testing.Token);
-            _message.Show($"„{target.Name}“: {Answer(info)}", InfoSeverity.Success);
+            _message.Show(F("„{0}“: {1}", "“{0}”: {1}", target.Name, Answer(info)), InfoSeverity.Success);
         }
         catch (OperationCanceledException)
         {
@@ -384,7 +397,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
         }
         catch (BusinessException exception)
         {
-            _message.Show($"„{target.Name}“: {exception.Message}", InfoSeverity.Error);
+            _message.Show(F("„{0}“: {1}", "“{0}”: {1}", target.Name, exception.Message), InfoSeverity.Error);
         }
         finally
         {
@@ -407,8 +420,9 @@ public sealed class EnginesPage : UserControl, IEnginePage
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Verbindung löschen?",
-                $"Die Verbindung „{target.Name}“ wird auf allen deinen Geräten gelöscht. Die Engine auf dem anderen Computer bleibt, wie sie ist.", "Löschen",
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Verbindung löschen?", "Delete connection?"),
+                F("Die Verbindung „{0}“ wird auf allen deinen Geräten gelöscht. Die Engine auf dem anderen Computer bleibt, wie sie ist.",
+                    "The connection “{0}” will be deleted on all your devices. The engine on the other computer stays as it is.", target.Name), T("Löschen", "Delete"),
                 isDestructive: true))
         {
             return;
@@ -417,7 +431,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
         try
         {
             ConnectionService.Delete(id);
-            _message.Show($"Die Verbindung „{target.Name}“ ist gelöscht.", InfoSeverity.Success);
+            _message.Show(F("Die Verbindung „{0}“ ist gelöscht.", "The connection “{0}” is deleted.", target.Name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -429,8 +443,9 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
     private async Task RemoveLocalAsync(Guid id, string name)
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Aus der Liste entfernen?",
-                $"ThixDock nimmt „{name}“ aus der Liste. Die Engine selbst bleibt, wie sie ist – solange sie läuft, findet ThixDock sie weiter.", "Entfernen",
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Aus der Liste entfernen?", "Remove from the list?"),
+                F("ThixDock nimmt „{0}“ aus der Liste. Die Engine selbst bleibt, wie sie ist – solange sie läuft, findet ThixDock sie weiter.",
+                    "ThixDock takes “{0}” off the list. The engine itself stays as it is – as long as it runs, ThixDock keeps finding it.", name), T("Entfernen", "Remove"),
                 isDestructive: true))
         {
             return;
@@ -439,7 +454,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
         try
         {
             LocalEngineService.Remove(id);
-            _message.Show($"„{name}“ ist aus der Liste entfernt.", InfoSeverity.Success);
+            _message.Show(F("„{0}“ ist aus der Liste entfernt.", "“{0}” is removed from the list.", name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -463,13 +478,13 @@ public sealed class EnginesPage : UserControl, IEnginePage
         if (target.Key == EngineService.Current?.Key)
         {
             var status = EngineService.Status;
-            var (word, token) = status.Target?.Key == target.Key ? Words(status) : ("Verbinde …", "Mat.Warning");
+            var (word, token) = status.Target?.Key == target.Key ? Words(status) : (T("Verbinde …", "Connecting …"), "Mat.Warning");
             var pill = new StatePill().Show(word, token);
             pill.Margin = new Thickness(0, 0, 10, 0);
             pill.VerticalAlignment = VerticalAlignment.Center;
             ToolTip.SetTip(pill, status.Message.Length > 0 ? status.Message : null);
             panel.Children.Add(pill);
-            panel.Children.Add(DataTable.Badge("Gewählt", soft: false).With(badge => badge.Margin = new Thickness(0, 0, 6, 0)));
+            panel.Children.Add(DataTable.Badge(T("Gewählt", "Chosen"), soft: false).With(badge => badge.Margin = new Thickness(0, 0, 6, 0)));
         }
         else
         {
@@ -478,7 +493,7 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
         if (target.IsReadOnly)
         {
-            panel.Children.Add(DataTable.Badge("Nur ansehen"));
+            panel.Children.Add(DataTable.Badge(T("Nur ansehen", "Read only")));
         }
 
         return panel;
@@ -486,12 +501,12 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
     private static (string Word, string Token) Words(EngineStatus status) => status.State switch
     {
-        EngineState.Running when status.Info is { ServerVersion.Length: > 0 } info => ($"Läuft · Docker {info.ServerVersion}", "Mat.Success"),
-        EngineState.Running => ("Läuft", "Mat.Success"),
-        EngineState.Connecting => ("Verbinde …", "Mat.Warning"),
-        EngineState.Stopped => ("Gestoppt", "Mat.TextFaint"),
-        EngineState.NotSetUp => ("Nicht eingerichtet", "Mat.TextFaint"),
-        EngineState.Unreachable => ("Nicht erreichbar", "Mat.Danger"),
+        EngineState.Running when status.Info is { ServerVersion.Length: > 0 } info => (F("Läuft · Docker {0}", "Running · Docker {0}", info.ServerVersion), "Mat.Success"),
+        EngineState.Running => (T("Läuft", "Running"), "Mat.Success"),
+        EngineState.Connecting => (T("Verbinde …", "Connecting …"), "Mat.Warning"),
+        EngineState.Stopped => (T("Gestoppt", "Stopped"), "Mat.TextFaint"),
+        EngineState.NotSetUp => (T("Nicht eingerichtet", "Not set up"), "Mat.TextFaint"),
+        EngineState.Unreachable => (T("Nicht erreichbar", "Unreachable"), "Mat.Danger"),
         _ => ("…", "Mat.TextFaint"),
     };
 }

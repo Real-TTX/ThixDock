@@ -15,18 +15,19 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class RegistryForm : UserControl
 {
-    private const string PasswordHint = "Bleibt sicher auf diesem Gerät und wird nicht mit der MatCloud abgeglichen – auf einem anderen Gerät fragt das Konto einmal danach.";
+    private static string PasswordHint => T("Bleibt sicher auf diesem Gerät und wird nicht mit der MatCloud abgeglichen – auf einem anderen Gerät fragt das Konto einmal danach.",
+        "Stays safe on this device and is not synced with MatCloud – on another device the account asks for it once.");
 
     private readonly TextBlock _title = new();
     private readonly TextBlock _subtitle = new();
     private readonly InfoBar _message = new();
-    private readonly TextBox _server = FormFields.TextBox("leer = Docker Hub", mono: true);
+    private readonly TextBox _server = FormFields.TextBox(T("leer = Docker Hub", "empty = Docker Hub"), mono: true);
     private readonly TextBox _userName = FormFields.TextBox();
     private readonly TextBox _password = new() { PasswordChar = '•', RevealPassword = false };
     private readonly TextBox _description = FormFields.TextBox();
     private readonly MatFormField _passwordField;
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
-    private readonly Button _testButton = PageLayout.Button("login", "Anmelden testen");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
+    private readonly Button _testButton = PageLayout.Button("login", T("Anmelden testen", "Test sign-in"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private Guid? _id;
     private CancellationTokenSource? _testing;
@@ -34,16 +35,16 @@ public sealed class RegistryForm : UserControl
     public RegistryForm()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(_password, "Passwort oder Zugriffstoken");
+        AutomationProperties.SetName(_password, T("Passwort oder Zugriffstoken", "Password or access token"));
         _description.AcceptsReturn = true;
         _description.TextWrapping = TextWrapping.Wrap;
         _description.MinHeight = 64;
-        _passwordField = FormFields.Field("Passwort oder Zugriffstoken", _password, nameof(RegistryInput.Password), PasswordHint);
+        _passwordField = FormFields.Field(T("Passwort oder Zugriffstoken", "Password or access token"), _password, nameof(RegistryInput.Password), PasswordHint);
         var fields = FormFields.Column(
-            FormFields.Field("Registry", _server, nameof(RegistryInput.Server), "Die Adresse, z. B. ghcr.io oder registry.example.com:5000."),
-            FormFields.Field("Benutzer", _userName, nameof(RegistryInput.UserName)),
+            FormFields.Field("Registry", _server, nameof(RegistryInput.Server), T("Die Adresse, z. B. ghcr.io oder registry.example.com:5000.", "The address, e.g. ghcr.io or registry.example.com:5000.")),
+            FormFields.Field(T("Benutzer", "User"), _userName, nameof(RegistryInput.UserName)),
             _passwordField,
-            FormFields.Field("Beschreibung", _description, nameof(RegistryInput.Description)));
+            FormFields.Field(T("Beschreibung", "Description"), _description, nameof(RegistryInput.Description)));
         var body = new ScrollViewer { Content = fields, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
 
         _saveButton.IsDefault = true;
@@ -88,21 +89,22 @@ public sealed class RegistryForm : UserControl
         _id = account?.Id;
         _message.Hide();
         FormErrors.ShowError(this, null, "");
-        _title.Text = account is null ? "Neues Konto" : $"Konto bei {RegistriesPage.ServerName(account)}";
+        _title.Text = account is null ? T("Neues Konto", "New account") : F("Konto bei {0}", "Account at {0}", RegistriesPage.ServerName(account));
         _subtitle.Text = account is null
-            ? "Ein Konto bei einer Container-Registry: ThixDock meldet sich damit an, wenn es Images dieser Registry zieht oder hochlädt."
+            ? T("Ein Konto bei einer Container-Registry: ThixDock meldet sich damit an, wenn es Images dieser Registry zieht oder hochlädt.",
+                "An account at a container registry: ThixDock signs in with it when it pulls or pushes images of this registry.")
             : $"{account.UserName} · {account.Server}";
         _server.Text = account?.Server ?? "";
         _userName.Text = account?.UserName ?? "";
         _password.Text = "";
         _description.Text = account?.Description ?? "";
         var hasPassword = account is not null && RegistryService.HasPassword(account.Id);
-        _password.Watermark = hasPassword ? "leer lassen behält das gespeicherte" : null;
+        _password.Watermark = hasPassword ? T("leer lassen behält das gespeicherte", "leave empty to keep the saved one") : null;
         _passwordField.Hint = account is null
             ? PasswordHint
             : hasPassword
-                ? $"Leer lassen behält das gespeicherte. {PasswordHint}"
-                : $"Auf diesem Gerät fehlt es noch – bitte eintragen. {PasswordHint}";
+                ? F("Leer lassen behält das gespeicherte. {0}", "Leave empty to keep the saved one. {0}", PasswordHint)
+                : F("Auf diesem Gerät fehlt es noch – bitte eintragen. {0}", "It is still missing on this device – please enter it. {0}", PasswordHint);
         _deleteButton.IsVisible = account is not null;
         Avalonia.Threading.Dispatcher.UIThread.Post(() => (account is null ? _server : _password).Focus(), Avalonia.Threading.DispatcherPriority.Loaded);
     }
@@ -116,7 +118,7 @@ public sealed class RegistryForm : UserControl
         try
         {
             var saved = _id is { } id ? RegistryService.Update(id, Read()) : RegistryService.Create(Read());
-            Close($"Das Konto bei {RegistriesPage.ServerName(saved)} ist gespeichert.");
+            Close(F("Das Konto bei {0} ist gespeichert.", "The account at {0} is saved.", RegistriesPage.ServerName(saved)));
         }
         catch (BusinessException exception)
         {
@@ -130,13 +132,13 @@ public sealed class RegistryForm : UserControl
         _testing?.Cancel();
         var testing = _testing = new CancellationTokenSource();
         _testButton.IsEnabled = false;
-        _message.Show("Melde an …", InfoSeverity.Info);
+        _message.Show(T("Melde an …", "Signing in …"), InfoSeverity.Info);
         try
         {
             var status = await RegistryService.TestAsync(Read(), _id, testing.Token);
             if (!testing.IsCancellationRequested)
             {
-                _message.Show($"Die Registry nimmt das Konto an ({status}).", InfoSeverity.Success);
+                _message.Show(F("Die Registry nimmt das Konto an ({0}).", "The registry accepts the account ({0}).", status), InfoSeverity.Success);
             }
         }
         catch (OperationCanceledException)
@@ -167,8 +169,10 @@ public sealed class RegistryForm : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Konto löschen?",
-                $"Das Konto „{account.UserName}“ bei {RegistriesPage.ServerName(account)} wird auf allen deinen Geräten gelöscht, das Passwort auf diesem Gerät auch.", "Löschen",
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Konto löschen?", "Delete account?"),
+                F("Das Konto „{0}“ bei {1} wird auf allen deinen Geräten gelöscht, das Passwort auf diesem Gerät auch.",
+                    "The account “{0}” at {1} will be deleted on all your devices, and the password on this device too.", account.UserName, RegistriesPage.ServerName(account)),
+                T("Löschen", "Delete"),
                 isDestructive: true))
         {
             return;
@@ -177,7 +181,7 @@ public sealed class RegistryForm : UserControl
         try
         {
             RegistryService.Delete(id);
-            Close($"Das Konto bei {RegistriesPage.ServerName(account)} ist gelöscht.");
+            Close(F("Das Konto bei {0} ist gelöscht.", "The account at {0} is deleted.", RegistriesPage.ServerName(account)));
         }
         catch (BusinessException exception)
         {

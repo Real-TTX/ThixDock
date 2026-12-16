@@ -15,8 +15,8 @@ namespace ThixDock.Core.Business;
 /// </summary>
 public static partial class StackService
 {
-    private const string NoComposeOnMatDock =
-        "Auf einer Umgebung von MatDock bringt MatDock die Stacks hoch – lege den Stack dort an. Starten, Stoppen und Entfernen gehen auch hier.";
+    private static string NoComposeOnMatDock =>
+        T("Auf einer Umgebung von MatDock bringt MatDock die Stacks hoch – lege den Stack dort an. Starten, Stoppen und Entfernen gehen auch hier.", "On an environment of MatDock, MatDock brings the stacks up – create the stack there. Starting, stopping and removing work here too.");
 
     public static IReadOnlyList<StackDefinition> List() => DockStore.Load<StackDefinition>();
 
@@ -68,7 +68,7 @@ public static partial class StackService
 
     public static StackDefinition Update(Guid id, StackInput input)
     {
-        var existing = Get(id) ?? throw new BusinessException("Diesen Stack gibt es nicht mehr.");
+        var existing = Get(id) ?? throw new BusinessException(T("Diesen Stack gibt es nicht mehr.", "This stack no longer exists."));
         var checkedInput = Validate(input, id);
         var stack = existing with
         {
@@ -88,7 +88,7 @@ public static partial class StackService
     {
         if (Get(id) is null)
         {
-            throw new BusinessException("Diesen Stack gibt es nicht mehr.");
+            throw new BusinessException(T("Diesen Stack gibt es nicht mehr.", "This stack no longer exists."));
         }
 
         DockStore.Delete(EntityKind.Stack, id, AppClock.Stamp(), keepTombstone: true);
@@ -101,7 +101,7 @@ public static partial class StackService
     public static async Task DeployAsync(Guid id, Action<string>? onOutput = null, CancellationToken cancellationToken = default)
     {
         var target = AccessGuard.EnsureWritable();
-        var stack = Get(id) ?? throw new BusinessException("Diesen Stack gibt es nicht mehr.");
+        var stack = Get(id) ?? throw new BusinessException(T("Diesen Stack gibt es nicht mehr.", "This stack no longer exists."));
         if (target.Source == EngineSource.Demo)
         {
             await DeployInDemoAsync(stack, onOutput, cancellationToken);
@@ -116,7 +116,7 @@ public static partial class StackService
         var result = await ComposeRunner.UpAsync(target, stack, onOutput, cancellationToken);
         if (!result.Succeeded)
         {
-            throw new BusinessException($"docker compose up ist fehlgeschlagen: {LastLines(result.Message)}");
+            throw new BusinessException(F("docker compose up ist fehlgeschlagen: {0}", "docker compose up failed: {0}", LastLines(result.Message)));
         }
     }
 
@@ -165,7 +165,7 @@ public static partial class StackService
             .ToList();
         if (ids.Count == 0)
         {
-            throw new BusinessException(running ? $"Im Stack „{name}“ läuft kein Container." : $"Der Stack „{name}“ hat keine Container – starte ihn mit „Bereitstellen“.");
+            throw new BusinessException(running ? F("Im Stack „{0}“ läuft kein Container.", "No container is running in the stack “{0}”.", name) : F("Der Stack „{0}“ hat keine Container – starte ihn mit „Bereitstellen“.", "The stack “{0}” has no containers – start it with “Deploy”.", name));
         }
 
         return ids;
@@ -253,33 +253,33 @@ public static partial class StackService
         var name = input.Name.Trim();
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte einen Namen angeben.", nameof(StackInput.Name));
+            throw new BusinessException(T("Bitte einen Namen angeben.", "Please enter a name."), nameof(StackInput.Name));
         }
 
         if (!ProjectName().IsMatch(name))
         {
-            throw new BusinessException("Der Name eines Stacks besteht aus kleinen Buchstaben, Ziffern, „-“ und „_“ und beginnt mit einem Buchstaben oder einer Ziffer.", nameof(StackInput.Name));
+            throw new BusinessException(T("Der Name eines Stacks besteht aus kleinen Buchstaben, Ziffern, „-“ und „_“ und beginnt mit einem Buchstaben oder einer Ziffer.", "The name of a stack consists of lowercase letters, digits, “-” and “_” and starts with a letter or a digit."), nameof(StackInput.Name));
         }
 
         if (List().Any(other => other.Id != id && other.Name == name))
         {
-            throw new BusinessException($"Einen Stack „{name}“ gibt es schon.", nameof(StackInput.Name));
+            throw new BusinessException(F("Einen Stack „{0}“ gibt es schon.", "A stack “{0}” already exists.", name), nameof(StackInput.Name));
         }
 
         var compose = input.Compose.Replace("\r\n", "\n").Trim();
         if (compose.Length == 0)
         {
-            throw new BusinessException("Bitte die Compose-Datei eintragen.", nameof(StackInput.Compose));
+            throw new BusinessException(T("Bitte die Compose-Datei eintragen.", "Please enter the compose file."), nameof(StackInput.Compose));
         }
 
         if (!compose.Split('\n').Any(line => line.StartsWith("services:", StringComparison.Ordinal)))
         {
-            throw new BusinessException("Eine Compose-Datei hat einen Abschnitt „services:“.", nameof(StackInput.Compose));
+            throw new BusinessException(T("Eine Compose-Datei hat einen Abschnitt „services:“.", "A compose file has a section “services:”."), nameof(StackInput.Compose));
         }
 
         if (compose.Contains('\t', StringComparison.Ordinal))
         {
-            throw new BusinessException("YAML wird mit Leerzeichen eingerückt, nicht mit Tabulatoren.", nameof(StackInput.Compose));
+            throw new BusinessException(T("YAML wird mit Leerzeichen eingerückt, nicht mit Tabulatoren.", "YAML is indented with spaces, not with tabs."), nameof(StackInput.Compose));
         }
 
         var environment = input.Environment.Replace("\r\n", "\n").Trim();
@@ -296,7 +296,7 @@ public static partial class StackService
             var equals = trimmed.IndexOf('=', StringComparison.Ordinal);
             if (equals <= 0 || trimmed[..equals].Any(char.IsWhiteSpace))
             {
-                throw new BusinessException($"Zeile {lineNumber} der Umgebung ist kein „NAME=Wert“.", nameof(StackInput.Environment));
+                throw new BusinessException(F("Zeile {0} der Umgebung ist kein „NAME=Wert“.", "Line {0} of the environment is not “NAME=value”.", lineNumber), nameof(StackInput.Environment));
             }
         }
 
@@ -384,7 +384,7 @@ internal static class ComposeRunner
 
         if (docker is null)
         {
-            throw new BusinessException("Für Stacks auf dieser Engine braucht es das Programm docker mit compose auf diesem Computer (Einstellungen › Engine › „docker-Programme einrichten …“).");
+            throw new BusinessException(T("Für Stacks auf dieser Engine braucht es das Programm docker mit compose auf diesem Computer (Einstellungen › Engine › „docker-Programme einrichten …“).", "Stacks on this engine need the docker program with compose on this computer (Settings › Engine › “Set up docker programs …”)."));
         }
 
         return (docker, ["compose", "-f", composeFile, .. command]);
@@ -398,7 +398,7 @@ internal static class ComposeRunner
     {
         var full = OperatingSystem.IsWindows() ? Path.GetFullPath(windowsPath) : windowsPath;
         return WslPaths.ToWsl(full)
-               ?? throw new BusinessException($"Der Datenordner {full} liegt auf keinem Laufwerk: die ThixDock-Engine (WSL) erreicht nur Ordner auf einem Laufwerk wie C:.");
+               ?? throw new BusinessException(F("Der Datenordner {0} liegt auf keinem Laufwerk: die ThixDock-Engine (WSL) erreicht nur Ordner auf einem Laufwerk wie C:.", "The data folder {0} is not on a drive: the ThixDock engine (WSL) reaches only folders on a drive like C:.", full));
     }
 
     /// <summary>The docker program: the one ThixDock set up (it is in the user PATH only for programs started after that), Docker Desktop's, Homebrew's.</summary>

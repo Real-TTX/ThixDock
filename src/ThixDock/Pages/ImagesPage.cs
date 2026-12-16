@@ -18,22 +18,22 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class ImagesPage : UserControl, IEnginePage
 {
-    private static readonly string[] Filters = ["Alle Images", "In Verwendung", "Unbenutzt", "Ohne Tag"];
-    private static readonly string[] Sorts = ["Nach Name", "Nach Größe", "Zuletzt erstellt"];
+    private static string[] Filters => [T("Alle Images", "All images"), T("In Verwendung", "In use"), T("Unbenutzt", "Unused"), T("Ohne Tag", "Without a tag")];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Nach Größe", "By size"), T("Zuletzt erstellt", "Newest first")];
 
-    private readonly ListToolbar _toolbar = new("Images suchen", Filters, Sorts);
+    private readonly ListToolbar _toolbar = new(T("Images suchen", "Search images"), Filters, Sorts);
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
-    private readonly Button _pullButton = PageLayout.Primary("download", "Image ziehen …");
-    private readonly Button _runButton = PageLayout.Button("play", "Ausführen");
-    private readonly Button _openButton = PageLayout.Button("eye", "Öffnen");
-    private readonly Button _tagButton = PageLayout.Button("tag", "Taggen …");
-    private readonly Button _pushButton = PageLayout.Button("upload", "Hochladen");
-    private readonly Button _buildButton = PageLayout.Button("wrench", "Bauen …");
-    private readonly Button _hubButton = PageLayout.Button("search", "Im Docker Hub suchen …");
+    private readonly Button _pullButton = PageLayout.Primary("download", T("Image ziehen …", "Pull an image …"));
+    private readonly Button _runButton = PageLayout.Button("play", T("Ausführen", "Run"));
+    private readonly Button _openButton = PageLayout.Button("eye", T("Öffnen", "Open"));
+    private readonly Button _tagButton = PageLayout.Button("tag", T("Taggen …", "Tag …"));
+    private readonly Button _pushButton = PageLayout.Button("upload", T("Hochladen", "Push"));
+    private readonly Button _buildButton = PageLayout.Button("wrench", T("Bauen …", "Build …"));
+    private readonly Button _hubButton = PageLayout.Button("search", T("Im Docker Hub suchen …", "Search Docker Hub …"));
     private readonly Button _deleteButton = PageLayout.Delete();
-    private readonly Button _pruneButton = PageLayout.Button("broom", "Aufräumen …");
+    private readonly Button _pruneButton = PageLayout.Button("broom", T("Aufräumen …", "Clean up …"));
     private readonly Control _listView;
     private readonly ImageDetailView _details = new();
     private readonly PullForm _pullForm = new();
@@ -54,13 +54,14 @@ public sealed class ImagesPage : UserControl, IEnginePage
         [
             new TableColumn("Repository", new GridLength(4, GridUnitType.Star), row => row is ImageRow image ? DataTable.TwoLines(image.Repository, image.Info.ShortId, "image") : new Panel()),
             new TableColumn("Tag", new GridLength(2, GridUnitType.Star), row => row is ImageRow image ? DataTable.Text(image.Tag, muted: image.Info.IsDangling) : new Panel()),
-            new TableColumn("Größe", new GridLength(110), row => row is ImageRow image ? DataTable.Text(Ui.FormatSize(image.Info.Size)) : new Panel()),
-            new TableColumn("Erstellt", new GridLength(130), row => row is ImageRow image ? DataTable.Text(Texts.Ago(image.Info.Created), muted: true) : new Panel()),
-            new TableColumn("Verwendung", new GridLength(160), row => row is ImageRow image ? UseCell(image.Info) : new Panel()),
+            new TableColumn(T("Größe", "Size"), new GridLength(110), row => row is ImageRow image ? DataTable.Text(Ui.FormatSize(image.Info.Size)) : new Panel()),
+            new TableColumn(T("Erstellt", "Created"), new GridLength(130), row => row is ImageRow image ? DataTable.Text(Texts.Ago(image.Info.Created), muted: true) : new Panel()),
+            new TableColumn(T("Verwendung", "Usage"), new GridLength(160), row => row is ImageRow image ? UseCell(image.Info) : new Panel()),
         ], "Images")
         {
             KeyOf = row => row is ImageRow image ? image.Key : row,
-            EmptyText = "Keine Images. Ziehe eines mit „Image ziehen“, suche im Docker Hub oder baue eines aus einem Ordner mit Dockerfile.",
+            EmptyText = T("Keine Images. Ziehe eines mit „Image ziehen“, suche im Docker Hub oder baue eines aus einem Ordner mit Dockerfile.",
+                "No images. Pull one with “Pull an image”, search Docker Hub or build one from a folder with a Dockerfile."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) =>
@@ -73,14 +74,14 @@ public sealed class ImagesPage : UserControl, IEnginePage
 
         _details.Closed += (_, _) => ShowList();
         _details.TagRequested += (_, request) => ShowTag(request.Image, request.Reference, returnTo: _details);
-        _pullForm.Closed += (_, reference) => ShowList(reference, reference is null ? null : $"„{reference}“ wurde gezogen.");
+        _pullForm.Closed += (_, reference) => ShowList(reference, reference is null ? null : F("„{0}“ wurde gezogen.", "“{0}” was pulled.", reference));
         _tagForm.Closed += (_, reference) =>
         {
             if (_tagReturn == _details && reference is not null)
             {
                 Content = _details;
                 _details.Refresh();
-                _details.Message.Show($"Das Image heißt jetzt auch „{reference}“.", InfoSeverity.Success);
+                _details.Message.Show(F("Das Image heißt jetzt auch „{0}“.", "The image is now also called “{0}”.", reference), InfoSeverity.Success);
             }
             else if (_tagReturn == _details)
             {
@@ -88,11 +89,11 @@ public sealed class ImagesPage : UserControl, IEnginePage
             }
             else
             {
-                ShowList(reference, reference is null ? null : $"Das Image heißt jetzt auch „{reference}“.");
+                ShowList(reference, reference is null ? null : F("Das Image heißt jetzt auch „{0}“.", "The image is now also called “{0}”.", reference));
             }
         };
         _buildForm.Closed += (_, reference) => ShowList(reference, null);
-        _hubSearch.Closed += (_, reference) => ShowList(reference, reference is null ? null : $"„{reference}“ wurde gezogen.");
+        _hubSearch.Closed += (_, reference) => ShowList(reference, reference is null ? null : F("„{0}“ wurde gezogen.", "“{0}” was pulled.", reference));
 
         _toolbar.Changed += (_, _) => Show();
         _listView = BuildList();
@@ -263,9 +264,13 @@ public sealed class ImagesPage : UserControl, IEnginePage
     {
         var count = allUnused ? _images.Count(image => image.Containers == 0) : _images.Count(image => image.IsDangling && image.Containers <= 0);
         var (title, text) = allUnused
-            ? ("Unbenutzte Images entfernen?", $"{Texts.Count(count, "Image, das kein Container verwendet, wird", "Images, die kein Container verwendet, werden")} gelöscht – auch solche mit Tag. Sie lassen sich wieder ziehen.")
-            : ("Images ohne Tag entfernen?", $"{Texts.Count(count, "Image ohne Tag wird", "Images ohne Tag werden")} gelöscht (Reste älterer Versionen nach einem Pull oder Build). Images mit Tag bleiben.");
-        if (ask && !await ConfirmDialog.AskAsync(Ui.WindowOf(this), title, text, "Entfernen", isDestructive: true))
+            ? (T("Unbenutzte Images entfernen?", "Remove unused images?"),
+                F("{0} gelöscht – auch solche mit Tag. Sie lassen sich wieder ziehen.", "{0} deleted – also ones with a tag. They can be pulled again.",
+                    Texts.Count(count, T("Image, das kein Container verwendet, wird", "image no container uses will be"), T("Images, die kein Container verwendet, werden", "images no container uses will be"))))
+            : (T("Images ohne Tag entfernen?", "Remove images without a tag?"),
+                F("{0} gelöscht (Reste älterer Versionen nach einem Pull oder Build). Images mit Tag bleiben.", "{0} deleted (leftovers of older versions after a pull or build). Images with a tag stay.",
+                    Texts.Count(count, T("Image ohne Tag wird", "image without a tag will be"), T("Images ohne Tag werden", "images without a tag will be"))));
+        if (ask && !await ConfirmDialog.AskAsync(Ui.WindowOf(this), title, text, T("Entfernen", "Remove"), isDestructive: true))
         {
             return;
         }
@@ -273,7 +278,7 @@ public sealed class ImagesPage : UserControl, IEnginePage
         try
         {
             var result = await ImageService.PruneAsync(allUnused);
-            _message.Show($"{Texts.Count(result.Count, "Image", "Images")} entfernt, {Ui.FormatSize(result.SpaceReclaimed)} frei.", InfoSeverity.Success);
+            _message.Show(F("{0} entfernt, {1} frei.", "{0} removed, {1} freed.", Texts.Count(result.Count, T("Image", "image"), T("Images", "images")), Ui.FormatSize(result.SpaceReclaimed)), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -316,8 +321,8 @@ public sealed class ImagesPage : UserControl, IEnginePage
         var total = _images.Sum(image => Math.Max(1, image.Tags.Count));
         _table.Items = rows.Cast<object>().ToList();
         _count.Text = rows.Count == total
-            ? $"{Texts.Count(total, "Image", "Images")} · {Ui.FormatSize(_images.Sum(image => image.Size))}"
-            : $"{rows.Count} von {total} Images";
+            ? $"{Texts.Count(total, T("Image", "image"), T("Images", "images"))} · {Ui.FormatSize(_images.Sum(image => image.Size))}"
+            : F("{0} von {1} Images", "{0} of {1} images", rows.Count, total);
         UpdateActions();
     }
 
@@ -359,7 +364,8 @@ public sealed class ImagesPage : UserControl, IEnginePage
 
         var actions = new ActionBar { Children = { _pullButton, _runButton, _openButton, _tagButton, _pushButton, _buildButton, _hubButton, _deleteButton, _pruneButton } };
         return PageLayout.List("Images",
-            "Die Images der gewählten Engine – eine Zeile je Tag. Aus einem Image startest du einen Container; Images ohne Tag sind Reste älterer Versionen und lassen sich aufräumen.",
+            T("Die Images der gewählten Engine – eine Zeile je Tag. Aus einem Image startest du einen Container; Images ohne Tag sind Reste älterer Versionen und lassen sich aufräumen.",
+                "The images of the chosen engine – one row per tag. From an image you start a container; images without a tag are leftovers of older versions and can be cleaned up."),
             _toolbar, _message, _table, actions, _count);
     }
 
@@ -367,9 +373,9 @@ public sealed class ImagesPage : UserControl, IEnginePage
     private void OpenPruneMenu()
     {
         var menu = new MenuFlyout { Placement = PlacementMode.TopEdgeAlignedLeft };
-        var dangling = new MenuItem { Header = "Images ohne Tag entfernen …", Icon = new MatIcon { Icon = "broom", Size = 14 } };
+        var dangling = new MenuItem { Header = T("Images ohne Tag entfernen …", "Remove images without a tag …"), Icon = new MatIcon { Icon = "broom", Size = 14 } };
         dangling.Click += async (_, _) => await PruneAsync(allUnused: false);
-        var unused = new MenuItem { Header = "Alle unbenutzten Images entfernen …", Icon = new MatIcon { Icon = "trash", Size = 14 } };
+        var unused = new MenuItem { Header = T("Alle unbenutzten Images entfernen …", "Remove all unused images …"), Icon = new MatIcon { Icon = "trash", Size = 14 } };
         unused.Click += async (_, _) => await PruneAsync(allUnused: true);
         menu.Items.Add(dangling);
         menu.Items.Add(unused);
@@ -400,9 +406,12 @@ public sealed class ImagesPage : UserControl, IEnginePage
             return;
         }
 
-        var what = selected.Count == 1 ? $"„{selected[0].Name}“" : $"{selected.Count} Images";
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Images löschen?",
-                $"{what} {(selected.Count == 1 ? "wird" : "werden")} gelöscht. Hat ein Image noch weitere Tags, verliert es nur den gewählten.", "Löschen", isDestructive: true))
+        var what = selected.Count == 1 ? ContainersPage.Quoted(selected[0].Name) : F("{0} Images", "{0} images", selected.Count);
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Images löschen?", "Delete images?"),
+                selected.Count == 1
+                    ? F("{0} wird gelöscht. Hat ein Image noch weitere Tags, verliert es nur den gewählten.", "{0} will be deleted. If an image has more tags, it only loses the chosen one.", what)
+                    : F("{0} werden gelöscht. Hat ein Image noch weitere Tags, verliert es nur den gewählten.", "{0} will be deleted. If an image has more tags, it only loses the chosen one.", what),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -411,9 +420,14 @@ public sealed class ImagesPage : UserControl, IEnginePage
         var force = false;
         if (used.Count > 0)
         {
-            if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Image wird verwendet",
-                    $"{string.Join(", ", used.Select(name => $"„{name}“"))} {(used.Count == 1 ? "wird" : "werden")} noch von Containern verwendet. „Erzwingen“ löscht trotzdem – " +
-                    "gestoppte Container behalten ihr Image bis zum Löschen, laufende verhindern es weiterhin.", "Erzwingen", isDestructive: true))
+            var names = string.Join(", ", used.Select(ContainersPage.Quoted));
+            if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Image wird verwendet", "Image is in use"),
+                    used.Count == 1
+                        ? F("{0} wird noch von Containern verwendet. „Erzwingen“ löscht trotzdem – gestoppte Container behalten ihr Image bis zum Löschen, laufende verhindern es weiterhin.",
+                            "{0} is still used by containers. “Force” deletes it anyway – stopped containers keep their image until they are deleted, running ones still prevent it.", names)
+                        : F("{0} werden noch von Containern verwendet. „Erzwingen“ löscht trotzdem – gestoppte Container behalten ihr Image bis zum Löschen, laufende verhindern es weiterhin.",
+                            "{0} are still used by containers. “Force” deletes them anyway – stopped containers keep their image until they are deleted, running ones still prevent it.", names),
+                    T("Erzwingen", "Force"), isDestructive: true))
             {
                 return;
             }
@@ -425,7 +439,7 @@ public sealed class ImagesPage : UserControl, IEnginePage
         try
         {
             await ImageService.RemoveAsync(selected.Select(row => row.DeleteReference).ToList(), force);
-            _message.Show(selected.Count == 1 ? $"{what} wurde gelöscht." : $"{what} wurden gelöscht.", InfoSeverity.Success);
+            _message.Show(selected.Count == 1 ? F("{0} wurde gelöscht.", "{0} was deleted.", what) : F("{0} wurden gelöscht.", "{0} were deleted.", what), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -437,7 +451,7 @@ public sealed class ImagesPage : UserControl, IEnginePage
 
     /// <summary>"In Verwendung · 2" as a badge, or a muted dash.</summary>
     internal static Control UseCell(ImageInfo image) => image.Containers > 0
-        ? DataTable.Badge($"In Verwendung · {image.Containers}")
+        ? DataTable.Badge(F("In Verwendung · {0}", "In use · {0}", image.Containers))
         : DataTable.Text("–", muted: true);
 
     /// <summary>A tag of an image in the table (an untagged image: one row with an empty <see cref="Reference"/>).</summary>
@@ -471,19 +485,21 @@ internal static class ImageActions
     public static async Task PushAsync(Control owner, InfoBar message, string reference)
     {
         var registry = RegistryService.RegistryOf(reference);
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(owner), "Image hochladen?",
-                $"„{reference}“ wird zu {registry} hochgeladen – mit dem Registry-Konto, das dafür eingerichtet ist (Registries).", "Hochladen"))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(owner), T("Image hochladen?", "Push image?"),
+                F("„{0}“ wird zu {1} hochgeladen – mit dem Registry-Konto, das dafür eingerichtet ist (Registries).",
+                    "“{0}” will be pushed to {1} – with the registry account set up for it (Registries).", reference, registry), T("Hochladen", "Push")))
         {
             return;
         }
 
-        message.Show($"„{reference}“ wird hochgeladen …", InfoSeverity.Info);
+        message.Show(F("„{0}“ wird hochgeladen …", "Pushing “{0}” …", reference), InfoSeverity.Info);
         try
         {
             var progress = new Progress<PullProgress>(step =>
-                message.Show($"„{reference}“ wird hochgeladen … {step.Status}{(step.LayerId is null ? "" : " " + step.LayerId)} ({step.Overall:0%})", InfoSeverity.Info));
+                message.Show(F("„{0}“ wird hochgeladen … {1}{2} ({3:0%})", "Pushing “{0}” … {1}{2} ({3:0%})", reference, step.Status, step.LayerId is null ? "" : " " + step.LayerId, step.Overall),
+                    InfoSeverity.Info));
             await ImageService.PushAsync(reference, progress);
-            message.Show($"„{reference}“ wurde zu {registry} hochgeladen.", InfoSeverity.Success);
+            message.Show(F("„{0}“ wurde zu {1} hochgeladen.", "“{0}” was pushed to {1}.", reference, registry), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {

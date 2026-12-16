@@ -25,11 +25,12 @@ public partial class SettingsPage : UserControl
     public const string EngineTab = "engine";
     public const string ContainersTab = "containers";
 
-    private const string AutoInstallDescription =
-        "Full-Auto-Update: neue Versionen werden ohne Rückfrage installiert, ThixDock startet danach neu im Hintergrund.";
+    private static string AutoInstallDescription =>
+        T("Full-Auto-Update: neue Versionen werden ohne Rückfrage installiert, ThixDock startet danach neu im Hintergrund.", "Full auto-update: new versions are installed without asking, ThixDock then restarts in the background.");
 
-    private const string AutoInstallNeedsChecksDescription =
-        "Nur zusammen mit „Automatisch nach Updates suchen“: ohne die Suche findet ThixDock keine neue Version und installiert nichts von selbst.";
+    private static string AutoInstallNeedsChecksDescription =>
+        T("Nur zusammen mit „Automatisch nach Updates suchen“: ohne die Suche findet ThixDock keine neue Version und installiert nichts von selbst.",
+          "Only together with “Check for updates automatically”: without the checks ThixDock finds no new version and installs nothing by itself.");
 
     private bool _isLoading;
     private UpdateManifest? _availableUpdate;
@@ -39,9 +40,13 @@ public partial class SettingsPage : UserControl
     public SettingsPage()
     {
         InitializeComponent();
-        LogTailChoice.ItemsSource = AppSettings.LogTailChoices.Select(lines => lines == 0 ? "Alle" : $"{lines:N0} Zeilen").ToList();
-        StopTimeoutChoice.ItemsSource = AppSettings.StopTimeoutChoices.Select(seconds => $"{seconds} Sekunden").ToList();
+        LogTailChoice.ItemsSource = AppSettings.LogTailChoices.Select(lines => lines == 0 ? T("Alle", "All") : F("{0:N0} Zeilen", "{0:N0} lines", lines)).ToList();
+        StopTimeoutChoice.ItemsSource = AppSettings.StopTimeoutChoices.Select(seconds => F("{0} Sekunden", "{0} seconds", seconds)).ToList();
         PipeRow.IsVisible = OperatingSystem.IsWindows();
+        PipeRow.Description = T(@"Windows: die Engine antwortet unter \\.\pipe\docker_engine – „docker ps“ im Terminal erreicht sie, solange Docker Desktop nicht läuft.",
+            @"Windows: the engine answers at \\.\pipe\docker_engine – “docker ps” in a terminal reaches it while Docker Desktop is not running.");
+        PolicyText.Text = T(@"Administratoren können ThixDock per Richtlinie einschränken (LockConfiguration, DisableCloud, DisableUpdates, ReadOnlyEngines, DisableRemoteEngines, DisableEngineSetup) – unter Windows in HKLM\SOFTWARE\Policies\ThixDock, unter macOS per Konfigurationsprofil info.schmoldt.thixdock.",
+            @"Administrators can restrict ThixDock by policy (LockConfiguration, DisableCloud, DisableUpdates, ReadOnlyEngines, DisableRemoteEngines, DisableEngineSetup) – on Windows in HKLM\SOFTWARE\Policies\ThixDock, on macOS with the configuration profile info.schmoldt.thixdock.");
         MacResources.IsVisible = OperatingSystem.IsMacOS();
 
         AutostartSwitch.IsCheckedChanged += (_, _) => Apply(() =>
@@ -151,7 +156,7 @@ public partial class SettingsPage : UserControl
             {
                 "release" => "Release (Branch main)",
                 "nightly" => "Nightly (Branch dev)",
-                _ => "Lokaler Build – keine Updates",
+                _ => T("Lokaler Build – keine Updates", "Local build – no updates"),
             };
             LastCheckText.Text = UpdateService.LastCheck is { } last ? Ui.FormatDateTime(last) : "–";
             CheckUpdateButton.IsEnabled = UpdateService.CanUpdate;
@@ -178,7 +183,7 @@ public partial class SettingsPage : UserControl
         CloudLogin.IsEnabled = !AccessPolicy.IsCloudDisabled;
         if (AccessPolicy.IsCloudDisabled)
         {
-            CloudMessage.Show("Von deiner Organisation festgelegt: die Cloud-Synchronisierung ist ausgeschaltet (Richtlinie DisableCloud).", InfoSeverity.Warning);
+            CloudMessage.Show(T("Von deiner Organisation festgelegt: die Cloud-Synchronisierung ist ausgeschaltet (Richtlinie DisableCloud).", "Set by your organization: cloud sync is turned off (policy DisableCloud)."), InfoSeverity.Warning);
         }
         else if (status.State == CloudState.SignedOut)
         {
@@ -272,7 +277,7 @@ public partial class SettingsPage : UserControl
             if (await SyncService.ConnectInBrowserAsync(ServerUrlBox.Text ?? "", DeviceNameBox.Text ?? "", start => Ui.Post(() => ShowBrowserCode(start)),
                     Ui.OpenExternal, _browserSignIn.Token))
             {
-                CloudMessage.Show("Verbunden. Deine Verbindungen, Vorlagen und Stacks werden jetzt mit der Cloud abgeglichen.", InfoSeverity.Success);
+                CloudMessage.Show(T("Verbunden. Deine Verbindungen, Vorlagen und Stacks werden jetzt mit der Cloud abgeglichen.", "Connected. Your connections, templates and stacks are now synced with the cloud."), InfoSeverity.Success);
             }
         }
         catch (BusinessException exception)
@@ -348,7 +353,7 @@ public partial class SettingsPage : UserControl
             FormErrors.ShowError(this, null, "");
             await SyncService.ConnectAsync(ServerUrlBox.Text ?? "", UserNameBox.Text ?? "", PasswordBox.Text ?? "", DeviceNameBox.Text ?? "");
             PasswordBox.Text = "";
-            CloudMessage.Show("Verbunden. Deine Verbindungen, Vorlagen und Stacks werden jetzt mit der Cloud abgeglichen.", InfoSeverity.Success);
+            CloudMessage.Show(T("Verbunden. Deine Verbindungen, Vorlagen und Stacks werden jetzt mit der Cloud abgeglichen.", "Connected. Your connections, templates and stacks are now synced with the cloud."), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -370,15 +375,15 @@ public partial class SettingsPage : UserControl
 
     private async void OnDisconnectClick(object? sender, RoutedEventArgs e)
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Von der Cloud abmelden?",
-                "Dieser Computer wird aus deinem Cloud-Konto entfernt und gleicht nicht mehr ab. Deine Daten auf diesem Computer bleiben erhalten.",
-                "Abmelden", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Von der Cloud abmelden?", "Sign out of the cloud?"),
+                T("Dieser Computer wird aus deinem Cloud-Konto entfernt und gleicht nicht mehr ab. Deine Daten auf diesem Computer bleiben erhalten.", "This computer is removed from your cloud account and stops syncing. Your data on this computer is kept."),
+                T("Abmelden", "Sign out"), isDestructive: true))
         {
             return;
         }
 
         await SyncService.DisconnectAsync();
-        CloudMessage.Show("Abgemeldet.", InfoSeverity.Info);
+        CloudMessage.Show(T("Abgemeldet.", "Signed out."), InfoSeverity.Info);
         LoadCloud();
     }
 
@@ -428,7 +433,7 @@ public partial class SettingsPage : UserControl
                 Log.Error("Installing the update failed", exception);
             }
 
-            UpdateMessage.Show($"Das Update ist fehlgeschlagen: {exception.Message}", InfoSeverity.Error);
+            UpdateMessage.Show(F("Das Update ist fehlgeschlagen: {0}", "The update failed: {0}", exception.Message), InfoSeverity.Error);
             InstallUpdateButton.IsEnabled = true;
             CheckUpdateButton.IsEnabled = UpdateService.CanUpdate;
             UpdateProgress.IsVisible = false;

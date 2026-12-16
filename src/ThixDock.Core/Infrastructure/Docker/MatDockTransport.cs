@@ -38,7 +38,7 @@ internal sealed class MatDockTransport(string address, long environmentId, Func<
         var secret = key();
         if (string.IsNullOrEmpty(secret))
         {
-            _lastError = "Dieser Computer ist bei MatDock nicht angemeldet – in der Verbindung „Im Browser anmelden“";
+            _lastError = T("Dieser Computer ist bei MatDock nicht angemeldet – in der Verbindung „Im Browser anmelden“", "This computer is not signed in to MatDock – “Sign in in the browser” in the connection");
             throw new IOException(_lastError);
         }
 
@@ -66,13 +66,13 @@ internal sealed class MatDockTransport(string address, long environmentId, Func<
         }
         catch (WebSocketException exception)
         {
-            _lastError = socket.HttpStatusCode == 0 ? $"MatDock ist nicht erreichbar: {(exception.InnerException ?? exception).Message}" : Refusal(socket.HttpStatusCode);
+            _lastError = socket.HttpStatusCode == 0 ? F("MatDock ist nicht erreichbar: {0}", "MatDock cannot be reached: {0}", (exception.InnerException ?? exception).Message) : Refusal(socket.HttpStatusCode);
             socket.Dispose();
             throw new IOException(_lastError, exception);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            _lastError = "MatDock antwortet nicht";
+            _lastError = T("MatDock antwortet nicht", "MatDock does not respond");
             socket.Dispose();
             throw new IOException(_lastError);
         }
@@ -86,11 +86,11 @@ internal sealed class MatDockTransport(string address, long environmentId, Func<
     /// <summary>What MatDock's answer before the upgrade means (its own words are English and for its log).</summary>
     internal static string Refusal(HttpStatusCode status) => status switch
     {
-        HttpStatusCode.Unauthorized => "MatDock kennt diesen Computer nicht (mehr) – in der Verbindung neu anmelden",
-        HttpStatusCode.Forbidden => "MatDock lässt diesen Computer nicht an die Umgebung: das dürfen nur Administratoren von MatDock",
-        HttpStatusCode.NotFound => "MatDock kennt diese Umgebung nicht (mehr) – oder dieser MatDock ist zu alt für ThixDock",
-        HttpStatusCode.Conflict => "die Umgebung ist in MatDock ausgeschaltet oder wird über einen anderen MatDock erreicht",
-        _ => $"MatDock antwortet nicht wie erwartet (HTTP {(int)status})",
+        HttpStatusCode.Unauthorized => T("MatDock kennt diesen Computer nicht (mehr) – in der Verbindung neu anmelden", "MatDock does not know this computer (anymore) – sign in again in the connection"),
+        HttpStatusCode.Forbidden => T("MatDock lässt diesen Computer nicht an die Umgebung: das dürfen nur Administratoren von MatDock", "MatDock does not let this computer reach the environment: only administrators of MatDock may do that"),
+        HttpStatusCode.NotFound => T("MatDock kennt diese Umgebung nicht (mehr) – oder dieser MatDock ist zu alt für ThixDock", "MatDock does not know this environment (anymore) – or this MatDock is too old for ThixDock"),
+        HttpStatusCode.Conflict => T("die Umgebung ist in MatDock ausgeschaltet oder wird über einen anderen MatDock erreicht", "the environment is turned off in MatDock or is reached through another MatDock"),
+        _ => F("MatDock antwortet nicht wie erwartet (HTTP {0})", "MatDock does not answer as expected (HTTP {0})", (int)status),
     };
 
     /// <summary>https://dock.example.com/matdock + 3 → wss://dock.example.com/matdock/api/v1/device/environments/3/docker.</summary>
@@ -194,7 +194,7 @@ internal sealed class WebSocketTunnelStream(WebSocket socket, Action<string> onE
         }
         catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
         {
-            throw new IOException($"MatDock hat die Verbindung beendet: {exception.Message}", exception);
+            throw new IOException(F("MatDock hat die Verbindung beendet: {0}", "MatDock ended the connection: {0}", exception.Message), exception);
         }
     }
 
@@ -243,7 +243,7 @@ internal sealed class WebSocketTunnelStream(WebSocket socket, Action<string> onE
             }
             catch (Exception exception) when (exception is WebSocketException or ObjectDisposedException or InvalidOperationException)
             {
-                throw new IOException($"MatDock hat die Verbindung beendet: {exception.Message}", exception);
+                throw new IOException(F("MatDock hat die Verbindung beendet: {0}", "MatDock ended the connection: {0}", exception.Message), exception);
             }
 
             if (result.MessageType == WebSocketMessageType.Close)

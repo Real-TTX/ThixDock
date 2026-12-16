@@ -43,9 +43,9 @@ public sealed class StackForm : UserControl
     private readonly TabItem _containersTab;
     private readonly TabItem _logsTab;
     private readonly TabItem _outputTab;
-    private readonly LogPanel _logPanel = new("Logs des Stacks");
-    private readonly TextBox _name = FormFields.TextBox("z. B. blog");
-    private readonly TextBox _description = FormFields.TextBox("Wofür der Stack da ist");
+    private readonly LogPanel _logPanel = new(T("Logs des Stacks", "Logs of the stack"));
+    private readonly TextBox _name = FormFields.TextBox(T("z. B. blog", "e.g. blog"));
+    private readonly TextBox _description = FormFields.TextBox(T("Wofür der Stack da ist", "What the stack is for"));
     private readonly TextEditor _compose = new()
     {
         ShowLineNumbers = true,
@@ -61,17 +61,17 @@ public sealed class StackForm : UserControl
         AcceptsReturn = true,
         TextWrapping = TextWrapping.NoWrap,
         Height = 240,
-        Watermark = "DB_PASSWORD=geheim",
+        Watermark = T("DB_PASSWORD=geheim", "DB_PASSWORD=secret"),
         VerticalContentAlignment = VerticalAlignment.Top,
     };
 
     private readonly DataTable _containers;
-    private readonly LogView _output = new("Ausgabe");
+    private readonly LogView _output = new(T("Ausgabe", "Output"));
     private readonly ProgressBar _progress = new() { IsIndeterminate = true, Height = 6, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _progressText = new() { TextWrapping = TextWrapping.Wrap };
     private readonly StackPanel _note = new() { Spacing = 6, Margin = new Thickness(0, 12, 0, 0), IsVisible = false };
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
-    private readonly Button _saveDeployButton = PageLayout.Button("rocket", "Speichern und bereitstellen");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
+    private readonly Button _saveDeployButton = PageLayout.Button("rocket", T("Speichern und bereitstellen", "Save and deploy"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private StackDefinition? _definition;
     private string? _stackName;
@@ -85,9 +85,9 @@ public sealed class StackForm : UserControl
     {
         this.Use(BackgroundProperty, "Mat.Surface");
         AutomationProperties.SetName(_name, "Name");
-        AutomationProperties.SetName(_description, "Beschreibung");
+        AutomationProperties.SetName(_description, T("Beschreibung", "Description"));
         AutomationProperties.SetName(_compose, "Compose");
-        AutomationProperties.SetName(_environment, "Umgebung");
+        AutomationProperties.SetName(_environment, T("Umgebung", "Environment"));
         _environment.FontFamily = MatTheme.MonoFont();
         _compose.FontFamily = MatTheme.MonoFont();
         _compose.FontSize = MatTokens.Type.FsSm;
@@ -110,24 +110,27 @@ public sealed class StackForm : UserControl
             new TableColumn("Status", new GridLength(2, GridUnitType.Star), row => StatePill.Of((ContainerInfo)row)),
             new TableColumn("Ports", new GridLength(2, GridUnitType.Star), row => ContainersPage.PortLinks((ContainerInfo)row)),
             new TableColumn("", new GridLength(110), row => OpenLink((ContainerInfo)row)),
-        ], "Container des Stacks")
+        ], T("Container des Stacks", "Containers of the stack"))
         {
             KeyOf = row => ((ContainerInfo)row).Id,
-            EmptyText = "Der Stack hat keine Container in dieser Engine – „Speichern und bereitstellen“ startet sie.",
+            EmptyText = T("Der Stack hat keine Container in dieser Engine – „Speichern und bereitstellen“ startet sie.",
+                "The stack has no containers in this engine – “Save and deploy” starts them."),
         };
         _containers.RowActivated += (_, row) => OpenContainer(((ContainerInfo)row).Id);
 
-        _generalTab = PageLayout.Tab("Allgemein", FormFields.Column(
-            FormFields.Field("Name", _name, nameof(StackInput.Name), "Der Projektname für docker compose: kleine Buchstaben, Ziffern, „-“ und „_“."),
-            FormFields.Field("Beschreibung", _description, nameof(StackInput.Description))));
+        _generalTab = PageLayout.Tab(T("Allgemein", "General"), FormFields.Column(
+            FormFields.Field("Name", _name, nameof(StackInput.Name), T("Der Projektname für docker compose: kleine Buchstaben, Ziffern, „-“ und „_“.",
+                "The project name for docker compose: lowercase letters, digits, “-” and “_”.")),
+            FormFields.Field(T("Beschreibung", "Description"), _description, nameof(StackInput.Description))));
         _composeTab = PageLayout.Tab("Compose", BuildCompose(), scroll: false);
-        _environmentTab = PageLayout.Tab("Umgebung", FormFields.Column(
-            Hint("In der Compose-Datei steht ${NAME} für eine Variable dieser Datei .env (sie liegt neben der Compose-Datei). Zeilen mit # sind Kommentare."),
-            FormFields.Field("Variablen (.env)", _environment, nameof(StackInput.Environment), "NAME=Wert pro Zeile")));
-        _containersTab = PageLayout.Tab("Container", _containers.With(table => table.Margin = new Thickness(0, 12, 0, 0)), scroll: false);
+        _environmentTab = PageLayout.Tab(T("Umgebung", "Environment"), FormFields.Column(
+            Hint(T("In der Compose-Datei steht ${NAME} für eine Variable dieser Datei .env (sie liegt neben der Compose-Datei). Zeilen mit # sind Kommentare.",
+                "In the compose file ${NAME} stands for a variable of this .env file (it lies next to the compose file). Lines with # are comments.")),
+            FormFields.Field(T("Variablen (.env)", "Variables (.env)"), _environment, nameof(StackInput.Environment), T("NAME=Wert pro Zeile", "NAME=value per line"))));
+        _containersTab = PageLayout.Tab(T("Container", "Containers"), _containers.With(table => table.Margin = new Thickness(0, 12, 0, 0)), scroll: false);
         _logPanel.TimesChanged += (_, _) => StartLogs();
         _logsTab = PageLayout.Tab("Logs", _logPanel, scroll: false);
-        _outputTab = PageLayout.Tab("Ausgabe", BuildOutput(), scroll: false);
+        _outputTab = PageLayout.Tab(T("Ausgabe", "Output"), BuildOutput(), scroll: false);
         _tabs.ItemsSource = new[] { _generalTab, _composeTab, _environmentTab, _containersTab, _logsTab, _outputTab };
         _tabs.SelectionChanged += (_, e) =>
         {
@@ -142,10 +145,11 @@ public sealed class StackForm : UserControl
         {
             if (Save() is { } stack)
             {
-                Closed?.Invoke(this, new StackFormResult($"Der Stack „{stack.Name}“ ist gespeichert.", stack.Name));
+                Closed?.Invoke(this, new StackFormResult(F("Der Stack „{0}“ ist gespeichert.", "The stack “{0}” is saved.", stack.Name), stack.Name));
             }
         };
-        ToolTip.SetTip(_saveDeployButton, "Speichert den Stack und startet ihn mit „docker compose up“ in der gewählten Engine.");
+        ToolTip.SetTip(_saveDeployButton, T("Speichert den Stack und startet ihn mit „docker compose up“ in der gewählten Engine.",
+            "Saves the stack and starts it with “docker compose up” in the chosen engine."));
         _saveDeployButton.Click += async (_, _) =>
         {
             if (Save() is not null)
@@ -226,15 +230,17 @@ public sealed class StackForm : UserControl
         _description.Text = definition?.Description ?? "";
         _compose.Text = definition?.Compose ?? (isNew ? ExampleCompose : "");
         _environment.Text = definition?.Environment ?? "";
-        _title.Text = isNew ? "Neuer Stack" : _stackName;
+        _title.Text = isNew ? T("Neuer Stack", "New stack") : _stackName;
         _subtitle.Text = isNew
-            ? "Eine Compose-Datei, die ThixDock behält (auch in der Cloud) und mit „docker compose up“ dort startet, wo die Engine läuft."
+            ? T("Eine Compose-Datei, die ThixDock behält (auch in der Cloud) und mit „docker compose up“ dort startet, wo die Engine läuft.",
+                "A compose file that ThixDock keeps (in the cloud too) and starts with “docker compose up” where the engine runs.")
             : definition is null
-                ? "Läuft in der Engine – ThixDock kennt die Compose-Datei nicht."
-                : definition.Description.Length > 0 ? definition.Description : "Gespeicherter Stack";
+                ? T("Läuft in der Engine – ThixDock kennt die Compose-Datei nicht.", "Runs in the engine – ThixDock does not know the compose file.")
+                : definition.Description.Length > 0 ? definition.Description : T("Gespeicherter Stack", "Saved stack");
         if (!isNew && definition is null)
         {
-            _message.Show("Diesen Stack kennt ThixDock nur aus der Engine. Trag seine Compose-Datei ein und speichere, um ihn hier zu behalten und neu bereitzustellen.",
+            _message.Show(T("Diesen Stack kennt ThixDock nur aus der Engine. Trag seine Compose-Datei ein und speichere, um ihn hier zu behalten und neu bereitzustellen.",
+                    "ThixDock knows this stack only from the engine. Enter its compose file and save to keep it here and deploy it again."),
                 InfoSeverity.Info);
         }
 
@@ -301,7 +307,7 @@ public sealed class StackForm : UserControl
             _stackName = stack.Name;
             _name.IsReadOnly = true;
             _title.Text = stack.Name;
-            _subtitle.Text = stack.Description.Length > 0 ? stack.Description : "Gespeicherter Stack";
+            _subtitle.Text = stack.Description.Length > 0 ? stack.Description : T("Gespeicherter Stack", "Saved stack");
             _deleteButton.IsVisible = true;
             _containersTab.IsVisible = true;
             UpdateActions();
@@ -328,7 +334,8 @@ public sealed class StackForm : UserControl
         _outputTab.IsVisible = true;
         _tabs.SelectedItem = _outputTab;
         _note.IsVisible = true;
-        _progressText.Text = $"„docker compose up“ für „{stack.Name}“ läuft – fehlende Images werden gezogen, das kann dauern …";
+        _progressText.Text = F("„docker compose up“ für „{0}“ läuft – fehlende Images werden gezogen, das kann dauern …",
+            "“docker compose up” for “{0}” is running – missing images are pulled, this can take a while …", stack.Name);
         UpdateActions();
         try
         {
@@ -339,7 +346,7 @@ public sealed class StackForm : UserControl
                     _output.AppendLines(line);
                 }
             }), deploying.Token);
-            _message.Show($"Der Stack „{stack.Name}“ ist bereitgestellt.", InfoSeverity.Success);
+            _message.Show(F("Der Stack „{0}“ ist bereitgestellt.", "The stack “{0}” is deployed.", stack.Name), InfoSeverity.Success);
         }
         catch (OperationCanceledException)
         {
@@ -381,7 +388,7 @@ public sealed class StackForm : UserControl
             var overview = stacks.FirstOrDefault(stack => stack.Name == name);
             var containers = overview?.Containers ?? [];
             _containers.Items = containers.OrderBy(container => container.Service, StringComparer.OrdinalIgnoreCase).ThenBy(container => container.Name, StringComparer.OrdinalIgnoreCase).ToList<object>();
-            _containersTab.Header = containers.Count > 0 ? $"Container ({containers.Count})" : "Container";
+            _containersTab.Header = containers.Count > 0 ? F("Container ({0})", "Containers ({0})", containers.Count) : T("Container", "Containers");
             ShowLogsTab(containers);
             if (overview is not null)
             {
@@ -470,9 +477,11 @@ public sealed class StackForm : UserControl
             return;
         }
 
-        if (!await Dialogs.ConfirmDialog.AskAsync(Ui.WindowOf(this), "Stack löschen?",
-                $"ThixDock vergisst den Stack „{stack.Name}“ mit seiner Compose-Datei und .env – auf allen Geräten der Cloud. Die Engine bleibt unberührt: was dort läuft, läuft weiter (dafür gibt es „Herunterfahren“).",
-                "Löschen", isDestructive: true))
+        if (!await Dialogs.ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Stack löschen?", "Delete stack?"),
+                F("ThixDock vergisst den Stack „{0}“ mit seiner Compose-Datei und .env – auf allen Geräten der Cloud. Die Engine bleibt unberührt: was dort läuft, läuft weiter (dafür gibt es „Herunterfahren“).",
+                    "ThixDock forgets the stack “{0}” with its compose file and .env – on every device of the cloud. The engine stays untouched: what runs there keeps running (that is what “Shut down” is for).",
+                    stack.Name),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -481,7 +490,8 @@ public sealed class StackForm : UserControl
         {
             StackService.Delete(stack.Id);
             Leave();
-            Closed?.Invoke(this, new StackFormResult($"Der Stack „{stack.Name}“ ist gelöscht. Was in der Engine läuft, blieb unberührt.", null));
+            Closed?.Invoke(this, new StackFormResult(F("Der Stack „{0}“ ist gelöscht. Was in der Engine läuft, blieb unberührt.",
+                "The stack “{0}” is deleted. What runs in the engine stayed untouched.", stack.Name), null));
         }
         catch (BusinessException exception)
         {
@@ -502,7 +512,7 @@ public sealed class StackForm : UserControl
     private Control BuildCompose()
     {
         var field = FormFields.Field("compose.yaml", _composeFrame, nameof(StackInput.Compose),
-            "Die Dienste des Stacks im Format von docker compose; eingerückt mit Leerzeichen.");
+            T("Die Dienste des Stacks im Format von docker compose; eingerückt mit Leerzeichen.", "The services of the stack in the format of docker compose; indented with spaces."));
         field.Margin = new Thickness(0);
         var holder = new Panel { Margin = new Thickness(0, 12, 0, 0), Children = { field } };
 
@@ -524,8 +534,8 @@ public sealed class StackForm : UserControl
 
     private Control OpenLink(ContainerInfo container)
     {
-        var open = new Button { Content = new IconLabel { Icon = "eye", Text = "Öffnen" } }.Themed("MatButton.Link");
-        AutomationProperties.SetName(open, $"{container.Name} öffnen");
+        var open = new Button { Content = new IconLabel { Icon = "eye", Text = T("Öffnen", "Open") } }.Themed("MatButton.Link");
+        AutomationProperties.SetName(open, F("{0} öffnen", "Open {0}", container.Name));
         open.Click += (_, _) => OpenContainer(container.Id);
         return open;
     }
@@ -539,7 +549,7 @@ public sealed class StackForm : UserControl
         }
     }
 
-    private static string ServiceLine(ContainerInfo container) => container.Service.Length > 0 ? $"Dienst {container.Service}" : container.ShortId;
+    private static string ServiceLine(ContainerInfo container) => container.Service.Length > 0 ? F("Dienst {0}", "Service {0}", container.Service) : container.ShortId;
 
     private static TextBlock Hint(string text) => new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) }.Themed("MatText.Muted");
 }

@@ -18,7 +18,7 @@ public static class ContainerFileService
     /// <summary>The largest file that is shown as text (bigger ones are downloaded).</summary>
     public const long MaxTextSize = 1024 * 1024;
 
-    internal const string NotRunningMessage = "Der Container läuft nicht – seine Dateien gibt es hier nur, solange er läuft. Starte ihn, um sie zu sehen.";
+    internal static string NotRunningMessage => T("Der Container läuft nicht – seine Dateien gibt es hier nur, solange er läuft. Starte ihn, um sie zu sehen.", "The container is not running – its files are only here while it runs. Start it to see them.");
 
     private static readonly TimeSpan ListTimeout = TimeSpan.FromMinutes(2);
     private static readonly TimeSpan DeleteTimeout = TimeSpan.FromMinutes(30);
@@ -67,12 +67,12 @@ public static class ContainerFileService
         directory = EnginePath(directory);
         if (localPaths.Count == 0)
         {
-            throw new BusinessException("Bitte zuerst Dateien wählen.");
+            throw new BusinessException(T("Bitte zuerst Dateien wählen.", "Please choose files first."));
         }
 
         if (localPaths.FirstOrDefault(local => !File.Exists(local) && !Directory.Exists(local)) is { } missing)
         {
-            throw new BusinessException($"{missing} gibt es nicht.");
+            throw new BusinessException(F("{0} gibt es nicht.", "{0} does not exist.", missing));
         }
 
         await EnsureRunningAsync(containerId, cancellationToken);
@@ -87,19 +87,19 @@ public static class ContainerFileService
         path = EnginePath(path);
         if (path == "/")
         {
-            throw new BusinessException("Das Wurzelverzeichnis lässt sich nicht löschen.");
+            throw new BusinessException(T("Das Wurzelverzeichnis lässt sich nicht löschen.", "The root folder cannot be deleted."));
         }
 
         await EnsureRunningAsync(containerId, cancellationToken);
         var result = await EngineService.UseAsync(client => client.RunExecAsync(containerId, ["rm", "-rf", "--", path], DeleteTimeout, cancellationToken), cancellationToken);
         if (IsMissingProgram(result))
         {
-            throw new BusinessException("Dieses Image hat kein rm – ohne Programme im Container lässt sich dort nichts löschen.");
+            throw new BusinessException(T("Dieses Image hat kein rm – ohne Programme im Container lässt sich dort nichts löschen.", "This image has no rm – without programs in the container nothing can be deleted there."));
         }
 
         if (result.ExitCode != 0)
         {
-            throw new BusinessException($"{path} wurde nicht gelöscht: {FirstLine(result.Error, $"Code {result.ExitCode}")}");
+            throw new BusinessException(F("{0} wurde nicht gelöscht: {1}", "{0} was not deleted: {1}", path, FirstLine(result.Error, $"Code {result.ExitCode}")));
         }
     }
 
@@ -129,7 +129,7 @@ public static class ContainerFileService
     /// <summary>Opens the folder of a bind mount in Explorer or Finder (a file: the folder around it with the file chosen).</summary>
     public static void OpenHostPath(ContainerMount mount)
     {
-        var path = HostPathOf(mount) ?? throw new BusinessException($"{mount.Source} gibt es auf diesem Computer nicht.");
+        var path = HostPathOf(mount) ?? throw new BusinessException(F("{0} gibt es auf diesem Computer nicht.", "{0} does not exist on this computer.", mount.Source));
         ShowHostPath(path, Directory.Exists(path), OperatingSystem.IsMacOS());
     }
 
@@ -235,7 +235,7 @@ public static class ContainerFileService
         var parts = (path ?? "").Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Any(part => part is "." or ".."))
         {
-            throw new BusinessException($"Der Pfad {path} enthält „.“ oder „..“ – öffne den Ordner über die Liste oder gib ihn ohne sie ein.");
+            throw new BusinessException(F("Der Pfad {0} enthält „.“ oder „..“ – öffne den Ordner über die Liste oder gib ihn ohne sie ein.", "The path {0} contains “.” or “..” – open the folder from the list or enter it without them.", path));
         }
 
         return "/" + string.Join('/', parts);
@@ -259,13 +259,15 @@ public static class ContainerFileService
     {
         if (string.IsNullOrWhiteSpace(targetFile))
         {
-            throw new BusinessException("Bitte eine Zieldatei wählen.");
+            throw new BusinessException(T("Bitte eine Zieldatei wählen.", "Please choose a target file."));
         }
 
         var stat = await EngineService.UseAsync(client => client.StatPathAsync(containerId, path, cancellationToken), cancellationToken);
         if (stat.Kind == FileKind.Link)
         {
-            throw new BusinessException($"{path} ist eine Verknüpfung{(stat.LinkTarget.Length > 0 ? $" auf {stat.LinkTarget}" : "")} – lade ihr Ziel herunter.");
+            throw new BusinessException(stat.LinkTarget.Length > 0
+                ? F("{0} ist eine Verknüpfung auf {1} – lade ihr Ziel herunter.", "{0} is a link to {1} – download its target.", path, stat.LinkTarget)
+                : F("{0} ist eine Verknüpfung – lade ihr Ziel herunter.", "{0} is a link – download its target.", path));
         }
 
         await WriteLocalFileAsync(targetFile, async target =>
@@ -283,7 +285,7 @@ public static class ContainerFileService
                 cancellationToken), cancellationToken);
             if (!found)
             {
-                throw new BusinessException($"{path} ist keine Datei, die sich herunterladen lässt.");
+                throw new BusinessException(F("{0} ist keine Datei, die sich herunterladen lässt.", "{0} is not a file that can be downloaded.", path));
             }
         });
     }
@@ -308,12 +310,12 @@ public static class ContainerFileService
         catch (LocalWriteException exception)
         {
             TryDelete(temporary);
-            throw new BusinessException($"{targetFile} lässt sich nicht schreiben: {exception.Message}");
+            throw new BusinessException(F("{0} lässt sich nicht schreiben: {1}", "{0} cannot be written: {1}", targetFile, exception.Message));
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             TryDelete(temporary);
-            throw new BusinessException($"{targetFile} lässt sich nicht schreiben: {exception.Message}");
+            throw new BusinessException(F("{0} lässt sich nicht schreiben: {1}", "{0} cannot be written: {1}", targetFile, exception.Message));
         }
         catch
         {
@@ -330,12 +332,12 @@ public static class ContainerFileService
         var stat = await EngineService.UseAsync(client => client.StatPathAsync(containerId, path, cancellationToken), cancellationToken);
         if (stat.Kind != FileKind.File)
         {
-            throw new BusinessException($"{path} ist keine Datei.");
+            throw new BusinessException(F("{0} ist keine Datei.", "{0} is not a file.", path));
         }
 
         if (stat.Size > MaxTextSize)
         {
-            throw new BusinessException($"{path} ist {Math.Round(stat.Size / 1024.0 / 1024.0, 1).ToString(CultureInfo.GetCultureInfo("de-DE"))} MB groß – lade die Datei herunter, um sie anzusehen.");
+            throw new BusinessException(F("{0} ist {1} MB groß – lade die Datei herunter, um sie anzusehen.", "{0} is {1} MB – download the file to view it.", path, Math.Round(stat.Size / 1024.0 / 1024.0, 1)));
         }
 
         using var content = new MemoryStream();
@@ -343,7 +345,7 @@ public static class ContainerFileService
         var bytes = content.ToArray();
         if (bytes.Contains((byte)0))
         {
-            throw new BusinessException($"{path} ist keine Textdatei – lade sie herunter, um sie zu öffnen.");
+            throw new BusinessException(F("{0} ist keine Textdatei – lade sie herunter, um sie zu öffnen.", "{0} is not a text file – download it to open it.", path));
         }
 
         return Encoding.UTF8.GetString(bytes);
@@ -355,7 +357,7 @@ public static class ContainerFileService
         var stat = await EngineService.UseAsync(client => client.StatPathAsync(containerId, directory, cancellationToken), cancellationToken);
         if (stat.Kind != FileKind.Directory)
         {
-            throw new BusinessException($"{shownPath ?? directory} ist kein Ordner.");
+            throw new BusinessException(F("{0} ist kein Ordner.", "{0} is not a folder.", shownPath ?? directory));
         }
 
         var entries = new List<FileEntry>();
@@ -420,17 +422,17 @@ public static class ContainerFileService
 
         if (result.ExitCode == 3)
         {
-            throw new BusinessException($"{directory} ist kein Ordner oder lässt sich nicht lesen.");
+            throw new BusinessException(F("{0} ist kein Ordner oder lässt sich nicht lesen.", "{0} is not a folder or cannot be read.", directory));
         }
 
         if (result.ExitCode == 4)
         {
-            throw new BusinessException($"Der Ordner {directory} lässt sich nicht lesen: keine Leserechte für den Benutzer des Containers.");
+            throw new BusinessException(F("Der Ordner {0} lässt sich nicht lesen: keine Leserechte für den Benutzer des Containers.", "The folder {0} cannot be read: no read permission for the container's user.", directory));
         }
 
         if (result.ExitCode != 0 && !OnlyVanished(result))
         {
-            throw new BusinessException($"Der Ordner {directory} lässt sich nicht lesen: {FirstLine(result.Error, $"Code {result.ExitCode}")}");
+            throw new BusinessException(F("Der Ordner {0} lässt sich nicht lesen: {1}", "The folder {0} cannot be read: {1}", directory, FirstLine(result.Error, $"Code {result.ExitCode}")));
         }
 
         return ParseListing(result.Output, directory);

@@ -43,11 +43,11 @@ public sealed class TerminalView : Control
         MeasureCell();
         AutomationProperties.SetName(this, "Terminal");
 
-        var copy = new MenuItem { Header = "Kopieren", InputGesture = CopyGesture };
+        var copy = new MenuItem { Header = T("Kopieren", "Copy"), InputGesture = CopyGesture };
         copy.Click += (_, _) => _ = CopyAsync();
-        var paste = new MenuItem { Header = "Einfügen", InputGesture = PasteGesture };
+        var paste = new MenuItem { Header = T("Einfügen", "Paste"), InputGesture = PasteGesture };
         paste.Click += (_, _) => _ = PasteAsync();
-        var selectAll = new MenuItem { Header = "Alles auswählen" };
+        var selectAll = new MenuItem { Header = T("Alles auswählen", "Select all") };
         selectAll.Click += (_, _) => SelectAll();
         ContextMenu = new ContextMenu { Items = { copy, paste, new Separator(), selectAll } };
         ContextMenu.Opening += (_, _) => copy.IsEnabled = HasSelection;

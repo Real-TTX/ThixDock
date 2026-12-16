@@ -64,16 +64,16 @@ public partial class MainWindow : MatWindow
         };
 
         var command = Ui.CommandKey.Name;
-        _navOverview = new MatNavItem("dashboard", "Übersicht", $"{command}+1");
-        _navContainers = new MatNavItem("box", "Container", $"{command}+2");
+        _navOverview = new MatNavItem("dashboard", T("Übersicht", "Overview"), $"{command}+1");
+        _navContainers = new MatNavItem("box", T("Container", "Containers"), $"{command}+2");
         _navImages = new MatNavItem("layers", "Images", $"{command}+3");
         _navVolumes = new MatNavItem("hard-drive", "Volumes", $"{command}+4");
-        _navNetworks = new MatNavItem("network", "Netzwerke", $"{command}+5");
+        _navNetworks = new MatNavItem("network", T("Netzwerke", "Networks"), $"{command}+5");
         _navStacks = new MatNavItem("grid", "Stacks", $"{command}+6");
-        _navTemplates = new MatNavItem("template", "Vorlagen", $"{command}+7");
+        _navTemplates = new MatNavItem("template", T("Vorlagen", "Templates"), $"{command}+7");
         _navEngines = new MatNavItem("server", "Engines", $"{command}+8");
         _navRegistries = new MatNavItem("registry", "Registries", $"{command}+9");
-        _navSettings = new MatNavItem("settings", "Einstellungen", $"{command}+,");
+        _navSettings = new MatNavItem("settings", T("Einstellungen", "Settings"), $"{command}+,");
         Sidebar.Items.AddRange([_navOverview, _navContainers, _navImages, _navVolumes, _navNetworks, _navStacks, _navTemplates, _navEngines, _navRegistries]);
         Sidebar.Settings = _navSettings;
         Sidebar.Version = AppInfo.Version;
@@ -423,25 +423,25 @@ public partial class MainWindow : MatWindow
     {
         var status = EngineService.Status;
         var target = status.Target ?? EngineService.Current;
-        EngineName.Text = target?.Name ?? "Keine Engine";
+        EngineName.Text = target?.Name ?? T("Keine Engine", "No engine");
         var (detail, token) = status.State switch
         {
-            EngineState.Running when status.Info is { } info => ($"Docker {info.ServerVersion} · {info.ContainersRunning}/{info.Containers} laufen", "Mat.Success"),
-            EngineState.Running => ("Läuft", "Mat.Success"),
-            EngineState.Connecting => ("Verbinde …", "Mat.Warning"),
-            EngineState.Stopped => ("Gestoppt", "Mat.TextFaint"),
-            EngineState.NotSetUp => ("Nicht eingerichtet", "Mat.TextFaint"),
-            EngineState.Unreachable => ("Nicht erreichbar", "Mat.Danger"),
+            EngineState.Running when status.Info is { } info => (F("Docker {0} · {1}/{2} laufen", "Docker {0} · {1}/{2} running", info.ServerVersion, info.ContainersRunning, info.Containers), "Mat.Success"),
+            EngineState.Running => (T("Läuft", "Running"), "Mat.Success"),
+            EngineState.Connecting => (T("Verbinde …", "Connecting …"), "Mat.Warning"),
+            EngineState.Stopped => (T("Gestoppt", "Stopped"), "Mat.TextFaint"),
+            EngineState.NotSetUp => (T("Nicht eingerichtet", "Not set up"), "Mat.TextFaint"),
+            EngineState.Unreachable => (T("Nicht erreichbar", "Unreachable"), "Mat.Danger"),
             _ => ("…", "Mat.TextFaint"),
         };
         if (target?.IsReadOnly == true || AccessPolicy.AreEnginesReadOnly)
         {
-            detail += " · nur ansehen";
+            detail += T(" · nur ansehen", " · read only");
         }
 
         EngineDetail.Text = detail;
         EngineDot.Use(Shape.FillProperty, token);
-        ToolTip.SetTip(EngineButton, $"{status.Message}\nKlicken, um eine andere Engine zu wählen.");
+        ToolTip.SetTip(EngineButton, status.Message + "\n" + T("Klicken, um eine andere Engine zu wählen.", "Click to choose another engine."));
         AutomationProperties.SetName(EngineButton, $"Engine: {EngineName.Text}, {detail}");
         Title = target is null ? "ThixDock" : $"{target.Name} – ThixDock";
     }
@@ -482,7 +482,7 @@ public partial class MainWindow : MatWindow
         menu.Items.Add(new Separator());
         if (!AccessPolicy.IsConfigurationLocked)
         {
-            var addLocal = new MenuItem { Header = "Lokale Engine hinzufügen …", Icon = new MatIcon { Icon = "plus", Size = 14 } };
+            var addLocal = new MenuItem { Header = T("Lokale Engine hinzufügen …", "Add a local engine …"), Icon = new MatIcon { Icon = "plus", Size = 14 } };
             addLocal.Click += (_, _) =>
             {
                 ShowEngines();
@@ -491,7 +491,7 @@ public partial class MainWindow : MatWindow
             menu.Items.Add(addLocal);
         }
 
-        var manage = new MenuItem { Header = "Engines verwalten …", Icon = new MatIcon { Icon = "settings", Size = 14 } };
+        var manage = new MenuItem { Header = T("Engines verwalten …", "Manage engines …"), Icon = new MatIcon { Icon = "settings", Size = 14 } };
         manage.Click += (_, _) => ShowEngines();
         menu.Items.Add(manage);
         menu.ShowAt(EngineButton);
@@ -552,12 +552,12 @@ public partial class MainWindow : MatWindow
         var status = SyncService.Status;
         (CloudText.Text, var dot) = status.State switch
         {
-            CloudState.Online => ($"Synchronisiert · {cloud.UserName}", "Mat.Success"),
-            CloudState.Syncing => ("Synchronisiere …", "Mat.Accent"),
-            CloudState.Connecting => ("Verbinde …", "Mat.Accent"),
-            CloudState.Offline => ("Cloud nicht erreichbar", "Mat.Warning"),
-            CloudState.SignedOut => ("Abgemeldet – neu anmelden", "Mat.Danger"),
-            _ => cloud.IsConnected ? ("Cloud verbunden", "Mat.Success") : ("Mit Cloud verbinden", (string?)null),
+            CloudState.Online => (F("Synchronisiert · {0}", "Synced · {0}", cloud.UserName), "Mat.Success"),
+            CloudState.Syncing => (T("Synchronisiere …", "Syncing …"), "Mat.Accent"),
+            CloudState.Connecting => (T("Verbinde …", "Connecting …"), "Mat.Accent"),
+            CloudState.Offline => (T("Cloud nicht erreichbar", "Cloud unreachable"), "Mat.Warning"),
+            CloudState.SignedOut => (T("Abgemeldet – neu anmelden", "Signed out – sign in again"), "Mat.Danger"),
+            _ => cloud.IsConnected ? (T("Cloud verbunden", "Cloud connected"), "Mat.Success") : (T("Mit Cloud verbinden", "Connect to the cloud"), (string?)null),
         };
         CloudDot.IsVisible = dot is not null;
         if (dot is not null)
@@ -565,7 +565,7 @@ public partial class MainWindow : MatWindow
             CloudDot.Use(Shape.FillProperty, dot);
         }
 
-        var tip = status.LastSync is { } last ? $"{status.Message} (zuletzt {last:HH:mm:ss})" : status.Message;
+        var tip = status.LastSync is { } last ? F("{0} (zuletzt {1:T})", "{0} (last {1:T})", status.Message, last) : status.Message;
         ToolTip.SetTip(CloudStatus, IsSidebarCollapsed ? $"{CloudText.Text}\n{tip}" : tip);
         AutomationProperties.SetName(CloudStatus, CloudText.Text);
     }

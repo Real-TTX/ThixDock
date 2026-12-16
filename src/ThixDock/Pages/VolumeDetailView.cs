@@ -33,11 +33,11 @@ public sealed partial class VolumeDetailView : UserControl
     private readonly StackPanel _users = new() { Spacing = 4 };
     private readonly FileBrowserView _data = new(withChanges: false);
     private readonly LogView _inspect = new("Inspect");
-    private readonly Button _runButton = PageLayout.Primary("play", "In neuem Container nutzen");
-    private readonly Button _exportButton = PageLayout.Button("download", "Exportieren …");
-    private readonly Button _importButton = PageLayout.Button("upload", "Importieren …");
-    private readonly Button _cloneButton = PageLayout.Button("copy", "Klonen …");
-    private readonly Button _emptyButton = PageLayout.Button("broom", "Leeren …");
+    private readonly Button _runButton = PageLayout.Primary("play", T("In neuem Container nutzen", "Use in a new container"));
+    private readonly Button _exportButton = PageLayout.Button("download", T("Exportieren …", "Export …"));
+    private readonly Button _importButton = PageLayout.Button("upload", T("Importieren …", "Import …"));
+    private readonly Button _cloneButton = PageLayout.Button("copy", T("Klonen …", "Clone …"));
+    private readonly Button _emptyButton = PageLayout.Button("broom", T("Leeren …", "Empty …"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly DispatcherTimer _refreshTimer = new() { Interval = TimeSpan.FromMilliseconds(400) };
     private readonly HashSet<string> _running = new(StringComparer.Ordinal);
@@ -47,8 +47,8 @@ public sealed partial class VolumeDetailView : UserControl
     public VolumeDetailView()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        _overviewTab = PageLayout.Tab("Übersicht", BuildOverview());
-        _dataTab = PageLayout.Tab("Daten", _data, scroll: false);
+        _overviewTab = PageLayout.Tab(T("Übersicht", "Overview"), BuildOverview());
+        _dataTab = PageLayout.Tab(T("Daten", "Data"), _data, scroll: false);
         _tabs.ItemsSource = new[]
         {
             _overviewTab,
@@ -63,11 +63,11 @@ public sealed partial class VolumeDetailView : UserControl
             }
         };
 
-        ToolTip.SetTip(_runButton, "Startet alpine mit einer Shell; das Volume liegt dort unter /data.");
-        ToolTip.SetTip(_exportButton, "Speichert alles im Volume als .tar.gz auf diesem Computer.");
-        ToolTip.SetTip(_importButton, "Packt ein tar- oder tar.gz-Archiv in das Volume aus.");
-        ToolTip.SetTip(_cloneButton, "Legt ein neues Volume mit einer Kopie der Daten an.");
-        ToolTip.SetTip(_emptyButton, "Löscht alles im Volume; das Volume bleibt.");
+        ToolTip.SetTip(_runButton, T("Startet alpine mit einer Shell; das Volume liegt dort unter /data.", "Starts alpine with a shell; the volume is at /data there."));
+        ToolTip.SetTip(_exportButton, T("Speichert alles im Volume als .tar.gz auf diesem Computer.", "Saves everything in the volume as a .tar.gz on this computer."));
+        ToolTip.SetTip(_importButton, T("Packt ein tar- oder tar.gz-Archiv in das Volume aus.", "Unpacks a tar or tar.gz archive into the volume."));
+        ToolTip.SetTip(_cloneButton, T("Legt ein neues Volume mit einer Kopie der Daten an.", "Creates a new volume with a copy of the data."));
+        ToolTip.SetTip(_emptyButton, T("Löscht alles im Volume; das Volume bleibt.", "Deletes everything in the volume; the volume stays."));
         _runButton.Click += (_, _) =>
         {
             if (_details is { } details && Ui.WindowOf(this) is MainWindow window)
@@ -233,17 +233,19 @@ public sealed partial class VolumeDetailView : UserControl
     {
         var volume = details.Volume;
         _title.Text = VolumesPage.Short(volume.Name);
-        _subtitle.Text = volume.IsAnonymous ? $"Anonymes Volume · {volume.Driver}" : volume.Stack.Length > 0 ? $"Volume von Stack {volume.Stack} · {volume.Driver}" : $"Volume · {volume.Driver}";
+        _subtitle.Text = volume.IsAnonymous
+            ? F("Anonymes Volume · {0}", "Anonymous volume · {0}", volume.Driver)
+            : volume.Stack.Length > 0 ? F("Volume von Stack {0} · {1}", "Volume of stack {0} · {1}", volume.Stack, volume.Driver) : $"Volume · {volume.Driver}";
         _state.IsVisible = true;
-        _state.Show(volume.UsedBy.Count > 0 ? "In Verwendung" : "Unbenutzt", volume.UsedBy.Count > 0 ? "Mat.Success" : "Mat.TextFaint");
+        _state.Show(volume.UsedBy.Count > 0 ? T("In Verwendung", "In use") : T("Unbenutzt", "Unused"), volume.UsedBy.Count > 0 ? "Mat.Success" : "Mat.TextFaint");
 
         var facts = new List<MatFact>
         {
             new("Name", volume.Name, IsMono: volume.IsAnonymous),
-            new("Treiber", volume.Driver),
-            new("Mountpoint", volume.Mountpoint.Length > 0 ? volume.Mountpoint : "–", IsMono: true),
-            new("Angelegt", volume.Created is { } created ? Ui.FormatDateTime(created) : "–"),
-            new("Größe", volume.Size >= 0 ? Ui.FormatSize(volume.Size) : "– (in der Liste mit „Größen messen“)"),
+            new(T("Treiber", "Driver"), volume.Driver),
+            new(T("Mountpoint", "Mount point"), volume.Mountpoint.Length > 0 ? volume.Mountpoint : "–", IsMono: true),
+            new(T("Angelegt", "Created"), volume.Created is { } created ? Ui.FormatDateTime(created) : "–"),
+            new(T("Größe", "Size"), volume.Size >= 0 ? Ui.FormatSize(volume.Size) : T("– (in der Liste mit „Größen messen“)", "– (in the list with “Measure sizes”)")),
         };
         if (volume.Stack.Length > 0)
         {
@@ -252,7 +254,7 @@ public sealed partial class VolumeDetailView : UserControl
 
         if (volume.Options.Count > 0)
         {
-            facts.Add(new MatFact("Optionen", Pairs(volume.Options), IsMono: true));
+            facts.Add(new MatFact(T("Optionen", "Options"), Pairs(volume.Options), IsMono: true));
         }
 
         if (volume.Labels.Count > 0)
@@ -266,14 +268,14 @@ public sealed partial class VolumeDetailView : UserControl
         foreach (var container in volume.UsedBy.Order(StringComparer.OrdinalIgnoreCase))
         {
             var link = new Button { Content = new IconLabel { Icon = "box", Text = container }, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Left }.Themed("MatButton.Link");
-            AutomationProperties.SetName(link, $"Container {container} öffnen");
+            AutomationProperties.SetName(link, F("Container {0} öffnen", "Open container {0}", container));
             link.Click += (_, _) => (Ui.WindowOf(this) as MainWindow)?.ShowContainers(container);
             _users.Children.Add(link);
         }
 
         if (volume.UsedBy.Count == 0)
         {
-            _users.Children.Add(new TextBlock { Text = "Kein Container nutzt dieses Volume." }.Themed("MatText.Muted"));
+            _users.Children.Add(new TextBlock { Text = T("Kein Container nutzt dieses Volume.", "No container uses this volume.") }.Themed("MatText.Muted"));
         }
 
         _inspect.SetText(details.Json);
@@ -286,7 +288,7 @@ public sealed partial class VolumeDetailView : UserControl
         var unused = _details?.Volume.UsedBy.Count == 0;
         _runButton.IsEnabled = _exportButton.IsEnabled = _importButton.IsEnabled = _cloneButton.IsEnabled = _emptyButton.IsEnabled = canChange;
         _deleteButton.IsEnabled = canChange && unused;
-        ToolTip.SetTip(_deleteButton, unused ? null : "Ein Volume in Verwendung lässt sich erst löschen, wenn seine Container gelöscht sind.");
+        ToolTip.SetTip(_deleteButton, unused ? null : T("Ein Volume in Verwendung lässt sich erst löschen, wenn seine Container gelöscht sind.", "A volume in use can only be deleted once its containers are deleted."));
     }
 
     private Control BuildOverview() => new StackPanel
@@ -298,7 +300,7 @@ public sealed partial class VolumeDetailView : UserControl
         Children =
         {
             _facts,
-            Section("Verwendet von", "box", _users),
+            Section(T("Verwendet von", "Used by"), "box", _users),
         },
     };
 
@@ -324,16 +326,16 @@ public sealed partial class VolumeDetailView : UserControl
 
         var volume = details.Volume.Name;
         var shown = VolumesPage.Short(volume);
-        var target = await FileDialogs.SaveAsync(this, "Volume exportieren", $"{shown}.tar.gz", "Tar-Archiv (gzip)", "*.tar.gz", "*.tgz");
+        var target = await FileDialogs.SaveAsync(this, T("Volume exportieren", "Export volume"), $"{shown}.tar.gz", T("Tar-Archiv (gzip)", "Tar archive (gzip)"), "*.tar.gz", "*.tgz");
         if (string.IsNullOrEmpty(target))
         {
             return;
         }
 
-        await RunAsync(volume, $"„{shown}“ wird exportiert …", async () =>
+        await RunAsync(volume, F("„{0}“ wird exportiert …", "Exporting “{0}” …", shown), async () =>
         {
             await VolumeService.ExportAsync(volume, target);
-            ShowIfStill(volume, $"„{shown}“ ist exportiert: {target}");
+            ShowIfStill(volume, F("„{0}“ ist exportiert: {1}", "“{0}” is exported: {1}", shown, target));
         });
     }
 
@@ -346,22 +348,24 @@ public sealed partial class VolumeDetailView : UserControl
 
         var volume = details.Volume.Name;
         var shown = VolumesPage.Short(volume);
-        var files = await FileDialogs.OpenAsync(this, "Archiv in das Volume importieren", allowMultiple: false, "Tar-Archiv", "*.tar", "*.tar.gz", "*.tgz");
+        var files = await FileDialogs.OpenAsync(this, T("Archiv in das Volume importieren", "Import an archive into the volume"), allowMultiple: false, T("Tar-Archiv", "Tar archive"), "*.tar", "*.tar.gz", "*.tgz");
         if (files.Count == 0)
         {
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Archiv importieren?",
-                $"{Path.GetFileName(files[0])} wird in „{shown}“ ausgepackt. Dateien gleichen Namens werden ersetzt, alle anderen bleiben.", "Importieren", icon: "upload"))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Archiv importieren?", "Import archive?"),
+                F("{0} wird in „{1}“ ausgepackt. Dateien gleichen Namens werden ersetzt, alle anderen bleiben.",
+                    "{0} will be unpacked into “{1}”. Files of the same name are replaced, all others stay.", Path.GetFileName(files[0]), shown),
+                T("Importieren", "Import"), icon: "upload"))
         {
             return;
         }
 
-        await RunAsync(volume, $"{Path.GetFileName(files[0])} wird importiert …", async () =>
+        await RunAsync(volume, F("{0} wird importiert …", "Importing {0} …", Path.GetFileName(files[0])), async () =>
         {
             await VolumeService.ImportAsync(volume, files[0]);
-            if (ShowIfStill(volume, $"{Path.GetFileName(files[0])} ist in „{shown}“ ausgepackt."))
+            if (ShowIfStill(volume, F("{0} ist in „{1}“ ausgepackt.", "{0} is unpacked into “{1}”.", Path.GetFileName(files[0]), shown)))
             {
                 LoadData();
             }
@@ -377,15 +381,16 @@ public sealed partial class VolumeDetailView : UserControl
 
         var volume = details.Volume.Name;
         var shown = VolumesPage.Short(volume);
-        var name = await NameDialog.AskAsync(Ui.WindowOf(this), "Volume klonen",
-            $"Ein neues Volume bekommt eine Kopie von allem in „{shown}“. Nutzt ein Container das Volume gerade, stoppe ihn vorher, damit die Kopie stimmt.",
-            "Name des neuen Volumes", $"{shown}-kopie", "Klonen", "copy");
+        var name = await NameDialog.AskAsync(Ui.WindowOf(this), T("Volume klonen", "Clone volume"),
+            F("Ein neues Volume bekommt eine Kopie von allem in „{0}“. Nutzt ein Container das Volume gerade, stoppe ihn vorher, damit die Kopie stimmt.",
+                "A new volume gets a copy of everything in “{0}”. If a container is using the volume right now, stop it first so the copy is right.", shown),
+            T("Name des neuen Volumes", "Name of the new volume"), shown + T("-kopie", "-copy"), T("Klonen", "Clone"), "copy");
         if (name is null)
         {
             return;
         }
 
-        await RunAsync(volume, $"„{shown}“ wird nach „{name}“ kopiert …", async () =>
+        await RunAsync(volume, F("„{0}“ wird nach „{1}“ kopiert …", "Copying “{0}” to “{1}” …", shown, name), async () =>
         {
             var clone = await VolumeService.CloneAsync(volume, name);
             if (!StillShowing(volume))
@@ -395,7 +400,7 @@ public sealed partial class VolumeDetailView : UserControl
             }
 
             Load(clone.Name);
-            _message.Show($"„{clone.Name}“ ist eine Kopie von „{volume}“.", InfoSeverity.Success);
+            _message.Show(F("„{0}“ ist eine Kopie von „{1}“.", "“{0}” is a copy of “{1}”.", clone.Name, volume), InfoSeverity.Success);
         });
     }
 
@@ -408,17 +413,21 @@ public sealed partial class VolumeDetailView : UserControl
 
         var volume = details.Volume.Name;
         var shown = VolumesPage.Short(volume);
-        var users = details.Volume.UsedBy.Count > 0 ? $" Es wird von {string.Join(", ", details.Volume.UsedBy)} genutzt – stoppe die Container vorher." : "";
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Volume leeren?",
-                $"Alles in „{shown}“ wird gelöscht; das Volume bleibt.{users} Das lässt sich nicht rückgängig machen.", "Leeren", isDestructive: true, icon: "broom"))
+        var users = details.Volume.UsedBy.Count > 0
+            ? F(" Es wird von {0} genutzt – stoppe die Container vorher.", " It is used by {0} – stop the containers first.", string.Join(", ", details.Volume.UsedBy))
+            : "";
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Volume leeren?", "Empty volume?"),
+                F("Alles in „{0}“ wird gelöscht; das Volume bleibt.{1} Das lässt sich nicht rückgängig machen.",
+                    "Everything in “{0}” will be deleted; the volume stays.{1} This cannot be undone.", shown, users),
+                T("Leeren", "Empty"), isDestructive: true, icon: "broom"))
         {
             return;
         }
 
-        await RunAsync(volume, $"„{shown}“ wird geleert …", async () =>
+        await RunAsync(volume, F("„{0}“ wird geleert …", "Emptying “{0}” …", shown), async () =>
         {
             await VolumeService.EmptyAsync(volume);
-            if (ShowIfStill(volume, $"„{shown}“ ist leer."))
+            if (ShowIfStill(volume, F("„{0}“ ist leer.", "“{0}” is empty.", shown)))
             {
                 LoadData();
             }
@@ -471,9 +480,10 @@ public sealed partial class VolumeDetailView : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Volume löschen?",
-                $"„{VolumesPage.Short(details.Volume.Name)}“ wird gelöscht – mit allen Daten darin. Das lässt sich nicht rückgängig machen.",
-                "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Volume löschen?", "Delete volume?"),
+                F("„{0}“ wird gelöscht – mit allen Daten darin. Das lässt sich nicht rückgängig machen.",
+                    "“{0}” will be deleted – with all the data in it. This cannot be undone.", VolumesPage.Short(details.Volume.Name)),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }

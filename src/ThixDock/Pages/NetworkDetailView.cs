@@ -33,10 +33,10 @@ public sealed partial class NetworkDetailView : UserControl
     private readonly TabItem _inspectTab;
     private readonly MatFacts _facts = new();
     private readonly DataTable _containers;
-    private readonly ComboBox _connectBox = new() { MinWidth = 240, PlaceholderText = "Container verbinden …" };
-    private readonly Button _connectButton = PageLayout.Button("link", "Verbinden");
-    private readonly Button _openContainerButton = PageLayout.Button("eye", "Öffnen");
-    private readonly Button _disconnectButton = PageLayout.Button("x", "Trennen");
+    private readonly ComboBox _connectBox = new() { MinWidth = 240, PlaceholderText = T("Container verbinden …", "Connect a container …") };
+    private readonly Button _connectButton = PageLayout.Button("link", T("Verbinden", "Connect"));
+    private readonly Button _openContainerButton = PageLayout.Button("eye", T("Öffnen", "Open"));
+    private readonly Button _disconnectButton = PageLayout.Button("x", T("Trennen", "Disconnect"));
     private readonly ActionBar _containerActions;
     private readonly LogView _inspect = new("Inspect");
     private readonly Button _deleteButton = PageLayout.Delete();
@@ -53,14 +53,14 @@ public sealed partial class NetworkDetailView : UserControl
             new TableColumn("Name", new GridLength(3, GridUnitType.Star), row => DataTable.TwoLines(((ContainerInfo)row).Name, ((ContainerInfo)row).ImageName, "box")),
             new TableColumn("Status", new GridLength(2, GridUnitType.Star), row => StatePill.Of((ContainerInfo)row)),
             new TableColumn("Stack", new GridLength(2, GridUnitType.Star), row => DataTable.Text(((ContainerInfo)row).Stack.Length > 0 ? ((ContainerInfo)row).Stack : "–", muted: true)),
-        ], "Container im Netzwerk")
+        ], T("Container im Netzwerk", "Containers in the network"))
         {
             KeyOf = row => ((ContainerInfo)row).Id,
-            EmptyText = "Kein Container ist in diesem Netzwerk.",
+            EmptyText = T("Kein Container ist in diesem Netzwerk.", "No container is in this network."),
         };
         _containers.SelectionChanged += (_, _) => UpdateContainerActions();
         _containers.RowActivated += (_, row) => (Ui.WindowOf(this) as MainWindow)?.ShowContainers(((ContainerInfo)row).Id);
-        AutomationProperties.SetName(_connectBox, "Container verbinden");
+        AutomationProperties.SetName(_connectBox, T("Container verbinden", "Connect a container"));
         _connectBox.SelectionChanged += (_, _) => UpdateContainerActions();
         _connectButton.Click += async (_, _) => await ConnectAsync();
         _openContainerButton.Click += (_, _) =>
@@ -73,8 +73,8 @@ public sealed partial class NetworkDetailView : UserControl
         _disconnectButton.Click += async (_, _) => await DisconnectAsync();
         _containerActions = new ActionBar { Margin = new Thickness(0, 12, 0, 0), Children = { _connectBox, _connectButton, _openContainerButton, _disconnectButton } };
 
-        _overviewTab = PageLayout.Tab("Übersicht", BuildOverview());
-        _containersTab = PageLayout.Tab("Container", BuildContainers(), scroll: false);
+        _overviewTab = PageLayout.Tab(T("Übersicht", "Overview"), BuildOverview());
+        _containersTab = PageLayout.Tab(T("Container", "Containers"), BuildContainers(), scroll: false);
         _inspectTab = PageLayout.Tab("Inspect", _inspect.With(view => view.Margin = new Thickness(0, 12, 0, 0)), scroll: false);
         _tabs.ItemsSource = new[] { _overviewTab, _containersTab, _inspectTab };
 
@@ -126,7 +126,7 @@ public sealed partial class NetworkDetailView : UserControl
         _id = id;
         _details = null;
         _members = [];
-        _title.Text = "Netzwerk";
+        _title.Text = T("Netzwerk", "Network");
         _subtitle.Text = "";
         _badge.IsVisible = false;
         _message.Hide();
@@ -196,27 +196,29 @@ public sealed partial class NetworkDetailView : UserControl
     {
         var network = details.Network;
         _title.Text = network.Name;
-        _subtitle.Text = network.Stack.Length > 0 ? $"Netzwerk von Stack {network.Stack} · {network.Driver}" : $"Netzwerk · {network.Driver}";
+        _subtitle.Text = network.Stack.Length > 0
+            ? F("Netzwerk von Stack {0} · {1}", "Network of stack {0} · {1}", network.Stack, network.Driver)
+            : F("Netzwerk · {0}", "Network · {0}", network.Driver);
         _badge.IsVisible = network.IsBuiltIn;
-        ToolTip.SetTip(_badge, network.IsBuiltIn ? "Gehört zu Docker und lässt sich nicht löschen." : null);
+        ToolTip.SetTip(_badge, network.IsBuiltIn ? T("Gehört zu Docker und lässt sich nicht löschen.", "Belongs to Docker and cannot be deleted.") : null);
 
         var facts = new List<MatFact>
         {
             new("Name", network.Name),
             new("ID", network.ShortId, IsMono: true),
-            new("Treiber", network.Driver),
-            new("Bereich", network.Scope.Length > 0 ? network.Scope : "–"),
+            new(T("Treiber", "Driver"), network.Driver),
+            new(T("Bereich", "Scope"), network.Scope.Length > 0 ? network.Scope : "–"),
         };
         if (network.Subnet.Length > 0)
         {
-            facts.Add(new MatFact("Subnetz", network.Subnet, IsMono: true));
+            facts.Add(new MatFact(T("Subnetz", "Subnet"), network.Subnet, IsMono: true));
             facts.Add(new MatFact("Gateway", network.Gateway.Length > 0 ? network.Gateway : "–", IsMono: true));
         }
 
-        facts.Add(new MatFact("Intern", network.Internal ? "Ja – ohne Zugang nach draußen" : "Nein"));
-        facts.Add(new MatFact("Anfügbar", network.Attachable ? "Ja" : "Nein"));
-        facts.Add(new MatFact("IPv6", network.EnableIpv6 ? "Ja" : "Nein"));
-        facts.Add(new MatFact("Angelegt", network.Created is { } created ? Ui.FormatDateTime(created) : "–"));
+        facts.Add(new MatFact(T("Intern", "Internal"), network.Internal ? T("Ja – ohne Zugang nach draußen", "Yes – no access to the outside") : T("Nein", "No")));
+        facts.Add(new MatFact(T("Anfügbar", "Attachable"), network.Attachable ? T("Ja", "Yes") : T("Nein", "No")));
+        facts.Add(new MatFact("IPv6", network.EnableIpv6 ? T("Ja", "Yes") : T("Nein", "No")));
+        facts.Add(new MatFact(T("Angelegt", "Created"), network.Created is { } created ? Ui.FormatDateTime(created) : "–"));
         if (network.Stack.Length > 0)
         {
             facts.Add(new MatFact("Stack", network.Stack));
@@ -224,7 +226,7 @@ public sealed partial class NetworkDetailView : UserControl
 
         if (network.Options.Count > 0)
         {
-            facts.Add(new MatFact("Optionen", VolumeDetailView.Pairs(network.Options), IsMono: true));
+            facts.Add(new MatFact(T("Optionen", "Options"), VolumeDetailView.Pairs(network.Options), IsMono: true));
         }
 
         if (network.Labels.Count > 0)
@@ -236,7 +238,7 @@ public sealed partial class NetworkDetailView : UserControl
 
         _members = containers.Where(container => container.Networks.Contains(network.Name)).OrderBy(container => container.Name, StringComparer.OrdinalIgnoreCase).ToList();
         _containers.Items = _members.Cast<object>().ToList();
-        _containersTab.Header = _members.Count > 0 ? $"Container ({_members.Count})" : "Container";
+        _containersTab.Header = _members.Count > 0 ? F("Container ({0})", "Containers ({0})", _members.Count) : T("Container", "Containers");
 
         var chosen = (_connectBox.SelectedItem as ContainerChoice)?.Container.Id;
         var others = containers.Where(container => !container.Networks.Contains(network.Name)).OrderBy(container => container.Name, StringComparer.OrdinalIgnoreCase).Select(container => new ContainerChoice(container)).ToList();
@@ -291,7 +293,7 @@ public sealed partial class NetworkDetailView : UserControl
         {
             await NetworkService.ConnectAsync(details.Network.Id, choice.Container.Id);
             _connectBox.SelectedItem = null;
-            _message.Show($"„{choice.Container.Name}“ ist jetzt im Netzwerk „{details.Network.Name}“.", InfoSeverity.Success);
+            _message.Show(F("„{0}“ ist jetzt im Netzwerk „{1}“.", "“{0}” is now in the network “{1}”.", choice.Container.Name, details.Network.Name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -311,7 +313,7 @@ public sealed partial class NetworkDetailView : UserControl
         try
         {
             await NetworkService.DisconnectAsync(details.Network.Id, container.Id);
-            _message.Show($"„{container.Name}“ wurde vom Netzwerk „{details.Network.Name}“ getrennt.", InfoSeverity.Success);
+            _message.Show(F("„{0}“ wurde vom Netzwerk „{1}“ getrennt.", "“{0}” was disconnected from the network “{1}”.", container.Name, details.Network.Name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -328,9 +330,10 @@ public sealed partial class NetworkDetailView : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Netzwerk löschen?",
-                $"„{details.Network.Name}“ wird gelöscht. Laufende Container darin müssen vorher getrennt oder gestoppt sein.",
-                "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Netzwerk löschen?", "Delete network?"),
+                F("„{0}“ wird gelöscht. Laufende Container darin müssen vorher getrennt oder gestoppt sein.",
+                    "“{0}” will be deleted. Running containers in it must be disconnected or stopped first.", details.Network.Name),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }

@@ -55,7 +55,7 @@ public static class AutostartService
         AccessPolicy.EnsureConfigurationEditable();
         if (OperatingSystem.IsMacOS() && MacAppBundle.BundleOf(executablePath) is { } bundle && !MacAppBundle.IsInstalledLocation(bundle))
         {
-            throw new BusinessException("Zieh ThixDock zuerst in „Programme“ – vom Disk-Image aus startet es nicht bei der Anmeldung.");
+            throw new BusinessException(T("Zieh ThixDock zuerst in „Programme“ – vom Disk-Image aus startet es nicht bei der Anmeldung.", "Drag ThixDock to “Applications” first – from the disk image it does not start at sign-in."));
         }
 
         WriteEntry(executablePath);

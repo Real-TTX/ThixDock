@@ -61,8 +61,8 @@ public sealed class RowsEditor<T> : StackPanel
     {
         var entry = _createRow(value);
         var remove = new Button { Content = new MatIcon { Icon = "x", Size = 14 }, VerticalAlignment = VerticalAlignment.Center }.Themed("MatButton.Icon");
-        AutomationProperties.SetName(remove, "Zeile entfernen");
-        ToolTip.SetTip(remove, "Entfernen");
+        AutomationProperties.SetName(remove, T("Zeile entfernen", "Remove row"));
+        ToolTip.SetTip(remove, T("Entfernen", "Remove"));
         var line = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 8 };
         line.Children.Add(entry.Content);
         Grid.SetColumn(remove, 1);
@@ -88,10 +88,11 @@ public sealed class RowsEditor<T> : StackPanel
 /// <summary>The editors of the forms: key = value rows, ports, volumes.</summary>
 public static class Editors
 {
-    /// <summary>NAME = value rows (variables, labels, options).</summary>
-    public static RowsEditor<EnvironmentVariable> KeyValues(string addText, string keyWatermark = "NAME", string valueWatermark = "Wert") =>
+    /// <summary>NAME = value rows (variables, labels, options); the value's watermark is "Wert" ("Value") unless given.</summary>
+    public static RowsEditor<EnvironmentVariable> KeyValues(string addText, string keyWatermark = "NAME", string? valueWatermark = null) =>
         new(addText, value =>
         {
+            valueWatermark ??= T("Wert", "Value");
             var key = new TextBox { Text = value?.Name ?? "", Watermark = keyWatermark, FontFamily = MatTheme.MonoFont() };
             var text = new TextBox { Text = value?.Value ?? "", Watermark = valueWatermark };
             AutomationProperties.SetName(key, keyWatermark);
@@ -108,16 +109,16 @@ public static class Editors
 
     /// <summary>Host port → container port / protocol (an empty host port: Docker picks one).</summary>
     public static RowsEditor<PortMapping> Ports() =>
-        new("Port hinzufügen", value =>
+        new(T("Port hinzufügen", "Add port"), value =>
         {
-            var hostIp = new TextBox { Text = value?.HostIp ?? "", Watermark = "Alle Adressen", Width = 140 };
-            var hostPort = new TextBox { Text = value is { HostPort: > 0 } ? value.HostPort.ToString() : "", Watermark = "Host-Port", Width = 110 };
-            var containerPort = new TextBox { Text = value is { ContainerPort: > 0 } ? value.ContainerPort.ToString() : "", Watermark = "Container-Port", Width = 130 };
+            var hostIp = new TextBox { Text = value?.HostIp ?? "", Watermark = T("Alle Adressen", "All addresses"), Width = 140 };
+            var hostPort = new TextBox { Text = value is { HostPort: > 0 } ? value.HostPort.ToString() : "", Watermark = T("Host-Port", "Host port"), Width = 110 };
+            var containerPort = new TextBox { Text = value is { ContainerPort: > 0 } ? value.ContainerPort.ToString() : "", Watermark = T("Container-Port", "Container port"), Width = 130 };
             var protocol = new ComboBox { ItemsSource = new[] { "tcp", "udp" }, SelectedIndex = value?.Protocol == "udp" ? 1 : 0, Width = 90 };
-            AutomationProperties.SetName(hostIp, "Adresse des Hosts");
-            AutomationProperties.SetName(hostPort, "Host-Port");
-            AutomationProperties.SetName(containerPort, "Container-Port");
-            AutomationProperties.SetName(protocol, "Protokoll");
+            AutomationProperties.SetName(hostIp, T("Adresse des Hosts", "Host address"));
+            AutomationProperties.SetName(hostPort, T("Host-Port", "Host port"));
+            AutomationProperties.SetName(containerPort, T("Container-Port", "Container port"));
+            AutomationProperties.SetName(protocol, T("Protokoll", "Protocol"));
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
             row.Children.Add(hostIp);
             row.Children.Add(hostPort);
@@ -135,15 +136,15 @@ public static class Editors
 
     /// <summary>Volume or host folder → path in the container, read-only.</summary>
     public static RowsEditor<MountSpec> Mounts(IReadOnlyList<string> volumes) =>
-        new("Volume hinzufügen", value =>
+        new(T("Volume hinzufügen", "Add volume"), value =>
         {
-            var kind = new ComboBox { ItemsSource = new[] { "Volume", "Ordner" }, SelectedIndex = value?.Kind == MountKind.Bind ? 1 : 0, Width = 110 };
-            var source = new AutoCompleteBox { Text = value?.Source ?? "", Watermark = "Volume oder Ordner des Hosts", ItemsSource = volumes, MinimumPrefixLength = 0, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
-            var target = new TextBox { Text = value?.Target ?? "", Watermark = "/pfad/im/container", FontFamily = MatTheme.MonoFont() };
-            var readOnly = new CheckBox { Content = "Nur lesen", IsChecked = value?.ReadOnly == true, VerticalAlignment = VerticalAlignment.Center };
-            AutomationProperties.SetName(kind, "Art");
-            AutomationProperties.SetName(source, "Quelle");
-            AutomationProperties.SetName(target, "Ziel im Container");
+            var kind = new ComboBox { ItemsSource = new[] { "Volume", T("Ordner", "Folder") }, SelectedIndex = value?.Kind == MountKind.Bind ? 1 : 0, Width = 110 };
+            var source = new AutoCompleteBox { Text = value?.Source ?? "", Watermark = T("Volume oder Ordner des Hosts", "Volume or host folder"), ItemsSource = volumes, MinimumPrefixLength = 0, FilterMode = AutoCompleteFilterMode.ContainsOrdinal };
+            var target = new TextBox { Text = value?.Target ?? "", Watermark = T("/pfad/im/container", "/path/in/container"), FontFamily = MatTheme.MonoFont() };
+            var readOnly = new CheckBox { Content = T("Nur lesen", "Read only"), IsChecked = value?.ReadOnly == true, VerticalAlignment = VerticalAlignment.Center };
+            AutomationProperties.SetName(kind, T("Art", "Kind"));
+            AutomationProperties.SetName(source, T("Quelle", "Source"));
+            AutomationProperties.SetName(target, T("Ziel im Container", "Target in the container"));
             var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("Auto,3*,Auto,3*,Auto"), ColumnSpacing = 8 };
             grid.Children.Add(kind);
             Grid.SetColumn(source, 1);

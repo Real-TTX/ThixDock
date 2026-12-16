@@ -19,20 +19,20 @@ namespace ThixDock.Pages;
 public sealed class HubSearchView : UserControl
 {
     /// <summary>The filters of the toolbar: everything, or only the images Docker keeps itself.</summary>
-    public static readonly string[] Filters = ["Alle", "Nur offizielle"];
+    public static string[] Filters => [T("Alle", "All"), T("Nur offizielle", "Official only")];
 
     /// <summary>The sorts of the toolbar: official first, then by stars (the Hub's own order), by stars, by name.</summary>
-    public static readonly string[] Sorts = ["Offizielle zuerst", "Nach Sternen", "Nach Name"];
+    public static string[] Sorts => [T("Offizielle zuerst", "Official first"), T("Nach Sternen", "By stars"), T("Nach Name", "By name")];
 
-    private readonly ListToolbar _toolbar = new("z. B. postgres, nginx, grafana/grafana", Filters, Sorts);
-    private readonly Button _searchButton = PageLayout.Button("search", "Suchen");
+    private readonly ListToolbar _toolbar = new(T("z. B. postgres, nginx, grafana/grafana", "e.g. postgres, nginx, grafana/grafana"), Filters, Sorts);
+    private readonly Button _searchButton = PageLayout.Button("search", T("Suchen", "Search"));
     private readonly DataTable _table;
     private readonly InfoBar _message = new();
     private readonly TextBlock _count = new();
     private readonly ProgressBar _progress = new() { Maximum = 1, IsVisible = false, Height = 6, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _progressText = new() { IsVisible = false };
-    private readonly Button _pullButton = PageLayout.Primary("download", "Ziehen");
-    private readonly Button _runButton = PageLayout.Button("play", "Ausführen");
+    private readonly Button _pullButton = PageLayout.Primary("download", T("Ziehen", "Pull"));
+    private readonly Button _runButton = PageLayout.Button("play", T("Ausführen", "Run"));
     private CancellationTokenSource? _working;
     private CancellationTokenSource? _searching;
     private IReadOnlyList<HubImage> _results = [];
@@ -42,17 +42,17 @@ public sealed class HubSearchView : UserControl
         this.Use(BackgroundProperty, "Mat.Surface");
         _progress.Themed("MatProgress");
         _progressText.Themed("MatText.Muted");
-        AutomationProperties.SetName(_toolbar.Search, "Suchbegriff");
+        AutomationProperties.SetName(_toolbar.Search, T("Suchbegriff", "Search term"));
         _table = new DataTable(
         [
             new TableColumn("Name", new GridLength(2, GridUnitType.Star), row => row is HubImage image ? DataTable.TwoLines(image.Name, "", "image") : new Panel()),
-            new TableColumn("Beschreibung", new GridLength(4, GridUnitType.Star), row => row is HubImage image ? DataTable.Text(image.Description.Length > 0 ? image.Description : "–", muted: true) : new Panel()),
-            new TableColumn("Sterne", new GridLength(100), row => row is HubImage image ? DataTable.Text(Ui.FormatCount(image.Stars)) : new Panel()),
-            new TableColumn("Offiziell", new GridLength(110), row => row is HubImage { IsOfficial: true } ? DataTable.Badge("Offiziell") : DataTable.Text("–", muted: true)),
-        ], "Suchergebnisse")
+            new TableColumn(T("Beschreibung", "Description"), new GridLength(4, GridUnitType.Star), row => row is HubImage image ? DataTable.Text(image.Description.Length > 0 ? image.Description : "–", muted: true) : new Panel()),
+            new TableColumn(T("Sterne", "Stars"), new GridLength(100), row => row is HubImage image ? DataTable.Text(Ui.FormatCount(image.Stars)) : new Panel()),
+            new TableColumn(T("Offiziell", "Official"), new GridLength(110), row => row is HubImage { IsOfficial: true } ? DataTable.Badge(T("Offiziell", "Official")) : DataTable.Text("–", muted: true)),
+        ], T("Suchergebnisse", "Search results"))
         {
             KeyOf = row => row is HubImage image ? image.Name : row,
-            EmptyText = "Suche nach einem Namen – etwa „postgres“ oder „grafana“.",
+            EmptyText = T("Suche nach einem Namen – etwa „postgres“ oder „grafana“.", "Search for a name – such as “postgres” or “grafana”."),
         };
         _table.List.SelectionMode = SelectionMode.Single;
         _table.SelectionChanged += (_, _) => UpdateActions();
@@ -90,8 +90,9 @@ public sealed class HubSearchView : UserControl
         DockPanel.SetDock(progress, Dock.Bottom);
         body.Children.Add(progress);
         body.Children.Add(_table);
-        Content = PageLayout.List("Im Docker Hub suchen",
-            "Findet Images im Docker Hub. „Offiziell“ sind die Images, die Docker selbst pflegt. Ziehen lädt das Image auf die Engine; Ausführen startet gleich einen Container.",
+        Content = PageLayout.List(T("Im Docker Hub suchen", "Search Docker Hub"),
+            T("Findet Images im Docker Hub. „Offiziell“ sind die Images, die Docker selbst pflegt. Ziehen lädt das Image auf die Engine; Ausführen startet gleich einen Container.",
+                "Finds images in Docker Hub. “Official” are the images Docker maintains itself. Pull loads the image onto the engine; Run starts a container right away."),
             _toolbar, _message, body, new ActionBar { Children = { _pullButton, _runButton, back } }, _count);
         UpdateActions();
     }
@@ -140,7 +141,7 @@ public sealed class HubSearchView : UserControl
             }
 
             _results = results;
-            _table.EmptyText = $"Nichts gefunden für „{term}“.";
+            _table.EmptyText = F("Nichts gefunden für „{0}“.", "Nothing found for “{0}”.", term);
             Show();
         }
         catch (OperationCanceledException)
@@ -180,7 +181,7 @@ public sealed class HubSearchView : UserControl
         UpdateActions();
         _progress.Value = 0;
         _progress.IsVisible = _progressText.IsVisible = true;
-        _progressText.Text = $"Ziehe „{image.Name}“ …";
+        _progressText.Text = F("Ziehe „{0}“ …", "Pulling “{0}” …", image.Name);
         try
         {
             var progress = new Progress<PullProgress>(step =>
@@ -221,7 +222,9 @@ public sealed class HubSearchView : UserControl
 
         var list = shown.ToList();
         _table.Items = list.Cast<object>().ToList();
-        _count.Text = list.Count == _results.Count ? Texts.Count(_results.Count, "Treffer", "Treffer") : $"{list.Count} von {_results.Count} Treffern";
+        _count.Text = list.Count == _results.Count
+            ? Texts.Count(_results.Count, T("Treffer", "result"), T("Treffer", "results"))
+            : F("{0} von {1} Treffern", "{0} of {1} results", list.Count, _results.Count);
         UpdateActions();
     }
 

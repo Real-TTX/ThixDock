@@ -26,15 +26,16 @@ public sealed class ConnectionForm : UserControl
     private readonly TextBlock _subtitle = new();
     private readonly InfoBar _message = new();
     private readonly TabControl _tabs = new();
-    private readonly TextBox _name = FormFields.TextBox("z. B. Webserver");
+    private readonly TextBox _name = FormFields.TextBox(T("z. B. Webserver", "e.g. Web server"));
     private readonly ComboBox _kind = new() { MinWidth = 220, ItemsSource = Kinds.Select(ConnectionService.KindName).ToList(), SelectedIndex = 0 };
-    private readonly TextBox _host = FormFields.TextBox("z. B. server.example.com oder 192.168.1.20");
+    private readonly TextBox _host = FormFields.TextBox(T("z. B. server.example.com oder 192.168.1.20", "e.g. server.example.com or 192.168.1.20"));
     private readonly NumericUpDown _port = new() { Minimum = 0, Maximum = 65535, Increment = 1, FormatString = "0", MinWidth = 180, HorizontalAlignment = HorizontalAlignment.Left };
-    private readonly CheckBox _readOnly = FormFields.Check("Nur ansehen: ThixDock ändert auf dieser Engine nichts (z. B. ein Produktionsserver)");
+    private readonly CheckBox _readOnly = FormFields.Check(T("Nur ansehen: ThixDock ändert auf dieser Engine nichts (z. B. ein Produktionsserver)",
+        "Read only: ThixDock changes nothing on this engine (e.g. a production server)"));
     private readonly TextBox _description = FormFields.TextBox();
-    private readonly TextBox _userName = FormFields.TextBox("Leer: dein Benutzername auf diesem Computer");
-    private readonly TextBox _keyFile = FormFields.TextBox("Leer: der SSH-Agent und die Schlüssel in ~/.ssh", mono: true);
-    private readonly TextBox _certificateFolder = FormFields.TextBox("Ordner mit ca.pem, cert.pem und key.pem", mono: true);
+    private readonly TextBox _userName = FormFields.TextBox(T("Leer: dein Benutzername auf diesem Computer", "Empty: your user name on this computer"));
+    private readonly TextBox _keyFile = FormFields.TextBox(T("Leer: der SSH-Agent und die Schlüssel in ~/.ssh", "Empty: the SSH agent and the keys in ~/.ssh"), mono: true);
+    private readonly TextBox _certificateFolder = FormFields.TextBox(T("Ordner mit ca.pem, cert.pem und key.pem", "Folder with ca.pem, cert.pem and key.pem"), mono: true);
     private readonly MatFormField _hostField;
     private readonly MatFormField _portField;
     private readonly MatFormField _userNameField;
@@ -44,8 +45,8 @@ public sealed class ConnectionForm : UserControl
     private readonly TabItem _accessTab;
     private readonly InfoBar _tcpWarning = new();
     private readonly TextBlock _sshNote = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 0, 0, 12) };
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
-    private readonly Button _testButton = PageLayout.Button("plug", "Testen");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
+    private readonly Button _testButton = PageLayout.Button("plug", T("Testen", "Test"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private Guid? _id;
     private CancellationTokenSource? _testing;
@@ -53,23 +54,30 @@ public sealed class ConnectionForm : UserControl
     public ConnectionForm()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(_kind, "Art");
+        AutomationProperties.SetName(_kind, T("Art", "Kind"));
         AutomationProperties.SetName(_port, "Port");
         _description.AcceptsReturn = true;
         _description.TextWrapping = TextWrapping.Wrap;
         _description.MinHeight = 64;
         _sshNote.Themed("MatText.Muted");
-        _sshNote.Text = "ThixDock spricht über SSH mit dem docker-Programm des Servers (docker system dial-stdio): dort muss docker installiert sein, "
-                        + "und der Benutzer muss es nutzen dürfen (Gruppe docker). Angemeldet wird mit dem SSH-Agenten oder dem Schlüssel – ein Passwort fragt ThixDock nicht.";
-        _tcpWarning.Show("TCP ist unverschlüsselt: Wer das Netzwerk mitlesen kann, kann die Engine steuern. Nur in einem vertrauenswürdigen Netzwerk nutzen – besser SSH oder TCP mit TLS.",
+        _sshNote.Text = T("ThixDock spricht über SSH mit dem docker-Programm des Servers (docker system dial-stdio): dort muss docker installiert sein, "
+                          + "und der Benutzer muss es nutzen dürfen (Gruppe docker). Angemeldet wird mit dem SSH-Agenten oder dem Schlüssel – ein Passwort fragt ThixDock nicht.",
+            "ThixDock talks over SSH to the docker program of the server (docker system dial-stdio): docker must be installed there, "
+            + "and the user must be allowed to use it (group docker). Sign-in is with the SSH agent or the key – ThixDock does not ask for a password.");
+        _tcpWarning.Show(T("TCP ist unverschlüsselt: Wer das Netzwerk mitlesen kann, kann die Engine steuern. Nur in einem vertrauenswürdigen Netzwerk nutzen – besser SSH oder TCP mit TLS.",
+                "TCP is not encrypted: whoever can read the network can control the engine. Use it only in a trusted network – better SSH or TCP with TLS."),
             InfoSeverity.Warning);
 
-        _userNameField = FormFields.Field("Benutzer", _userName, nameof(ConnectionInput.UserName));
-        _keyFileField = FormFields.Field("Schlüsseldatei", PickerRow(_keyFile, "Schlüsseldatei wählen", PickKeyFileAsync), nameof(ConnectionInput.KeyFile),
-            "Ein privater Schlüssel auf diesem Computer (z. B. ~/.ssh/id_ed25519). Die Datei bleibt auf diesem Gerät.");
-        _certificateField = FormFields.Field("Zertifikatsordner", PickerRow(_certificateFolder, "Zertifikatsordner wählen", PickCertificateFolderAsync),
-            nameof(ConnectionInput.CertificateFolder), "Der Ordner mit ca.pem, cert.pem und key.pem (so legen docker-machine und die Docker-Anleitung sie an). Er bleibt auf diesem Gerät.");
-        _hostField = FormFields.Field("Rechner", _host, nameof(ConnectionInput.Host));
+        _userNameField = FormFields.Field(T("Benutzer", "User"), _userName, nameof(ConnectionInput.UserName));
+        _keyFileField = FormFields.Field(T("Schlüsseldatei", "Key file"), PickerRow(_keyFile, T("Schlüsseldatei wählen", "Choose key file"), PickKeyFileAsync), nameof(ConnectionInput.KeyFile),
+            T("Ein privater Schlüssel auf diesem Computer (z. B. ~/.ssh/id_ed25519). Die Datei bleibt auf diesem Gerät.",
+                "A private key on this computer (e.g. ~/.ssh/id_ed25519). The file stays on this device."));
+        _certificateField = FormFields.Field(T("Zertifikatsordner", "Certificate folder"),
+            PickerRow(_certificateFolder, T("Zertifikatsordner wählen", "Choose certificate folder"), PickCertificateFolderAsync),
+            nameof(ConnectionInput.CertificateFolder),
+            T("Der Ordner mit ca.pem, cert.pem und key.pem (so legen docker-machine und die Docker-Anleitung sie an). Er bleibt auf diesem Gerät.",
+                "The folder with ca.pem, cert.pem and key.pem (as docker-machine and Docker’s guide create them). It stays on this device."));
+        _hostField = FormFields.Field(T("Rechner", "Computer"), _host, nameof(ConnectionInput.Host));
         _portField = FormFields.Field("Port", _port, nameof(ConnectionInput.Port));
         _matDock = new MatDockAccess(() => _host.Text ?? "", exception => PageLayout.ShowError(this, _tabs, _message, exception), _message.Show);
         _matDock.EnvironmentChosen += (_, environment) =>
@@ -82,15 +90,16 @@ public sealed class ConnectionForm : UserControl
 
         var general = FormFields.Column(
             FormFields.Field("Name", _name, nameof(ConnectionInput.Name)),
-            FormFields.Field("Art", _kind, nameof(ConnectionInput.Kind),
-                "SSH braucht auf dem Server nichts zu öffnen; TCP und TLS sprechen die Docker-API direkt an; MatDock reicht die Engine einer seiner Umgebungen durch."),
+            FormFields.Field(T("Art", "Kind"), _kind, nameof(ConnectionInput.Kind),
+                T("SSH braucht auf dem Server nichts zu öffnen; TCP und TLS sprechen die Docker-API direkt an; MatDock reicht die Engine einer seiner Umgebungen durch.",
+                    "SSH needs nothing opened on the server; TCP and TLS talk to the Docker API directly; MatDock passes on the engine of one of its environments.")),
             _hostField,
             _portField,
             _readOnly,
-            FormFields.Field("Beschreibung", _description, nameof(ConnectionInput.Description)));
+            FormFields.Field(T("Beschreibung", "Description"), _description, nameof(ConnectionInput.Description)));
         var access = FormFields.Column(_sshNote, _userNameField, _keyFileField, _tcpWarning, _certificateField, _matDock);
-        _accessTab = PageLayout.Tab("Zugang", access);
-        _tabs.ItemsSource = new[] { PageLayout.Tab("Allgemein", general), _accessTab };
+        _accessTab = PageLayout.Tab(T("Zugang", "Access"), access);
+        _tabs.ItemsSource = new[] { PageLayout.Tab(T("Allgemein", "General"), general), _accessTab };
         _tabs.SelectionChanged += async (_, args) =>
         {
             // MatDock is asked for its environments when they are to be seen (the selections of the lists on the tabs bubble up here too)
@@ -163,9 +172,10 @@ public sealed class ConnectionForm : UserControl
         _id = connection?.Id;
         _message.Hide();
         FormErrors.ShowError(this, null, "");
-        _title.Text = connection is null ? "Neue Verbindung" : $"Verbindung „{connection.Name}“";
+        _title.Text = connection is null ? T("Neue Verbindung", "New connection") : F("Verbindung „{0}“", "Connection “{0}”", connection.Name);
         _subtitle.Text = connection is null
-            ? "Die Docker-Engine eines anderen Computers (ein Server, ein NAS, eine VM). Die Verbindung gilt auf allen deinen Geräten; Schlüssel und Zertifikate bleiben Dateien des Geräts."
+            ? T("Die Docker-Engine eines anderen Computers (ein Server, ein NAS, eine VM). Die Verbindung gilt auf allen deinen Geräten; Schlüssel und Zertifikate bleiben Dateien des Geräts.",
+                "The Docker engine of another computer (a server, a NAS, a VM). The connection applies on all your devices; keys and certificates stay files of the device.")
             : $"{ConnectionService.KindName(connection.Kind)} · {ConnectionService.EndpointOf(connection).Text}";
         _name.Text = connection?.Name ?? "";
         _kind.SelectedIndex = Array.IndexOf(Kinds, connection?.Kind ?? ConnectionKind.Ssh);
@@ -217,17 +227,17 @@ public sealed class ConnectionForm : UserControl
         _portField.IsVisible = kind != ConnectionKind.MatDock;
         if (kind == ConnectionKind.MatDock)
         {
-            _hostField.Label = "Adresse von MatDock";
-            _hostField.Hint = "Die Adresse, unter der du MatDock im Browser öffnest.";
-            _host.Watermark = "z. B. https://dock.example.com";
+            _hostField.Label = T("Adresse von MatDock", "Address of MatDock");
+            _hostField.Hint = T("Die Adresse, unter der du MatDock im Browser öffnest.", "The address at which you open MatDock in the browser.");
+            _host.Watermark = T("z. B. https://dock.example.com", "e.g. https://dock.example.com");
             return;
         }
 
-        _hostField.Label = "Rechner";
-        _hostField.Hint = "Nur der Name oder die Adresse, ohne ssh:// oder tcp://.";
-        _host.Watermark = "z. B. server.example.com oder 192.168.1.20";
+        _hostField.Label = T("Rechner", "Computer");
+        _hostField.Hint = T("Nur der Name oder die Adresse, ohne ssh:// oder tcp://.", "Only the name or the address, without ssh:// or tcp://.");
+        _host.Watermark = T("z. B. server.example.com oder 192.168.1.20", "e.g. server.example.com or 192.168.1.20");
         var usual = new EngineConnection { Kind = kind }.EffectivePort;
-        _port.Watermark = $"{usual} (üblich)";
+        _port.Watermark = F("{0} (üblich)", "{0} (usual)", usual);
     }
 
     private void Save()
@@ -238,7 +248,7 @@ public sealed class ConnectionForm : UserControl
         {
             var input = Read();
             var saved = _id is { } id ? ConnectionService.Update(id, input) : ConnectionService.Create(input);
-            Close($"Die Verbindung „{saved.Name}“ ist gespeichert.");
+            Close(F("Die Verbindung „{0}“ ist gespeichert.", "The connection “{0}” is saved.", saved.Name));
         }
         catch (BusinessException exception)
         {
@@ -252,7 +262,7 @@ public sealed class ConnectionForm : UserControl
         _testing?.Cancel();
         var testing = _testing = new CancellationTokenSource();
         _testButton.IsEnabled = false;
-        _message.Show("Verbinde …", InfoSeverity.Info);
+        _message.Show(T("Verbinde …", "Connecting …"), InfoSeverity.Info);
         try
         {
             var info = await ConnectionService.TestAsync(Read(), testing.Token);
@@ -290,8 +300,10 @@ public sealed class ConnectionForm : UserControl
         }
 
         var name = _name.Text ?? "";
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Verbindung löschen?",
-                $"Die Verbindung „{name}“ wird auf allen deinen Geräten gelöscht. Die Engine auf dem anderen Computer bleibt, wie sie ist.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Verbindung löschen?", "Delete connection?"),
+                F("Die Verbindung „{0}“ wird auf allen deinen Geräten gelöscht. Die Engine auf dem anderen Computer bleibt, wie sie ist.",
+                    "The connection “{0}” will be deleted on all your devices. The engine on the other computer stays as it is.", name),
+                T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -299,7 +311,7 @@ public sealed class ConnectionForm : UserControl
         try
         {
             ConnectionService.Delete(id);
-            Close($"Die Verbindung „{name}“ ist gelöscht.");
+            Close(F("Die Verbindung „{0}“ ist gelöscht.", "The connection “{0}” is deleted.", name));
         }
         catch (BusinessException exception)
         {
@@ -319,7 +331,7 @@ public sealed class ConnectionForm : UserControl
     private static Grid PickerRow(TextBox box, string name, Func<Task> pick)
     {
         AutomationProperties.SetName(box, name);
-        var button = PageLayout.Button("folder-open", "Wählen …");
+        var button = PageLayout.Button("folder-open", T("Wählen …", "Choose …"));
         AutomationProperties.SetName(button, name);
         button.Click += async (_, _) => await pick();
         button.Margin = new Thickness(8, 0, 0, 0);
@@ -337,7 +349,7 @@ public sealed class ConnectionForm : UserControl
             return;
         }
 
-        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = "Schlüsseldatei wählen", AllowMultiple = false });
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions { Title = T("Schlüsseldatei wählen", "Choose key file"), AllowMultiple = false });
         if (files.Count > 0 && files[0].TryGetLocalPath() is { } path)
         {
             _keyFile.Text = path;
@@ -351,7 +363,7 @@ public sealed class ConnectionForm : UserControl
             return;
         }
 
-        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = "Ordner mit ca.pem, cert.pem und key.pem wählen", AllowMultiple = false });
+        var folders = await storage.OpenFolderPickerAsync(new FolderPickerOpenOptions { Title = T("Ordner mit ca.pem, cert.pem und key.pem wählen", "Choose the folder with ca.pem, cert.pem and key.pem"), AllowMultiple = false });
         if (folders.Count > 0 && folders[0].TryGetLocalPath() is { } path)
         {
             _certificateFolder.Text = path;

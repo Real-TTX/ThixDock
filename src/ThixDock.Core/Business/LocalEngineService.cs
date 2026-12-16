@@ -60,7 +60,7 @@ public static partial class LocalEngineService
             var endpoint = ParseAddress(address);
             if (found.All(target => !EngineService.SameEndpoint(target.Endpoint, endpoint)))
             {
-                candidates.Add(new LocalEngineCandidate(name, endpoint.Text, "Installiert, läuft gerade nicht", IsRunning: false, IsAdded(endpoint)));
+                candidates.Add(new LocalEngineCandidate(name, endpoint.Text, T("Installiert, läuft gerade nicht", "Installed, not running right now"), IsRunning: false, IsAdded(endpoint)));
             }
         }
 
@@ -93,7 +93,7 @@ public static partial class LocalEngineService
     public static LocalEngine Update(Guid id, LocalEngineInput input)
     {
         AccessPolicy.EnsureConfigurationEditable();
-        var existing = Get(id) ?? throw new BusinessException("Diese Engine ist nicht mehr in der Liste.");
+        var existing = Get(id) ?? throw new BusinessException(T("Diese Engine ist nicht mehr in der Liste.", "This engine is no longer in the list."));
         var (name, endpoint) = Validate(input, id);
         var engine = existing with { Name = name, Address = endpoint.Text };
         SettingsService.UpdateLocalEngines(engines => engines.Select(other => other.Id == id ? engine : other).ToList());
@@ -115,7 +115,7 @@ public static partial class LocalEngineService
         AccessPolicy.EnsureConfigurationEditable();
         if (Get(id) is null)
         {
-            throw new BusinessException("Diese Engine ist nicht mehr in der Liste.");
+            throw new BusinessException(T("Diese Engine ist nicht mehr in der Liste.", "This engine is no longer in the list."));
         }
 
         SettingsService.UpdateLocalEngines(engines => engines.Where(engine => engine.Id != id).ToList());
@@ -138,28 +138,28 @@ public static partial class LocalEngineService
         if (text.Length == 0)
         {
             throw new BusinessException(OperatingSystem.IsWindows()
-                ? "Bitte die Pipe der Engine angeben, z. B. dockerDesktopLinuxEngine."
-                : "Bitte den Socket der Engine angeben, z. B. /var/run/docker.sock.", nameof(LocalEngineInput.Address));
+                ? T("Bitte die Pipe der Engine angeben, z. B. dockerDesktopLinuxEngine.", "Please enter the engine's pipe, e.g. dockerDesktopLinuxEngine.")
+                : T("Bitte den Socket der Engine angeben, z. B. /var/run/docker.sock.", "Please enter the engine's socket, e.g. /var/run/docker.sock."), nameof(LocalEngineInput.Address));
         }
 
         var isPipe = text.StartsWith("npipe:", StringComparison.OrdinalIgnoreCase);
         var isSocket = text.StartsWith("unix:", StringComparison.OrdinalIgnoreCase);
         if (!isPipe && !isSocket && text.Contains("://", StringComparison.Ordinal))
         {
-            throw new BusinessException("Das ist die Adresse eines anderen Computers: dafür gibt es „Neue Verbindung“ (SSH, TCP oder TLS).", nameof(LocalEngineInput.Address));
+            throw new BusinessException(T("Das ist die Adresse eines anderen Computers: dafür gibt es „Neue Verbindung“ (SSH, TCP oder TLS).", "This is the address of another computer: use “New connection” for it (SSH, TCP or TLS)."), nameof(LocalEngineInput.Address));
         }
 
         if (OperatingSystem.IsWindows())
         {
             if (isSocket)
             {
-                throw new BusinessException("Unter Windows erreicht ThixDock eine Engine über eine Named Pipe, z. B. npipe:////./pipe/docker_engine.", nameof(LocalEngineInput.Address));
+                throw new BusinessException(T("Unter Windows erreicht ThixDock eine Engine über eine Named Pipe, z. B. npipe:////./pipe/docker_engine.", "On Windows ThixDock reaches an engine through a named pipe, e.g. npipe:////./pipe/docker_engine."), nameof(LocalEngineInput.Address));
             }
 
             var name = isPipe ? DockerEndpoint.Parse(text)?.Address ?? "" : StripPipePrefix(text);
             if (!PipeName().IsMatch(name))
             {
-                throw new BusinessException("Der Name einer Pipe besteht aus Buchstaben, Ziffern, „_“, „.“ und „-“, z. B. dockerDesktopLinuxEngine.", nameof(LocalEngineInput.Address));
+                throw new BusinessException(T("Der Name einer Pipe besteht aus Buchstaben, Ziffern, „_“, „.“ und „-“, z. B. dockerDesktopLinuxEngine.", "The name of a pipe consists of letters, digits, “_”, “.” and “-”, e.g. dockerDesktopLinuxEngine."), nameof(LocalEngineInput.Address));
             }
 
             return new DockerEndpoint(EndpointKind.NamedPipe, CanonicalPipeName(name));
@@ -167,7 +167,7 @@ public static partial class LocalEngineService
 
         if (isPipe)
         {
-            throw new BusinessException("Named Pipes gibt es nur unter Windows: hier ist es ein Socket, z. B. /var/run/docker.sock.", nameof(LocalEngineInput.Address));
+            throw new BusinessException(T("Named Pipes gibt es nur unter Windows: hier ist es ein Socket, z. B. /var/run/docker.sock.", "Named pipes exist only on Windows: here it is a socket, e.g. /var/run/docker.sock."), nameof(LocalEngineInput.Address));
         }
 
         // unix:///var/run/docker.sock (as DOCKER_HOST writes it) or unix:/var/run/docker.sock
@@ -179,7 +179,7 @@ public static partial class LocalEngineService
 
         if (!path.StartsWith('/') || path.Contains('\0') || path.Length > 1000)
         {
-            throw new BusinessException("Bitte den ganzen Pfad zum Socket angeben, z. B. /var/run/docker.sock oder ~/.colima/default/docker.sock.", nameof(LocalEngineInput.Address));
+            throw new BusinessException(T("Bitte den ganzen Pfad zum Socket angeben, z. B. /var/run/docker.sock oder ~/.colima/default/docker.sock.", "Please enter the full path to the socket, e.g. /var/run/docker.sock or ~/.colima/default/docker.sock."), nameof(LocalEngineInput.Address));
         }
 
         return new DockerEndpoint(EndpointKind.UnixSocket, Path.GetFullPath(path));
@@ -191,29 +191,29 @@ public static partial class LocalEngineService
         var name = input.Name.Trim();
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte einen Namen angeben.", nameof(LocalEngineInput.Name));
+            throw new BusinessException(T("Bitte einen Namen angeben.", "Please enter a name."), nameof(LocalEngineInput.Name));
         }
 
         if (name.Length > MaxNameLength)
         {
-            throw new BusinessException($"Der Name ist zu lang (höchstens {MaxNameLength} Zeichen).", nameof(LocalEngineInput.Name));
+            throw new BusinessException(F("Der Name ist zu lang (höchstens {0} Zeichen).", "The name is too long (at most {0} characters).", MaxNameLength), nameof(LocalEngineInput.Name));
         }
 
         var others = List().Where(engine => engine.Id != id).ToList();
         if (others.Any(engine => string.Equals(engine.Name, name, StringComparison.CurrentCultureIgnoreCase)))
         {
-            throw new BusinessException($"Eine Engine „{name}“ ist schon in der Liste.", nameof(LocalEngineInput.Name));
+            throw new BusinessException(F("Eine Engine „{0}“ ist schon in der Liste.", "An engine “{0}” is already in the list.", name), nameof(LocalEngineInput.Name));
         }
 
         var endpoint = ParseAddress(input.Address);
         if (others.FirstOrDefault(engine => EngineService.SameEndpoint(EndpointOf(engine), endpoint)) is { } same)
         {
-            throw new BusinessException($"Diese Engine ist schon in der Liste: „{same.Name}“.", nameof(LocalEngineInput.Address));
+            throw new BusinessException(F("Diese Engine ist schon in der Liste: „{0}“.", "This engine is already in the list: “{0}”.", same.Name), nameof(LocalEngineInput.Address));
         }
 
         if (IsThixEngine(endpoint))
         {
-            throw new BusinessException("Das ist die ThixDock-Engine – sie steht schon in der Liste.", nameof(LocalEngineInput.Address));
+            throw new BusinessException(T("Das ist die ThixDock-Engine – sie steht schon in der Liste.", "This is the ThixDock engine – it is already in the list."), nameof(LocalEngineInput.Address));
         }
 
         return (name, endpoint);

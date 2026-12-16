@@ -32,7 +32,7 @@ internal static class TarFiles
 
             if (++seen > MaxListingEntries)
             {
-                throw new BusinessException("Der Ordner ist zu groß, um ihn ohne Shell im Container zu lesen. Öffne einen Unterordner.");
+                throw new BusinessException(T("Der Ordner ist zu groß, um ihn ohne Shell im Container zu lesen. Öffne einen Unterordner.", "The folder is too large to read without a shell in the container. Open a subfolder."));
             }
 
             var name = CleanName(entry.Name);
@@ -181,7 +181,7 @@ internal static class TarFiles
     {
         if (!File.Exists(path))
         {
-            throw new BusinessException($"Die Datei {path} gibt es nicht.");
+            throw new BusinessException(F("Die Datei {0} gibt es nicht.", "The file {0} does not exist.", path));
         }
 
         var file = TemporaryFile();
@@ -218,7 +218,7 @@ internal static class TarFiles
         catch (Exception exception) when (exception is InvalidDataException or FormatException or EndOfStreamException)
         {
             await file.DisposeAsync();
-            throw new BusinessException($"{Path.GetFileName(path)} ist kein tar- oder tar.gz-Archiv.");
+            throw new BusinessException(F("{0} ist kein tar- oder tar.gz-Archiv.", "{0} is not a tar or tar.gz archive.", Path.GetFileName(path)));
         }
         catch
         {

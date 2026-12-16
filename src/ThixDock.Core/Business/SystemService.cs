@@ -27,7 +27,7 @@ public static class SystemService
         AccessGuard.EnsureWritable();
         if (!options.Containers && !options.Images && !options.Networks && !options.BuildCache && !options.Volumes)
         {
-            throw new BusinessException("Bitte mindestens eine Art wählen.");
+            throw new BusinessException(T("Bitte mindestens eine Art wählen.", "Please choose at least one kind."));
         }
 
         var containers = options.Containers ? await ContainerService.PruneAsync(cancellationToken) : new PruneResult(0, 0);

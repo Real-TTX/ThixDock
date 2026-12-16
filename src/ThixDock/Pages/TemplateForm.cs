@@ -22,13 +22,13 @@ public sealed class TemplateForm : UserControl
     private readonly InfoBar _message = new();
     private readonly TabControl _tabs = new();
     private readonly RunSpecEditor _editor = new();
-    private readonly TextBox _name = FormFields.TextBox("z. B. Postgres für die Entwicklung");
-    private readonly TextBox _description = FormFields.TextBox("Wofür die Vorlage da ist");
+    private readonly TextBox _name = FormFields.TextBox(T("z. B. Postgres für die Entwicklung", "e.g. Postgres for development"));
+    private readonly TextBox _description = FormFields.TextBox(T("Wofür die Vorlage da ist", "What the template is for"));
     private readonly ProgressBar _progress = new() { Maximum = 1, Height = 6, MaxWidth = 560, HorizontalAlignment = HorizontalAlignment.Left };
     private readonly TextBlock _progressText = new();
     private readonly StackPanel _note = new() { Spacing = 6, Margin = new Thickness(0, 10, 0, 0), IsVisible = false };
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
-    private readonly Button _runButton = PageLayout.Button("play", "Ausführen");
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
+    private readonly Button _runButton = PageLayout.Button("play", T("Ausführen", "Run"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private RunTemplate? _template;
     private CancellationTokenSource? _running;
@@ -36,26 +36,26 @@ public sealed class TemplateForm : UserControl
     public TemplateForm()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(_name, "Name der Vorlage");
-        AutomationProperties.SetName(_description, "Beschreibung");
+        AutomationProperties.SetName(_name, T("Name der Vorlage", "Name of the template"));
+        AutomationProperties.SetName(_description, T("Beschreibung", "Description"));
         _progress.Themed("MatProgress");
         _progressText.Themed("MatText.Muted");
         _note.Children.AddRange([_progressText, _progress]);
 
         var general = FormFields.Column(
-            FormFields.Field("Name", _name, "TemplateName", "So heißt die Vorlage in der Liste und unter „Container ausführen“."),
-            FormFields.Field("Beschreibung", _description, "Description"));
-        _tabs.ItemsSource = new[] { PageLayout.Tab("Vorlage", general) }.Concat(_editor.Tabs).ToList();
+            FormFields.Field("Name", _name, "TemplateName", T("So heißt die Vorlage in der Liste und unter „Container ausführen“.", "What the template is called in the list and under “Run a container”.")),
+            FormFields.Field(T("Beschreibung", "Description"), _description, "Description"));
+        _tabs.ItemsSource = new[] { PageLayout.Tab(T("Vorlage", "Template"), general) }.Concat(_editor.Tabs).ToList();
 
         _saveButton.IsDefault = true;
         _saveButton.Click += (_, _) =>
         {
             if (Save() is { } template)
             {
-                Closed?.Invoke(this, new TemplateFormResult($"Die Vorlage „{template.Name}“ ist gespeichert.", template.Id));
+                Closed?.Invoke(this, new TemplateFormResult(F("Die Vorlage „{0}“ ist gespeichert.", "The template “{0}” is saved.", template.Name), template.Id));
             }
         };
-        ToolTip.SetTip(_runButton, "Speichert die Vorlage und startet einen Container aus ihr.");
+        ToolTip.SetTip(_runButton, T("Speichert die Vorlage und startet einen Container aus ihr.", "Saves the template and starts a container from it."));
         _runButton.Click += async (_, _) => await RunAsync();
         var back = PageLayout.Back();
         back.Click += (_, _) =>
@@ -108,10 +108,11 @@ public sealed class TemplateForm : UserControl
         _name.Text = template?.Name ?? name;
         _description.Text = template?.Description ?? "";
         _editor.Load(template?.Spec ?? spec ?? new RunSpec());
-        _title.Text = template is null ? "Neue Vorlage" : template.Name;
+        _title.Text = template is null ? T("Neue Vorlage", "New template") : template.Name;
         _subtitle.Text = template is null
-            ? "Ein gespeichertes „Container ausführen“: Image, Ports, Variablen, Volumes … – auf allen Geräten der Cloud gleich."
-            : template.Description.Length > 0 ? template.Description : "Vorlage für „Container ausführen“";
+            ? T("Ein gespeichertes „Container ausführen“: Image, Ports, Variablen, Volumes … – auf allen Geräten der Cloud gleich.",
+                "A saved “Run a container”: image, ports, variables, volumes … – the same on every device of the cloud.")
+            : template.Description.Length > 0 ? template.Description : T("Vorlage für „Container ausführen“", "Template for “Run a container”");
         _deleteButton.IsVisible = template is not null;
         _tabs.SelectedIndex = 0;
         UpdateActions();
@@ -135,7 +136,7 @@ public sealed class TemplateForm : UserControl
             var template = _template is null ? TemplateService.Create(name, description, spec) : TemplateService.Update(_template.Id, name, description, spec);
             _template = template;
             _title.Text = template.Name;
-            _subtitle.Text = template.Description.Length > 0 ? template.Description : "Vorlage für „Container ausführen“";
+            _subtitle.Text = template.Description.Length > 0 ? template.Description : T("Vorlage für „Container ausführen“", "Template for “Run a container”");
             _deleteButton.IsVisible = true;
             return template;
         }
@@ -157,7 +158,7 @@ public sealed class TemplateForm : UserControl
         var running = _running = new CancellationTokenSource();
         _progress.Value = 0;
         _note.IsVisible = true;
-        _progressText.Text = "Bereite vor …";
+        _progressText.Text = T("Bereite vor …", "Preparing …");
         UpdateActions();
         try
         {
@@ -193,8 +194,9 @@ public sealed class TemplateForm : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "Vorlage löschen?",
-                $"Die Vorlage „{template.Name}“ wird gelöscht – auf allen Geräten der Cloud. Container, die aus ihr gestartet wurden, bleiben.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("Vorlage löschen?", "Delete template?"),
+                F("Die Vorlage „{0}“ wird gelöscht – auf allen Geräten der Cloud. Container, die aus ihr gestartet wurden, bleiben.",
+                    "The template “{0}” will be deleted – on every device of the cloud. Containers started from it stay.", template.Name), T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -202,7 +204,7 @@ public sealed class TemplateForm : UserControl
         try
         {
             TemplateService.Delete(template.Id);
-            Closed?.Invoke(this, new TemplateFormResult($"Die Vorlage „{template.Name}“ ist gelöscht.", null));
+            Closed?.Invoke(this, new TemplateFormResult(F("Die Vorlage „{0}“ ist gelöscht.", "The template “{0}” is deleted.", template.Name), null));
         }
         catch (BusinessException exception)
         {

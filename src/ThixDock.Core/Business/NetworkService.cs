@@ -45,7 +45,7 @@ public static partial class NetworkService
         var existing = await EngineService.UseAsync(client => client.ListNetworksAsync(cancellationToken), cancellationToken);
         if (existing.Any(network => network.Name == name))
         {
-            throw new BusinessException($"Das Netzwerk „{name}“ gibt es schon.", nameof(NetworkInput.Name));
+            throw new BusinessException(F("Das Netzwerk „{0}“ gibt es schon.", "The network “{0}” already exists.", name), nameof(NetworkInput.Name));
         }
 
         return await EngineService.UseAsync(client => client.CreateNetworkAsync(body, cancellationToken), cancellationToken);
@@ -57,23 +57,23 @@ public static partial class NetworkService
         var name = input.Name.Trim();
         if (name.Length == 0)
         {
-            throw new BusinessException("Bitte einen Namen angeben.", nameof(NetworkInput.Name));
+            throw new BusinessException(T("Bitte einen Namen angeben.", "Please enter a name."), nameof(NetworkInput.Name));
         }
 
         if (!NetworkName().IsMatch(name))
         {
-            throw new BusinessException("Ein Netzwerkname beginnt mit einem Buchstaben oder einer Ziffer und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", nameof(NetworkInput.Name));
+            throw new BusinessException(T("Ein Netzwerkname beginnt mit einem Buchstaben oder einer Ziffer und enthält nur Buchstaben, Ziffern, „_“, „.“ und „-“.", "A network name starts with a letter or a digit and contains only letters, digits, “_”, “.” and “-”."), nameof(NetworkInput.Name));
         }
 
         if (name is "bridge" or "host" or "none")
         {
-            throw new BusinessException("Diesen Namen hat schon ein Netzwerk von Docker.", nameof(NetworkInput.Name));
+            throw new BusinessException(T("Diesen Namen hat schon ein Netzwerk von Docker.", "A network of Docker already has this name."), nameof(NetworkInput.Name));
         }
 
         var driver = input.Driver.Trim();
         if (!Drivers.Contains(driver))
         {
-            throw new BusinessException("Diesen Treiber gibt es nicht.", nameof(NetworkInput.Driver));
+            throw new BusinessException(T("Diesen Treiber gibt es nicht.", "This driver does not exist."), nameof(NetworkInput.Driver));
         }
 
         var body = new JsonObject
@@ -93,7 +93,7 @@ public static partial class NetworkService
         {
             if (!TryParseSubnet(subnet, out var network, out var prefix))
             {
-                throw new BusinessException("Bitte ein Subnetz in CIDR-Schreibweise angeben (z. B. 172.30.0.0/16).", nameof(NetworkInput.Subnet));
+                throw new BusinessException(T("Bitte ein Subnetz in CIDR-Schreibweise angeben (z. B. 172.30.0.0/16).", "Please enter a subnet in CIDR notation (e.g. 172.30.0.0/16)."), nameof(NetworkInput.Subnet));
             }
 
             var config = new JsonObject { ["Subnet"] = subnet };
@@ -101,7 +101,7 @@ public static partial class NetworkService
             {
                 if (!IPAddress.TryParse(gateway, out var address) || !Contains(network, prefix, address))
                 {
-                    throw new BusinessException($"Das Gateway muss eine Adresse im Subnetz {subnet} sein.", nameof(NetworkInput.Gateway));
+                    throw new BusinessException(F("Das Gateway muss eine Adresse im Subnetz {0} sein.", "The gateway must be an address in the subnet {0}.", subnet), nameof(NetworkInput.Gateway));
                 }
 
                 config["Gateway"] = gateway;
@@ -111,7 +111,7 @@ public static partial class NetworkService
             {
                 if (!TryParseSubnet(range, out var rangeNetwork, out var rangePrefix) || rangePrefix < prefix || !Contains(network, prefix, rangeNetwork))
                 {
-                    throw new BusinessException($"Der Adressbereich muss im Subnetz {subnet} liegen (CIDR, z. B. 172.30.5.0/24).", nameof(NetworkInput.IpRange));
+                    throw new BusinessException(F("Der Adressbereich muss im Subnetz {0} liegen (CIDR, z. B. 172.30.5.0/24).", "The address range must be in the subnet {0} (CIDR, e.g. 172.30.5.0/24).", subnet), nameof(NetworkInput.IpRange));
                 }
 
                 config["IPRange"] = range;
@@ -126,12 +126,12 @@ public static partial class NetworkService
             var parent = input.ParentInterface.Trim();
             if (parent.Length == 0)
             {
-                throw new BusinessException("macvlan und ipvlan brauchen die Netzwerkkarte des Hosts (z. B. eth0).", nameof(NetworkInput.ParentInterface));
+                throw new BusinessException(T("macvlan und ipvlan brauchen die Netzwerkkarte des Hosts (z. B. eth0).", "macvlan and ipvlan need the host's network interface (e.g. eth0)."), nameof(NetworkInput.ParentInterface));
             }
 
             if (parent.Any(char.IsWhiteSpace))
             {
-                throw new BusinessException("Der Name der Netzwerkkarte enthält keine Leerzeichen.", nameof(NetworkInput.ParentInterface));
+                throw new BusinessException(T("Der Name der Netzwerkkarte enthält keine Leerzeichen.", "The name of the network interface contains no spaces."), nameof(NetworkInput.ParentInterface));
             }
 
             options["parent"] = parent;
@@ -153,7 +153,7 @@ public static partial class NetworkService
         AccessGuard.EnsureWritable();
         if (ids.Count == 0)
         {
-            throw new BusinessException("Bitte zuerst ein Netzwerk wählen.");
+            throw new BusinessException(T("Bitte zuerst ein Netzwerk wählen.", "Please choose a network first."));
         }
 
         foreach (var id in ids.Distinct())

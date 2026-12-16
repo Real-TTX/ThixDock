@@ -26,17 +26,17 @@ public sealed class ThixEngineCard : Border
     private readonly StackPanel _requirement;
     private readonly MatFacts _facts = new();
     private readonly InfoBar _message = new();
-    private readonly LogView _log = new("Einrichtung der ThixDock-Engine") { Height = 150, IsVisible = false };
+    private readonly LogView _log = new(T("Einrichtung der ThixDock-Engine", "Setup of the ThixDock engine")) { Height = 150, IsVisible = false };
     private readonly TextBlock _policyNote = new() { TextWrapping = TextWrapping.Wrap, IsVisible = false };
-    private readonly Button _setUpButton = PageLayout.Primary("download", "Einrichten");
-    private readonly Button _installWslButton = PageLayout.Button("shield", "WSL installieren …");
-    private readonly Button _prerequisiteLinkButton = PageLayout.Button("external", "Homebrew installieren …");
-    private readonly Button _startButton = PageLayout.Primary("play", "Starten");
-    private readonly Button _restartButton = PageLayout.Button("refresh", "Neu starten");
-    private readonly Button _stopButton = PageLayout.Button("stop", "Stoppen");
-    private readonly Button _cancelButton = PageLayout.Button("x", "Abbrechen");
-    private readonly Button _logButton = PageLayout.Button("file-text", "Protokoll öffnen");
-    private readonly Button _removeButton = PageLayout.Delete("Entfernen …");
+    private readonly Button _setUpButton = PageLayout.Primary("download", T("Einrichten", "Set up"));
+    private readonly Button _installWslButton = PageLayout.Button("shield", T("WSL installieren …", "Install WSL …"));
+    private readonly Button _prerequisiteLinkButton = PageLayout.Button("external", T("Homebrew installieren …", "Install Homebrew …"));
+    private readonly Button _startButton = PageLayout.Primary("play", T("Starten", "Start"));
+    private readonly Button _restartButton = PageLayout.Button("refresh", T("Neu starten", "Restart"));
+    private readonly Button _stopButton = PageLayout.Button("stop", T("Stoppen", "Stop"));
+    private readonly Button _cancelButton = PageLayout.Button("x", T("Abbrechen", "Cancel"));
+    private readonly Button _logButton = PageLayout.Button("file-text", T("Protokoll öffnen", "Open log"));
+    private readonly Button _removeButton = PageLayout.Delete(T("Entfernen …", "Remove …"));
     private EngineRequirements? _requirements;
     private CancellationTokenSource? _working;
     private bool _checking;
@@ -47,14 +47,15 @@ public sealed class ThixEngineCard : Border
         _description.Themed("MatText.Muted");
         _policyNote.Themed("MatText.Muted");
         _description.Text = OperatingSystem.IsMacOS()
-            ? "Colima-Maschine „thixdock“"
-            : "WSL-2-Distribution „ThixDock“ mit docker und docker compose (Alpine Linux)";
+            ? T("Colima-Maschine „thixdock“", "Colima machine “thixdock”")
+            : T("WSL-2-Distribution „ThixDock“ mit docker und docker compose (Alpine Linux)", "WSL 2 distribution “ThixDock” with docker and docker compose (Alpine Linux)");
         _requirement = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, IsVisible = false, Children = { _requirementIcon, _requirementText } };
         _message.Margin = new Thickness(0);
         _log.Margin = new Thickness(0);
 
         _setUpButton.Click += async (_, _) => await RunAsync(
-            (progress, token) => ThixEngineService.InstallAsync(progress, token), "Die ThixDock-Engine ist eingerichtet und läuft.", "Die Einrichtung wurde abgebrochen.");
+            (progress, token) => ThixEngineService.InstallAsync(progress, token), T("Die ThixDock-Engine ist eingerichtet und läuft.", "The ThixDock engine is set up and running."),
+            T("Die Einrichtung wurde abgebrochen.", "The setup was cancelled."));
         _installWslButton.Click += async (_, _) => await InstallWslAsync();
         _prerequisiteLinkButton.Click += (_, _) =>
         {
@@ -64,16 +65,18 @@ public sealed class ThixEngineCard : Border
             }
         };
         _startButton.Click += async (_, _) => await RunAsync(
-            (progress, token) => ThixEngineService.StartAsync(progress, token), "Die ThixDock-Engine läuft.", "Der Start wurde abgebrochen.");
+            (progress, token) => ThixEngineService.StartAsync(progress, token), T("Die ThixDock-Engine läuft.", "The ThixDock engine is running."),
+            T("Der Start wurde abgebrochen.", "The start was cancelled."));
         _restartButton.Click += async (_, _) => await RunAsync(
-            (progress, token) => ThixEngineService.RestartAsync(progress, token), "Die ThixDock-Engine wurde neu gestartet und läuft.", "Der Neustart wurde abgebrochen.");
+            (progress, token) => ThixEngineService.RestartAsync(progress, token), T("Die ThixDock-Engine wurde neu gestartet und läuft.", "The ThixDock engine was restarted and is running."),
+            T("Der Neustart wurde abgebrochen.", "The restart was cancelled."));
         _stopButton.Click += async (_, _) => await RunAsync(
-            (_, token) => ThixEngineService.StopAsync(token), "Die ThixDock-Engine ist gestoppt.", null, showLog: false);
+            (_, token) => ThixEngineService.StopAsync(token), T("Die ThixDock-Engine ist gestoppt.", "The ThixDock engine is stopped."), null, showLog: false);
         _cancelButton.Click += (_, _) => _working?.Cancel();
         _logButton.Click += (_, _) => Ui.OpenExternal(ThixEngineService.EngineLogFile);
         _removeButton.Click += async (_, _) => await RemoveAsync();
 
-        var title = new TextBlock { Text = "ThixDock-Engine", FontWeight = FontWeight.SemiBold, FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
+        var title = new TextBlock { Text = T("ThixDock-Engine", "ThixDock engine"), FontWeight = FontWeight.SemiBold, FontSize = 18, VerticalAlignment = VerticalAlignment.Center };
         Child = new StackPanel
         {
             Spacing = 10,
@@ -167,8 +170,10 @@ public sealed class ThixEngineCard : Border
         var startStopAllowed = AccessPolicy.CanStartStopEngine;
         _policyNote.IsVisible = !startStopAllowed;
         _policyNote.Text = setupAllowed
-            ? "Starten und Stoppen der ThixDock-Engine sind durch eine Richtlinie deines Unternehmens abgeschaltet (ThixDock zeigt nur an)."
-            : "Einrichten, Starten, Stoppen und Entfernen der ThixDock-Engine sind durch eine Richtlinie deines Unternehmens abgeschaltet.";
+            ? T("Starten und Stoppen der ThixDock-Engine sind durch eine Richtlinie deines Unternehmens abgeschaltet (ThixDock zeigt nur an).",
+                "Starting and stopping the ThixDock engine are turned off by a policy of your company (ThixDock only shows).")
+            : T("Einrichten, Starten, Stoppen und Entfernen der ThixDock-Engine sind durch eine Richtlinie deines Unternehmens abgeschaltet.",
+                "Setting up, starting, stopping and removing the ThixDock engine are turned off by a policy of your company.");
 
         _setUpButton.IsVisible = notInstalled || state == ThixEngineState.Installing;
         _setUpButton.IsEnabled = setupAllowed && requirementsMet && !working && state is ThixEngineState.NotInstalled or ThixEngineState.Failed;
@@ -200,15 +205,15 @@ public sealed class ThixEngineCard : Border
             return facts;
         }
 
-        facts.Add(new MatFact("Adresse", ThixEngineService.Endpoint.Text, IsMono: true));
+        facts.Add(new MatFact(T("Adresse", "Address"), ThixEngineService.Endpoint.Text, IsMono: true));
         if (ThixEngineService.DiskSize() is var size and >= 0)
         {
-            facts.Add(new MatFact("Speicherplatz", Ui.FormatSize(size)));
+            facts.Add(new MatFact(T("Speicherplatz", "Disk space"), Ui.FormatSize(size)));
         }
 
         if (ThixEngineService.PublishedPipe is { Length: > 0 } pipe)
         {
-            facts.Add(new MatFact("Für das docker-Programm", $@"\\.\pipe\{pipe}", IsMono: true));
+            facts.Add(new MatFact(T("Für das docker-Programm", "For the docker program"), $@"\\.\pipe\{pipe}", IsMono: true));
         }
 
         return facts;
@@ -265,7 +270,7 @@ public sealed class ThixEngineCard : Border
         }
         catch (OperationCanceledException)
         {
-            _message.Show(cancelled ?? "Abgebrochen.", InfoSeverity.Info);
+            _message.Show(cancelled ?? T("Abgebrochen.", "Canceled."), InfoSeverity.Info);
         }
         catch (BusinessException exception)
         {
@@ -282,9 +287,12 @@ public sealed class ThixEngineCard : Border
 
     private async Task InstallWslAsync()
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "WSL installieren?",
-                "Windows installiert das Windows-Subsystem für Linux (WSL). Dafür fragt Windows nach Administratorrechten; danach ist ein Neustart nötig. "
-                + "Richte die ThixDock-Engine nach dem Neustart hier ein.", "Installieren"))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("WSL installieren?", "Install WSL?"),
+                T("Windows installiert das Windows-Subsystem für Linux (WSL). Dafür fragt Windows nach Administratorrechten; danach ist ein Neustart nötig. "
+                  + "Richte die ThixDock-Engine nach dem Neustart hier ein.",
+                    "Windows installs the Windows Subsystem for Linux (WSL). For that Windows asks for administrator rights; afterwards a restart is needed. "
+                    + "Set up the ThixDock engine here after the restart."),
+                T("Installieren", "Install")))
         {
             return;
         }
@@ -292,7 +300,8 @@ public sealed class ThixEngineCard : Border
         try
         {
             ThixEngineService.InstallWsl();
-            _message.Show("Die Installation von WSL läuft in einem eigenen Fenster. Starte den Computer danach neu.", InfoSeverity.Info);
+            _message.Show(T("Die Installation von WSL läuft in einem eigenen Fenster. Starte den Computer danach neu.",
+                "The installation of WSL runs in a window of its own. Restart the computer afterwards."), InfoSeverity.Info);
         }
         catch (BusinessException exception)
         {
@@ -302,13 +311,14 @@ public sealed class ThixEngineCard : Border
 
     private async Task RemoveAsync()
     {
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), "ThixDock-Engine entfernen?",
-                "Die Engine wird mit allem darin gelöscht: alle Container, Images und Volumes dieser Engine gehen verloren. Das lässt sich nicht rückgängig machen.",
-                "Entfernen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), T("ThixDock-Engine entfernen?", "Remove the ThixDock engine?"),
+                T("Die Engine wird mit allem darin gelöscht: alle Container, Images und Volumes dieser Engine gehen verloren. Das lässt sich nicht rückgängig machen.",
+                    "The engine is deleted with everything in it: all containers, images and volumes of this engine are lost. This cannot be undone."),
+                T("Entfernen", "Remove"), isDestructive: true))
         {
             return;
         }
 
-        await RunAsync((_, token) => ThixEngineService.RemoveAsync(token), "Die ThixDock-Engine ist entfernt.", null, showLog: false);
+        await RunAsync((_, token) => ThixEngineService.RemoveAsync(token), T("Die ThixDock-Engine ist entfernt.", "The ThixDock engine is removed."), null, showLog: false);
     }
 }

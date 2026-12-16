@@ -17,17 +17,17 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed partial class NetworkDetailView
 {
-    private readonly TextBox _nameBox = FormFields.TextBox("z. B. backend");
+    private readonly TextBox _nameBox = FormFields.TextBox(T("z. B. backend", "e.g. backend"));
     private readonly ComboBox _driverBox = new() { MinWidth = 220, ItemsSource = NetworkService.Drivers, SelectedIndex = 0 };
-    private readonly TextBox _parentBox = FormFields.TextBox("z. B. eth0", mono: true);
-    private readonly CheckBox _internalBox = FormFields.Check("Intern: ohne Zugang nach draußen (nur die Container untereinander)");
-    private readonly CheckBox _attachableBox = FormFields.Check("Anfügbar: auch einzelne Container dürfen sich verbinden (Swarm)");
-    private readonly CheckBox _ipv6Box = FormFields.Check("IPv6 einschalten");
-    private readonly TextBox _subnetBox = FormFields.TextBox("z. B. 172.30.0.0/16", mono: true);
-    private readonly TextBox _gatewayBox = FormFields.TextBox("z. B. 172.30.0.1", mono: true);
-    private readonly TextBox _rangeBox = FormFields.TextBox("z. B. 172.30.5.0/24", mono: true);
-    private readonly RowsEditor<EnvironmentVariable> _labelsEditor = Editors.KeyValues("Label hinzufügen", "schlüssel", "Wert");
-    private readonly Button _createButton = PageLayout.Primary("plus", "Anlegen");
+    private readonly TextBox _parentBox = FormFields.TextBox(T("z. B. eth0", "e.g. eth0"), mono: true);
+    private readonly CheckBox _internalBox = FormFields.Check(T("Intern: ohne Zugang nach draußen (nur die Container untereinander)", "Internal: no access to the outside (only the containers among themselves)"));
+    private readonly CheckBox _attachableBox = FormFields.Check(T("Anfügbar: auch einzelne Container dürfen sich verbinden (Swarm)", "Attachable: single containers may connect too (Swarm)"));
+    private readonly CheckBox _ipv6Box = FormFields.Check(T("IPv6 einschalten", "Turn on IPv6"));
+    private readonly TextBox _subnetBox = FormFields.TextBox(T("z. B. 172.30.0.0/16", "e.g. 172.30.0.0/16"), mono: true);
+    private readonly TextBox _gatewayBox = FormFields.TextBox(T("z. B. 172.30.0.1", "e.g. 172.30.0.1"), mono: true);
+    private readonly TextBox _rangeBox = FormFields.TextBox(T("z. B. 172.30.5.0/24", "e.g. 172.30.5.0/24"), mono: true);
+    private readonly RowsEditor<EnvironmentVariable> _labelsEditor = Editors.KeyValues(T("Label hinzufügen", "Add label"), T("schlüssel", "key"), T("Wert", "Value"));
+    private readonly Button _createButton = PageLayout.Primary("plus", T("Anlegen", "Create"));
     private MatFormField _parentField = null!;
     private TabItem _generalTab = null!;
     private TabItem _addressTab = null!;
@@ -66,8 +66,8 @@ public sealed partial class NetworkDetailView
         Leave();
         _details = null;
         _members = [];
-        _title.Text = "Neues Netzwerk";
-        _subtitle.Text = "Container in diesem Netzwerk erreichen sich über ihre Namen.";
+        _title.Text = T("Neues Netzwerk", "New network");
+        _subtitle.Text = T("Container in diesem Netzwerk erreichen sich über ihre Namen.", "Containers in this network reach each other by their names.");
         _badge.IsVisible = false;
         _message.Hide();
         _facts.Facts = [];
@@ -115,7 +115,7 @@ public sealed partial class NetworkDetailView
             var name = (_nameBox.Text ?? "").Trim();
             var id = await NetworkService.CreateAsync(Read());
             Load(id);
-            _message.Show($"Das Netzwerk „{name}“ wurde angelegt.", InfoSeverity.Success);
+            _message.Show(F("Das Netzwerk „{0}“ wurde angelegt.", "The network “{0}” was created.", name), InfoSeverity.Success);
         }
         catch (BusinessException exception)
         {
@@ -133,33 +133,36 @@ public sealed partial class NetworkDetailView
     private void BuildNewNetwork()
     {
         AutomationProperties.SetName(_nameBox, "Name");
-        AutomationProperties.SetName(_driverBox, "Treiber");
-        AutomationProperties.SetName(_parentBox, "Netzwerkkarte des Hosts");
-        AutomationProperties.SetName(_subnetBox, "Subnetz");
+        AutomationProperties.SetName(_driverBox, T("Treiber", "Driver"));
+        AutomationProperties.SetName(_parentBox, T("Netzwerkkarte des Hosts", "Network card of the host"));
+        AutomationProperties.SetName(_subnetBox, T("Subnetz", "Subnet"));
         AutomationProperties.SetName(_gatewayBox, "Gateway");
-        AutomationProperties.SetName(_rangeBox, "Bereich");
-        _parentField = FormFields.Field("Netzwerkkarte des Hosts", _parentBox, nameof(NetworkInput.ParentInterface),
-            "Die Container hängen direkt an dieser Karte und bekommen Adressen aus deinem Netz.");
+        AutomationProperties.SetName(_rangeBox, T("Bereich", "Range"));
+        _parentField = FormFields.Field(T("Netzwerkkarte des Hosts", "Network card of the host"), _parentBox, nameof(NetworkInput.ParentInterface),
+            T("Die Container hängen direkt an dieser Karte und bekommen Adressen aus deinem Netz.", "The containers hang directly on this card and get addresses from your network."));
         _driverBox.SelectionChanged += (_, _) => UpdateDriver();
 
         var general = FormFields.Column(
             FormFields.Field("Name", _nameBox, nameof(NetworkInput.Name)),
-            FormFields.Field("Treiber", _driverBox, nameof(NetworkInput.Driver),
-                "bridge: ein eigenes Netz auf der Engine (meist richtig). macvlan/ipvlan: Container im Netz des Hosts. overlay: über mehrere Engines (Swarm)."),
+            FormFields.Field(T("Treiber", "Driver"), _driverBox, nameof(NetworkInput.Driver),
+                T("bridge: ein eigenes Netz auf der Engine (meist richtig). macvlan/ipvlan: Container im Netz des Hosts. overlay: über mehrere Engines (Swarm).",
+                    "bridge: a network of its own on the engine (mostly right). macvlan/ipvlan: containers in the host’s network. overlay: across several engines (Swarm).")),
             _parentField,
             _internalBox,
             _attachableBox,
             _ipv6Box);
         var addresses = FormFields.Column(
-            FormFields.Hint("Leer lassen: Docker wählt ein freies Subnetz. Gateway und Bereich müssen im Subnetz liegen; der Bereich begrenzt die Adressen der Container."),
-            FormFields.Field("Subnetz", _subnetBox, nameof(NetworkInput.Subnet), "In CIDR-Schreibweise."),
-            FormFields.Field("Gateway", _gatewayBox, nameof(NetworkInput.Gateway), "Leer: die erste Adresse des Subnetzes."),
-            FormFields.Field("Bereich", _rangeBox, nameof(NetworkInput.IpRange), "Leer: das ganze Subnetz."));
+            FormFields.Hint(T("Leer lassen: Docker wählt ein freies Subnetz. Gateway und Bereich müssen im Subnetz liegen; der Bereich begrenzt die Adressen der Container.",
+                "Leave empty: Docker chooses a free subnet. Gateway and range must lie in the subnet; the range limits the addresses of the containers.")),
+            FormFields.Field(T("Subnetz", "Subnet"), _subnetBox, nameof(NetworkInput.Subnet), T("In CIDR-Schreibweise.", "In CIDR notation.")),
+            FormFields.Field("Gateway", _gatewayBox, nameof(NetworkInput.Gateway), T("Leer: die erste Adresse des Subnetzes.", "Empty: the first address of the subnet.")),
+            FormFields.Field(T("Bereich", "Range"), _rangeBox, nameof(NetworkInput.IpRange), T("Leer: das ganze Subnetz.", "Empty: the whole subnet.")));
         var labels = FormFields.Column(
-            FormFields.Hint("Labels sind Notizen am Netzwerk (Schlüssel = Wert), etwa für Skripte, die danach filtern."),
+            FormFields.Hint(T("Labels sind Notizen am Netzwerk (Schlüssel = Wert), etwa für Skripte, die danach filtern.",
+                "Labels are notes on the network (key = value), for example for scripts that filter by them.")),
             FormFields.Field("Labels", _labelsEditor, nameof(NetworkInput.Labels)));
-        _generalTab = PageLayout.Tab("Allgemein", general);
-        _addressTab = PageLayout.Tab("Adressen", addresses);
+        _generalTab = PageLayout.Tab(T("Allgemein", "General"), general);
+        _addressTab = PageLayout.Tab(T("Adressen", "Addresses"), addresses);
         _newTabs = [_generalTab, _addressTab, PageLayout.Tab("Labels", labels)];
         _tabs.ItemsSource = _tabs.Items.OfType<TabItem>().Concat(_newTabs).ToArray();
 

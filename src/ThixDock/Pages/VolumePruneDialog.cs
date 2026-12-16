@@ -18,7 +18,7 @@ public sealed class VolumePruneDialog : MatWindow
 
     private VolumePruneDialog(int anonymous, int unused)
     {
-        Title = "Volumes aufräumen";
+        Title = T("Volumes aufräumen", "Clean up volumes");
         Width = 480;
         SizeToContent = SizeToContent.Height;
         CanResize = false;
@@ -30,27 +30,30 @@ public sealed class VolumePruneDialog : MatWindow
         {
             GroupName = "prune",
             IsChecked = true,
-            Content = Choice($"Nur anonyme Volumes ({anonymous})", "Volumes, die Docker selbst für ein Image angelegt hat und die kein Container mehr nutzt."),
+            Content = Choice(F("Nur anonyme Volumes ({0})", "Only anonymous volumes ({0})", anonymous),
+                T("Volumes, die Docker selbst für ein Image angelegt hat und die kein Container mehr nutzt.", "Volumes that Docker created itself for an image and that no container uses any more.")),
         };
         _all = new RadioButton
         {
             GroupName = "prune",
-            Content = Choice($"Alle unbenutzten Volumes ({unused})", "Auch Volumes mit Namen, etwa die eines gestoppten Stacks, den du später wieder startest."),
+            Content = Choice(F("Alle unbenutzten Volumes ({0})", "All unused volumes ({0})", unused),
+                T("Auch Volumes mit Namen, etwa die eines gestoppten Stacks, den du später wieder startest.", "Named volumes too, for example those of a stopped stack that you start again later.")),
         };
 
-        var confirm = new Button { Content = new IconLabel { Icon = "broom", Text = "Entfernen" }, Theme = Ui.Theme("MatButton.Danger") };
+        var confirm = new Button { Content = new IconLabel { Icon = "broom", Text = T("Entfernen", "Remove") }, Theme = Ui.Theme("MatButton.Danger") };
         confirm.Click += (_, _) =>
         {
             _result = _all.IsChecked == true;
             Close();
         };
-        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = "Abbrechen" }, IsCancel = true, IsDefault = true };
+        var cancel = new Button { Content = new IconLabel { Icon = "x", Text = T("Abbrechen", "Cancel") }, IsCancel = true, IsDefault = true };
         cancel.Click += (_, _) => Close();
 
-        var heading = new TextBlock { Text = "Unbenutzte Volumes entfernen?", FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
+        var heading = new TextBlock { Text = T("Unbenutzte Volumes entfernen?", "Remove unused volumes?"), FontSize = MatTokens.Type.FsLg, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 8), TextWrapping = TextWrapping.Wrap };
         var text = new SelectableTextBlock
         {
-            Text = "Volumes, die ein Container nutzt, bleiben. Die Daten der entfernten Volumes sind danach verloren.",
+            Text = T("Volumes, die ein Container nutzt, bleiben. Die Daten der entfernten Volumes sind danach verloren.",
+                "Volumes that a container uses stay. The data of the removed volumes is lost afterwards."),
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 0, 0, 14),
         }.Use(SelectableTextBlock.ForegroundProperty, "Mat.TextMuted");

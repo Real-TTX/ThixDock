@@ -20,7 +20,7 @@ public static partial class StackService
         var containers = (await ContainerService.ListAsync(cancellationToken)).Where(container => container.Stack == name).ToList();
         if (containers.Count == 0)
         {
-            throw new BusinessException($"Der Stack „{name}“ hat keine Container in dieser Engine.");
+            throw new BusinessException(F("Der Stack „{0}“ hat keine Container in dieser Engine.", "The stack “{0}” has no containers in this engine.", name));
         }
 
         using var reading = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);

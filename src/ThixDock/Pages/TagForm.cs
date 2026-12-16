@@ -14,18 +14,22 @@ namespace ThixDock.Pages;
 /// </summary>
 public sealed class TagForm : UserControl
 {
-    private readonly TextBlock _title = new() { Text = "Image taggen" };
-    private readonly TextBlock _subtitle = new() { Text = "Gibt dem Image einen weiteren Namen – etwa für eine eigene Registry. Der bisherige Tag bleibt." };
+    private readonly TextBlock _title = new() { Text = T("Image taggen", "Tag image") };
+    private readonly TextBlock _subtitle = new()
+    {
+        Text = T("Gibt dem Image einen weiteren Namen – etwa für eine eigene Registry. Der bisherige Tag bleibt.",
+            "Gives the image one more name – for example for a registry of your own. The current tag stays."),
+    };
     private readonly InfoBar _message = new();
     private readonly MatFacts _facts = new();
-    private readonly TextBox _reference = FormFields.TextBox("z. B. registry.example.com:5000/team/app:1.0");
-    private readonly Button _saveButton = PageLayout.Primary("save", "Speichern");
+    private readonly TextBox _reference = FormFields.TextBox(T("z. B. registry.example.com:5000/team/app:1.0", "e.g. registry.example.com:5000/team/app:1.0"));
+    private readonly Button _saveButton = PageLayout.Primary("save", T("Speichern", "Save"));
     private ImageInfo? _image;
 
     public TagForm()
     {
         this.Use(BackgroundProperty, "Mat.Surface");
-        AutomationProperties.SetName(_reference, "Neuer Name");
+        AutomationProperties.SetName(_reference, T("Neuer Name", "New name"));
         _saveButton.IsDefault = true;
         _saveButton.Click += async (_, _) => await SaveAsync();
         var back = PageLayout.Back();
@@ -33,7 +37,8 @@ public sealed class TagForm : UserControl
 
         var body = FormFields.Column(
             _facts.With(facts => facts.Margin = new Thickness(0, 0, 0, 14)),
-            FormFields.Field("Neuer Name", _reference, "Reference", "Repository und „:Version“. Mit einer Registry davor lässt sich das Image dorthin hochladen."));
+            FormFields.Field(T("Neuer Name", "New name"), _reference, "Reference", T("Repository und „:Version“. Mit einer Registry davor lässt sich das Image dorthin hochladen.",
+                "Repository and “:version”. With a registry in front, the image can be pushed there.")));
         Content = PageLayout.Form(PageLayout.Header(_title, _subtitle), _message, new ScrollViewer { Content = body }, new ActionBar { Children = { _saveButton, back } });
     }
 

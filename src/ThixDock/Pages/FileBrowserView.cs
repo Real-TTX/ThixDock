@@ -71,9 +71,9 @@ public sealed class VolumeFileSource(string volume) : IFileSource
     public Task<string> ReadTextAsync(string path, CancellationToken cancellationToken) => VolumeService.ReadTextAsync(volume, path, cancellationToken);
 
     public Task UploadAsync(string directory, IReadOnlyList<string> files, CancellationToken cancellationToken) =>
-        throw new BusinessException("Dateien kommen über „Importieren …“ in ein Volume.");
+        throw new BusinessException(T("Dateien kommen über „Importieren …“ in ein Volume.", "Files get into a volume through “Import …”."));
 
-    public Task DeleteAsync(string path, CancellationToken cancellationToken) => throw new BusinessException("Ein Volume wird mit „Leeren …“ geleert.");
+    public Task DeleteAsync(string path, CancellationToken cancellationToken) => throw new BusinessException(T("Ein Volume wird mit „Leeren …“ geleert.", "A volume is emptied with “Empty …”."));
 }
 
 /// <summary>
@@ -83,23 +83,23 @@ public sealed class VolumeFileSource(string volume) : IFileSource
 /// </summary>
 public sealed class FileBrowserView : UserControl
 {
-    private static readonly string[] Sorts = ["Nach Name", "Nach Größe", "Zuletzt geändert"];
+    private static string[] Sorts => [T("Nach Name", "By name"), T("Nach Größe", "By size"), T("Zuletzt geändert", "Last modified")];
 
     private readonly TextBox _path = new() { FontFamily = MatTheme.MonoFont() };
-    private readonly Button _upButton = PageLayout.Button("arrow-up", "Nach oben");
-    private readonly Button _goButton = PageLayout.Button("arrow-right", "Öffnen");
+    private readonly Button _upButton = PageLayout.Button("arrow-up", T("Nach oben", "Up"));
+    private readonly Button _goButton = PageLayout.Button("arrow-right", T("Öffnen", "Open"));
     private readonly ListToolbar _toolbar;
     private readonly InfoBar _note = new();
     private readonly InfoBar _message = new();
     private readonly DataTable _table;
-    private readonly Button _openButton = PageLayout.Primary("folder-open", "Öffnen");
-    private readonly Button _downloadButton = PageLayout.Button("download", "Herunterladen …");
-    private readonly Button _uploadButton = PageLayout.Button("upload", "Hochladen …");
-    private readonly Button _refreshButton = PageLayout.Button("refresh", "Aktualisieren");
+    private readonly Button _openButton = PageLayout.Primary("folder-open", T("Öffnen", "Open"));
+    private readonly Button _downloadButton = PageLayout.Button("download", T("Herunterladen …", "Download …"));
+    private readonly Button _uploadButton = PageLayout.Button("upload", T("Hochladen …", "Upload …"));
+    private readonly Button _refreshButton = PageLayout.Button("refresh", T("Aktualisieren", "Refresh"));
     private readonly Button _deleteButton = PageLayout.Delete();
     private readonly Grid _listPanel;
     private readonly TextBlock _viewerTitle = new() { VerticalAlignment = VerticalAlignment.Center, FontFamily = MatTheme.MonoFont() };
-    private readonly LogView _viewer = new("Datei");
+    private readonly LogView _viewer = new(T("Datei", "File"));
     private readonly Grid _viewerPanel;
     private IFileSource? _source;
     private FileListing? _listing;
@@ -109,23 +109,26 @@ public sealed class FileBrowserView : UserControl
     /// <summary>A browser; <paramref name="withChanges"/>: a column and a filter for what docker diff marks (a container, not a volume).</summary>
     public FileBrowserView(bool withChanges)
     {
-        _toolbar = new ListToolbar("Dateien suchen", withChanges ? ["Alle Einträge", "Ordner", "Dateien", "Geändert oder neu"] : ["Alle Einträge", "Ordner", "Dateien"], Sorts);
+        string[] filters = withChanges
+            ? [T("Alle Einträge", "All entries"), T("Ordner", "Folders"), T("Dateien", "Files"), T("Geändert oder neu", "Changed or new")]
+            : [T("Alle Einträge", "All entries"), T("Ordner", "Folders"), T("Dateien", "Files")];
+        _toolbar = new ListToolbar(T("Dateien suchen", "Search files"), filters, Sorts);
         var columns = new List<TableColumn>
         {
             new TableColumn("Name", new GridLength(4, GridUnitType.Star), row => NameCell((FileEntry)row)),
-            new TableColumn("Größe", new GridLength(110), row => DataTable.Text(SizeText((FileEntry)row), muted: true), HorizontalAlignment.Right),
-            new TableColumn("Rechte", new GridLength(120), row => DataTable.Text(((FileEntry)row).ModeText, muted: true, mono: true)),
-            new TableColumn("Geändert", new GridLength(150), row => DataTable.Text(((FileEntry)row).Modified is { } time ? Ui.FormatDateTime(time) : "–", muted: true)),
+            new TableColumn(T("Größe", "Size"), new GridLength(110), row => DataTable.Text(SizeText((FileEntry)row), muted: true), HorizontalAlignment.Right),
+            new TableColumn(T("Rechte", "Permissions"), new GridLength(120), row => DataTable.Text(((FileEntry)row).ModeText, muted: true, mono: true)),
+            new TableColumn(T("Geändert", "Modified"), new GridLength(150), row => DataTable.Text(((FileEntry)row).Modified is { } time ? Ui.FormatDateTime(time) : "–", muted: true)),
         };
         if (withChanges)
         {
             columns.Add(new TableColumn("Status", new GridLength(110), row => ChangeCell((FileEntry)row)));
         }
 
-        _table = new DataTable(columns, "Dateien")
+        _table = new DataTable(columns, T("Dateien", "Files"))
         {
             KeyOf = row => row is FileEntry entry ? entry.Path : row,
-            EmptyText = "Der Ordner ist leer.",
+            EmptyText = T("Der Ordner ist leer.", "The folder is empty."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += async (_, row) =>
@@ -136,7 +139,7 @@ public sealed class FileBrowserView : UserControl
             }
         };
 
-        AutomationProperties.SetName(_path, "Pfad");
+        AutomationProperties.SetName(_path, T("Pfad", "Path"));
         _path.KeyDown += async (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -180,9 +183,9 @@ public sealed class FileBrowserView : UserControl
             _listPanel.Children.Add(control);
         }
 
-        var close = PageLayout.Button("back", "Zurück zur Liste");
+        var close = PageLayout.Button("back", T("Zurück zur Liste", "Back to the list"));
         close.Click += (_, _) => CloseViewer();
-        var copy = PageLayout.Button("copy", "Kopieren");
+        var copy = PageLayout.Button("copy", T("Kopieren", "Copy"));
         copy.Click += async (_, _) => await Ui.CopyTextAsync(this, _viewer.Text);
         var viewerBar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 12, 0, 10), Children = { close, copy, _viewerTitle } };
         _viewerPanel = new Grid { RowDefinitions = new RowDefinitions("Auto,*"), IsVisible = false };
@@ -229,7 +232,7 @@ public sealed class FileBrowserView : UserControl
         var same = _source?.Key == source.Key;
         _source = source;
         _uploadButton.IsVisible = _deleteButton.IsVisible = source.CanWrite;
-        _table.EmptyText = "Der Ordner ist leer.";
+        _table.EmptyText = T("Der Ordner ist leer.", "The folder is empty.");
         if (!same)
         {
             _listing = null;
@@ -293,7 +296,8 @@ public sealed class FileBrowserView : UserControl
             _path.Text = listing.Path;
             if (listing.FromArchive && source.HasChanges)
             {
-                _note.Show("Dieses Image hat keine Shell: ThixDock liest den Ordner aus seinem Archiv – bei großen Ordnern dauert das.", InfoSeverity.Info);
+                _note.Show(T("Dieses Image hat keine Shell: ThixDock liest den Ordner aus seinem Archiv – bei großen Ordnern dauert das.",
+                    "This image has no shell: ThixDock reads the folder from its archive – with large folders that takes a while."), InfoSeverity.Info);
             }
             else
             {
@@ -400,8 +404,8 @@ public sealed class FileBrowserView : UserControl
         }
 
         var target = entry.IsDirectory
-            ? await FileDialogs.SaveAsync(this, "Ordner herunterladen", entry.Name + ".tar.gz", "Tar-Archiv", "*.tar.gz", "*.tgz", "*.tar")
-            : await FileDialogs.SaveAsync(this, "Datei herunterladen", entry.Name, "Alle Dateien", "*");
+            ? await FileDialogs.SaveAsync(this, T("Ordner herunterladen", "Download folder"), entry.Name + ".tar.gz", T("Tar-Archiv", "Tar archive"), "*.tar.gz", "*.tgz", "*.tar")
+            : await FileDialogs.SaveAsync(this, T("Datei herunterladen", "Download file"), entry.Name, T("Alle Dateien", "All files"), "*");
         if (string.IsNullOrEmpty(target))
         {
             return;
@@ -410,7 +414,7 @@ public sealed class FileBrowserView : UserControl
         await RunAsync(async () =>
         {
             await source.DownloadAsync(entry.Path, target, CancellationToken.None);
-            _message.Show($"{entry.Name} ist gespeichert: {target}", InfoSeverity.Success);
+            _message.Show(F("{0} ist gespeichert: {1}", "{0} is saved: {1}", entry.Name, target), InfoSeverity.Success);
         });
     }
 
@@ -421,7 +425,7 @@ public sealed class FileBrowserView : UserControl
             return;
         }
 
-        var files = await FileDialogs.OpenAsync(this, $"Dateien nach {listing.Path} hochladen", allowMultiple: true);
+        var files = await FileDialogs.OpenAsync(this, F("Dateien nach {0} hochladen", "Upload files to {0}", listing.Path), allowMultiple: true);
         if (files.Count == 0)
         {
             return;
@@ -430,7 +434,7 @@ public sealed class FileBrowserView : UserControl
         await RunAsync(async () =>
         {
             await source.UploadAsync(listing.Path, files, CancellationToken.None);
-            _message.Show($"{Texts.Count(files.Count, "Datei", "Dateien")} nach {listing.Path} hochgeladen.", InfoSeverity.Success);
+            _message.Show(F("{0} nach {1} hochgeladen.", "{0} uploaded to {1}.", Texts.Count(files.Count, T("Datei", "file"), T("Dateien", "files")), listing.Path), InfoSeverity.Success);
             await NavigateAsync(listing.Path);
         });
     }
@@ -442,8 +446,9 @@ public sealed class FileBrowserView : UserControl
             return;
         }
 
-        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), entry.IsDirectory ? "Ordner löschen?" : "Datei löschen?",
-                $"{entry.Path} wird gelöscht{(entry.IsDirectory ? " – mit allem darin" : "")}. Das lässt sich nicht rückgängig machen.", "Löschen", isDestructive: true))
+        if (!await ConfirmDialog.AskAsync(Ui.WindowOf(this), entry.IsDirectory ? T("Ordner löschen?", "Delete folder?") : T("Datei löschen?", "Delete file?"),
+                F("{0} wird gelöscht{1}. Das lässt sich nicht rückgängig machen.", "{0} will be deleted{1}. This cannot be undone.",
+                    entry.Path, entry.IsDirectory ? T(" – mit allem darin", " – with everything in it") : ""), T("Löschen", "Delete"), isDestructive: true))
         {
             return;
         }
@@ -451,7 +456,7 @@ public sealed class FileBrowserView : UserControl
         await RunAsync(async () =>
         {
             await source.DeleteAsync(entry.Path, CancellationToken.None);
-            _message.Show($"{entry.Name} wurde gelöscht.", InfoSeverity.Success);
+            _message.Show(F("{0} wurde gelöscht.", "{0} was deleted.", entry.Name), InfoSeverity.Success);
             await NavigateAsync(_listing?.Path ?? "/");
         });
     }
@@ -493,9 +498,9 @@ public sealed class FileBrowserView : UserControl
 
     private static Control ChangeCell(FileEntry entry) => entry.Change switch
     {
-        FileChange.Added => DataTable.Badge("neu"),
-        FileChange.Changed => DataTable.Badge("geändert"),
-        FileChange.Deleted => DataTable.Badge("gelöscht"),
+        FileChange.Added => DataTable.Badge(T("neu", "new")),
+        FileChange.Changed => DataTable.Badge(T("geändert", "changed")),
+        FileChange.Deleted => DataTable.Badge(T("gelöscht", "deleted")),
         _ => new Panel(),
     };
 }

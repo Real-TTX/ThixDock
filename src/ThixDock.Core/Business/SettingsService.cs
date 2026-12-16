@@ -101,38 +101,38 @@ public static class SettingsService
     {
         if (!Enum.IsDefined(settings.Theme))
         {
-            throw new BusinessException("Diese Auswahl gibt es nicht.");
+            throw new BusinessException(T("Diese Auswahl gibt es nicht.", "This choice does not exist."));
         }
 
         if (!AppSettings.LogTailChoices.Contains(settings.LogTail))
         {
-            throw new BusinessException("Diese Anzahl gibt es nicht.", nameof(AppSettings.LogTail));
+            throw new BusinessException(T("Diese Anzahl gibt es nicht.", "This number does not exist."), nameof(AppSettings.LogTail));
         }
 
         if (!AppSettings.StopTimeoutChoices.Contains(settings.StopTimeoutSeconds))
         {
-            throw new BusinessException("Diese Wartezeit gibt es nicht.", nameof(AppSettings.StopTimeoutSeconds));
+            throw new BusinessException(T("Diese Wartezeit gibt es nicht.", "This waiting time does not exist."), nameof(AppSettings.StopTimeoutSeconds));
         }
 
         if (settings.EngineCpus is < 1 or > 64)
         {
-            throw new BusinessException("Bitte zwischen 1 und 64 CPUs wählen.", nameof(AppSettings.EngineCpus));
+            throw new BusinessException(T("Bitte zwischen 1 und 64 CPUs wählen.", "Please choose between 1 and 64 CPUs."), nameof(AppSettings.EngineCpus));
         }
 
         if (settings.EngineMemoryGb is < 1 or > 512)
         {
-            throw new BusinessException("Bitte zwischen 1 und 512 GB Arbeitsspeicher wählen.", nameof(AppSettings.EngineMemoryGb));
+            throw new BusinessException(T("Bitte zwischen 1 und 512 GB Arbeitsspeicher wählen.", "Please choose between 1 and 512 GB of memory."), nameof(AppSettings.EngineMemoryGb));
         }
 
         if (settings.EngineDiskGb is < 10 or > 4096)
         {
-            throw new BusinessException("Bitte zwischen 10 und 4096 GB Speicherplatz wählen.", nameof(AppSettings.EngineDiskGb));
+            throw new BusinessException(T("Bitte zwischen 10 und 4096 GB Speicherplatz wählen.", "Please choose between 10 and 4096 GB of disk space."), nameof(AppSettings.EngineDiskGb));
         }
 
         var host = settings.BrowserHost.Trim();
         if (host.Length == 0 || Uri.CheckHostName(host) == UriHostNameType.Unknown)
         {
-            throw new BusinessException("Bitte einen Rechnernamen oder eine Adresse angeben (z. B. localhost).", nameof(AppSettings.BrowserHost));
+            throw new BusinessException(T("Bitte einen Rechnernamen oder eine Adresse angeben (z. B. localhost).", "Please enter a computer name or an address (e.g. localhost)."), nameof(AppSettings.BrowserHost));
         }
     }
 }

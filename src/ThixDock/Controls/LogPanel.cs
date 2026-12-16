@@ -11,11 +11,11 @@ namespace ThixDock.Controls;
 public sealed class LogPanel : DockPanel
 {
     private readonly LogView _view;
-    private readonly CheckBox _times = new() { Content = "Zeiten zeigen" };
-    private readonly CheckBox _follow = new() { Content = "Mitlaufen", IsChecked = true };
-    private readonly Button _copy = PageLayout.Button("copy", "Kopieren");
-    private readonly Button _clear = PageLayout.Button("x", "Leeren");
-    private readonly Button _search = PageLayout.Button("search", "Suchen");
+    private readonly CheckBox _times = new() { Content = T("Zeiten zeigen", "Show timestamps") };
+    private readonly CheckBox _follow = new() { Content = T("Mitlaufen", "Follow"), IsChecked = true };
+    private readonly Button _copy = PageLayout.Button("copy", T("Kopieren", "Copy"));
+    private readonly Button _clear = PageLayout.Button("x", T("Leeren", "Clear"));
+    private readonly Button _search = PageLayout.Button("search", T("Suchen", "Search"));
 
     public LogPanel(string name)
     {

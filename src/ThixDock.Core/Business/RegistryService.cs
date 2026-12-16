@@ -45,7 +45,7 @@ public static class RegistryService
     /// </summary>
     public static RegistryAccount Update(Guid id, RegistryInput input)
     {
-        var existing = Get(id) ?? throw new BusinessException("Dieses Konto gibt es nicht mehr.");
+        var existing = Get(id) ?? throw new BusinessException(T("Dieses Konto gibt es nicht mehr.", "This account no longer exists."));
         var (server, userName) = Validate(input, id, passwordRequired: PasswordFor(id, input.Server) is null);
         var account = existing with { Server = server, UserName = userName, Description = input.Description.Trim(), UpdateDate = AppClock.Stamp() };
         if (input.Password.Length > 0)
@@ -62,7 +62,7 @@ public static class RegistryService
     {
         if (Get(id) is null)
         {
-            throw new BusinessException("Dieses Konto gibt es nicht mehr.");
+            throw new BusinessException(T("Dieses Konto gibt es nicht mehr.", "This account no longer exists."));
         }
 
         SecretService.Forget(SecretKey(id));
@@ -168,23 +168,23 @@ public static class RegistryService
         var server = NormalizeServer(input.Server);
         if (server.Contains(' ', StringComparison.Ordinal) || server.Contains('/', StringComparison.Ordinal) || Uri.CheckHostName(server.Split(':')[0]) == UriHostNameType.Unknown)
         {
-            throw new BusinessException("Bitte die Adresse der Registry angeben, z. B. ghcr.io oder registry.example.com:5000 (leer: Docker Hub).", nameof(RegistryInput.Server));
+            throw new BusinessException(T("Bitte die Adresse der Registry angeben, z. B. ghcr.io oder registry.example.com:5000 (leer: Docker Hub).", "Please enter the address of the registry, e.g. ghcr.io or registry.example.com:5000 (empty: Docker Hub)."), nameof(RegistryInput.Server));
         }
 
         var userName = input.UserName.Trim();
         if (userName.Length == 0)
         {
-            throw new BusinessException("Bitte den Benutzernamen angeben.", nameof(RegistryInput.UserName));
+            throw new BusinessException(T("Bitte den Benutzernamen angeben.", "Please enter the user name."), nameof(RegistryInput.UserName));
         }
 
         if (passwordRequired && input.Password.Length == 0)
         {
-            throw new BusinessException("Bitte das Passwort oder den Zugriffstoken angeben.", nameof(RegistryInput.Password));
+            throw new BusinessException(T("Bitte das Passwort oder den Zugriffstoken angeben.", "Please enter the password or the access token."), nameof(RegistryInput.Password));
         }
 
         if (checkDuplicate && List().Any(other => other.Id != id && NormalizeServer(other.Server) == server))
         {
-            throw new BusinessException($"Für {server} gibt es schon ein Konto.", nameof(RegistryInput.Server));
+            throw new BusinessException(F("Für {0} gibt es schon ein Konto.", "An account for {0} already exists.", server), nameof(RegistryInput.Server));
         }
 
         return (server, userName);

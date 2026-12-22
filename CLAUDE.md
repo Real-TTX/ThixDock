@@ -87,7 +87,7 @@ ThixScribe.
   Never change the German text of a pair without the tests (they read German: `GermanTexts` pins words and de-DE formats; `THIXDOCK_TEST_SYSTEM_CULTURE=en-US`
   plays an English CI runner – run the tests once with it before a push); `LanguageTests` reads every window of the snapshots (`Snapshot.LookForTests`) in
   English and fails for a German word. Snapshots: `--language en` draws them in English (German without it); the self test runs in German.
-- **MatDesktop** (`src/ThixDock/MatDesktop/`) is a COPY from MatDesign (0.6.1): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
+- **MatDesktop** (`src/ThixDock/MatDesktop/`) is a COPY from MatDesign (0.6.2): never edit it here; `UiTests.The_copy_of_MatDesktop_is_unchanged`.
   The menu of the program on macOS (MatAppMenu: `DisableDefaultApplicationMenuItems = true` in the `MacOSPlatformOptions` of `Program.BuildAvaloniaApp` – not `UseMatAppMenu()`, which those options would undo – and `MatAppMenu.Install` in `App.Initialize`): „Über ThixDock“ opens the About page, „Einstellungen …“ (⌘,) the settings page (both through `ShowMainWindow`, also when the window is hidden); „ThixDock beenden“ (⌘Q) = `ExitApplication`, the tray's Beenden.
 - Icons: `cd tools && npm install && node render-icons.js` renders `branding/*.svg` into `branding/png` and `src/ThixDock/Assets`
   (see branding/README.md). The logo is also in MatCloud (`src/MatCloud/wwwroot/img/apps/thixdock*`).

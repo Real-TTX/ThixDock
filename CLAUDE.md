@@ -26,6 +26,7 @@ host through a WebSocket, `/api/v1/device/environments/{id}/docker`; one connect
 cloud of all Thix apps, sibling repository `../MatCloud`, app id `dock`, the **general sync**, no module of its own) keeps connections, registry
 accounts (never a password), templates and stacks the same on every device. UI in **German and English** (MatDesign docs/LANGUAGES.md): the system decides,
 the setting Sprache/Language (Einstellungen › Allgemein) overrides it at the next start; code, comments and identifiers English.
+The sign-in at MatCloud starts with `https://matcloud.info` (`SyncService.DefaultServerUrl`) while no cloud was used yet; the address used before stays, also after signing out.
 
 Stack: **.NET 10**, C#. Desktop: **Avalonia 11.3** with **MatDesktop** (the desktop toolkit of MatDesign: Fluent in the colours of the tokens,
 title bar, menu, tray, setup window), **AvaloniaEdit 11.4** (logs, outputs, inspect), SQLite (Microsoft.Data.Sqlite). The Docker Engine API is

@@ -14,6 +14,9 @@ namespace ThixDock.Core.Business;
 /// </summary>
 public static class SyncService
 {
+    /// <summary>The cloud a sign-in starts with while none was used yet; a MatCloud of one's own is typed over it.</summary>
+    public const string DefaultServerUrl = "https://matcloud.info";
+
     private const int LongPollSeconds = 25;
     private static string NotConnected => T("Nicht verbunden", "Not connected");
     private static string DisabledByPolicy => T("Durch Richtlinie deaktiviert", "Turned off by policy");
@@ -285,7 +288,7 @@ public static class SyncService
         }
         catch (UriFormatException)
         {
-            throw new BusinessException(T("Das ist keine gültige Adresse (z. B. https://cloud.example.com).", "This is not a valid address (e.g. https://cloud.example.com)."), nameof(CloudSettings.ServerUrl));
+            throw new BusinessException(T("Das ist keine gültige Adresse (z. B. https://matcloud.info).", "This is not a valid address (e.g. https://matcloud.info)."), nameof(CloudSettings.ServerUrl));
         }
     }
 

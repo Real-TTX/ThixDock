@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Net.Http.Json;
 using System.Runtime.InteropServices;
@@ -31,6 +32,8 @@ public static class UpdateService
     public static readonly TimeSpan RetryFailedAfter = TimeSpan.FromHours(12);
 
     private static HttpClient Http = CreateHttpClient();
+    private static Func<string, CancellationToken, Task> _startInstaller = StartInstallerAsync;
+    private static Func<bool> _canReplaceProgram = CanReplaceProgram;
 
     public static DateTimeOffset? LastCheck { get; private set; }
 
@@ -63,6 +66,9 @@ public static class UpdateService
     /// <inheritdoc cref="InstallsAutomatically(AppSettings)"/>
     public static bool InstallsAutomatically() => InstallsAutomatically(SettingsService.Get());
 
+    /// <summary>Whether ThixDock can replace itself where it lies; else an automatic update would end it for nothing.</summary>
+    public static bool MayInstallAutomatically(UpdateManifest manifest) => _canReplaceProgram() && !FailedBefore(manifest);
+
     public static async Task<UpdateCheckResult> CheckAsync(CancellationToken cancellationToken = default)
     {
         AccessPolicy.EnsureUpdatesAllowed();
@@ -86,7 +92,7 @@ public static class UpdateService
 
             return Remember(PackageFor(manifest, PlatformKey) is null
                 ? new UpdateCheckResult(false, F("Version {0} gibt es noch nicht für dieses System ({1}).", "Version {0} is not available for this system yet ({1}).", manifest.Version, PlatformKey))
-                : new UpdateCheckResult(true, F("Version {0} ist verfügbar.", "Version {0} is available.", manifest.Version), manifest));
+                : Available(manifest));
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
         {
@@ -94,6 +100,24 @@ public static class UpdateService
             return Remember(new UpdateCheckResult(false, T("Update-Prüfung fehlgeschlagen – keine Verbindung zu GitHub?", "Update check failed – no connection to GitHub?")));
         }
     }
+
+    private static UpdateCheckResult Available(UpdateManifest manifest)
+    {
+        if (!_canReplaceProgram())
+        {
+            return new UpdateCheckResult(true, DownloadText(manifest), manifest, CanInstall: false);
+        }
+
+        return new UpdateCheckResult(true, FailedBefore(manifest)
+            ? F("Version {0} ließ sich nicht installieren. Neuer Versuch oder Download von GitHub.", "Version {0} couldn’t be installed. Try again or download it from GitHub.", manifest.Version)
+            : F("Version {0} ist verfügbar.", "Version {0} is available.", manifest.Version), manifest);
+    }
+
+    /// <summary>ThixDock.app lies where this person may not write: they replace it by hand.</summary>
+    private static string DownloadText(UpdateManifest manifest) =>
+        F("Version {0} ist da: von GitHub laden und ThixDock in „Programme“ ziehen.", "Version {0} is out: download it from GitHub and drag ThixDock to Applications.", manifest.Version);
+
+    private static bool CanReplaceProgram() => !OperatingSystem.IsMacOS() || MacAppBundle.CanReplace(MacAppBundle.Current, MacAppBundle.IsWritable);
 
     /// <summary>Same channel and a higher build number (build numbers only grow).</summary>
     public static bool IsNewer(UpdateManifest manifest, string channel, int buildNumber) =>
@@ -120,6 +144,29 @@ public static class UpdateService
         CancellationToken cancellationToken = default, bool showWindowAfter = false)
     {
         AccessPolicy.EnsureUpdatesAllowed();
+        if (!_canReplaceProgram())
+        {
+            throw new BusinessException(DownloadText(manifest)); // before anything is downloaded
+        }
+
+        try
+        {
+            await DownloadAndStartAsync(manifest, progress, cancellationToken, showWindowAfter);
+        }
+        catch (OperationCanceledException exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            Log.Error($"Update to {manifest.Version} failed", exception);
+            throw new BusinessException(T("GitHub antwortet nicht.", "GitHub doesn’t answer."));
+        }
+        catch (Exception exception) when (exception is HttpRequestException or IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            Log.Error($"Update to {manifest.Version} failed", exception);
+            throw new BusinessException(exception.Message);
+        }
+    }
+
+    private static async Task DownloadAndStartAsync(UpdateManifest manifest, IProgress<double>? progress, CancellationToken cancellationToken, bool showWindowAfter)
+    {
         // every build replaces the package of the rolling channel: the manifest of an earlier check may name one that is gone
         manifest = await FreshManifestAsync(manifest, cancellationToken);
         var package = PackageFor(manifest, PlatformKey);
@@ -162,7 +209,7 @@ public static class UpdateService
             // replaced by a newer build while it downloaded: that one (its build number is higher, so this ends)
             if (await NewerManifestAsync(manifest, cancellationToken) is { } newer)
             {
-                await DownloadAndStartInstallerAsync(newer, progress, cancellationToken, showWindowAfter);
+                await DownloadAndStartAsync(newer, progress, cancellationToken, showWindowAfter);
                 return;
             }
 
@@ -177,6 +224,12 @@ public static class UpdateService
             ShowWindowAfterUpdate();
         }
 
+        await _startInstaller(packagePath, cancellationToken);
+    }
+
+    /// <summary>Hands a checked package to the system: the setup on Windows, the script that swaps the bundle on macOS.</summary>
+    private static async Task StartInstallerAsync(string packagePath, CancellationToken cancellationToken)
+    {
         if (OperatingSystem.IsMacOS())
         {
             await Task.Run(() =>
@@ -366,6 +419,23 @@ public static class UpdateService
         var before = Http;
         Http = new HttpClient(handler);
         return new HttpRestore(before);
+    }
+
+    /// <summary>Tests see which package would start instead of starting it, and say whether ThixDock may replace itself; disposing restores both.</summary>
+    internal static IDisposable UseInstallerForTests(Action<string> start, bool canReplaceProgram = true)
+    {
+        _startInstaller = (packagePath, _) =>
+        {
+            start(packagePath);
+            return Task.CompletedTask;
+        };
+        _canReplaceProgram = () => canReplaceProgram;
+        return new InstallerRestore();
+    }
+
+    private sealed class InstallerRestore : IDisposable
+    {
+        public void Dispose() => (_startInstaller, _canReplaceProgram) = (StartInstallerAsync, CanReplaceProgram);
     }
 
     private sealed class HttpRestore(HttpClient before) : IDisposable

@@ -111,6 +111,7 @@ public partial class App : Application
     private void Start(string[] args)
     {
         Dispatcher.UIThread.UnhandledException += OnUnhandledException;
+        ReleaseAtExitOf(_desktop!);
         UiWatchdog.Start();
         Log.Info($"ThixDock {AppInfo.Version} starting on {UpdateService.PlatformKey} ({string.Join(' ', args)})");
         AppLifecycle.Started(ExecutablePath, Log.Info);
@@ -260,6 +261,20 @@ public partial class App : Application
             return;
         }
 
+        Release(forUpdate);
+        _desktop?.Shutdown(0);
+    }
+
+    /// <summary>Logging off, a restart of the computer and "Beenden" in the Dock end ThixDock without <see cref="ExitApplication"/>: what it holds goes there too.</summary>
+    internal void ReleaseAtExitOf(IControlledApplicationLifetime lifetime) => lifetime.Exit += (_, _) => Release();
+
+    private void Release(bool forUpdate = false)
+    {
+        if (_isExiting)
+        {
+            return;
+        }
+
         _isExiting = true;
         UiWatchdog.Stop();
         Log.Info(forUpdate ? "ThixDock exiting for an update" : "ThixDock exiting");
@@ -288,7 +303,6 @@ public partial class App : Application
         Step("database", AppLifecycle.Ended);
         _instance?.Dispose();
         Log.Info($"ThixDock ended after {watch.ElapsedMilliseconds} ms");
-        _desktop?.Shutdown(0);
     }
 
     /// <summary>

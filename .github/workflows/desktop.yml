@@ -218,7 +218,8 @@ jobs:
 
       # The same tests as on Windows, here on Linux.
       - name: Test
-        run: dotnet test tests/ThixDock.Tests/ThixDock.Tests.csproj -c Release --no-build --logger GitHubActions
+        timeout-minutes: 25
+        run: dotnet test tests/ThixDock.Tests/ThixDock.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           THIXDOCK_SCREENSHOTS: ${{ github.workspace }}/screenshots
 

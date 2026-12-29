@@ -209,7 +209,7 @@ public sealed class EngineFixTests : IDisposable
         Assert.Equal(0, blocked.Posted);
     }
 
-    [Fact]
+    [FactNotOnLinux("ThixDock has no engine of its own on Linux")]
     public void An_update_leaves_the_engine_running()
     {
         var calls = RecordPrograms(running: true);

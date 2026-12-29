@@ -31,7 +31,7 @@ public sealed class EngineToolsTests
 
     // ---- R9: a person's start and stop follow the policy ---------------------------------------------------------------
 
-    [Theory]
+    [TheoryNotOnLinux("ThixDock has no engine of its own on Linux")]
     [InlineData("DisableEngineSetup")]
     [InlineData("ReadOnlyEngines")]
     public async Task A_persons_start_stop_and_restart_are_refused_under_the_policy(string policy)
@@ -53,7 +53,7 @@ public sealed class EngineToolsTests
         Assert.Empty(calls);
     }
 
-    [Fact]
+    [FactNotOnLinux("ThixDock has no engine of its own on Linux")]
     public async Task Without_a_policy_a_person_starts_and_stops_the_engine()
     {
         using var data = new TestData();
@@ -93,7 +93,7 @@ public sealed class EngineToolsTests
         Assert.Contains(calls, call => call.Contains("--terminate"));
     }
 
-    [Fact]
+    [FactNotOnLinux("ThixDock has no engine of its own on Linux")]
     public void Ending_ThixDock_leaves_the_engine_running_when_the_setting_says_so()
     {
         using var data = new TestData();
@@ -107,7 +107,7 @@ public sealed class EngineToolsTests
         Assert.Empty(calls);
     }
 
-    [Fact]
+    [FactNotOnLinux("ThixDock has no engine of its own on Linux")]
     public async Task The_start_with_ThixDock_follows_the_device_setting_under_the_policy()
     {
         using var data = new TestData();

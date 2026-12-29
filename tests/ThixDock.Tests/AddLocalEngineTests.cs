@@ -223,7 +223,7 @@ public sealed class AddLocalEngineTests
         Assert.Single(LocalEngineService.List());
     }
 
-    [Fact]
+    [FactNotOnLinux("ThixDock has no engine of its own on Linux")]
     public void The_ThixDock_engine_is_not_added_a_second_time()
     {
         using var data = new TestData();

@@ -16,7 +16,7 @@
                 <TextBlock FontSize="{DynamicResource Mat.FontSize2xl}" FontWeight="SemiBold">
                   <Run Text="Thix" /><Run Text="Dock" Foreground="{DynamicResource Mat.AccentText}" />
                 </TextBlock>
-                <TextBlock Text="{mat:T Docker für Windows und macOS, Docker for Windows and macOS}" Theme="{StaticResource MatText.Muted}" />
+                <TextBlock Text="{mat:T 'Docker für Windows, macOS und Linux', 'Docker for Windows, macOS and Linux'}" Theme="{StaticResource MatText.Muted}" />
                 <SelectableTextBlock x:Name="VersionText" FontSize="{DynamicResource Mat.FontSizeSm}" />
               </StackPanel>
             </StackPanel>

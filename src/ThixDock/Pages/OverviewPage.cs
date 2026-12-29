@@ -108,7 +108,8 @@ public sealed class OverviewPage : UserControl, IEnginePage
         _setUpButton.Content = new IconLabel
         {
             Icon = "server",
-            Text = status.State == EngineState.Stopped ? T("Engine starten …", "Start the engine …") : status.State == EngineState.Unreachable ? "Engines …" : T("Engine einrichten …", "Set up an engine …"),
+            Text = status.State == EngineState.Stopped ? T("Engine starten …", "Start the engine …")
+                : status.State == EngineState.Unreachable || !ThixEngineService.IsSupported ? "Engines …" : T("Engine einrichten …", "Set up an engine …"),
         };
         try
         {

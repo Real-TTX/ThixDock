@@ -92,7 +92,7 @@ Fertige Builds liegen unter [Releases](https://github.com/Real-TTX/ThixDock/rele
 
 - **Windows:** `ThixDockSetup.exe` installiert ThixDock ohne Administratorrechte für dein Benutzerkonto nach `%LocalAppData%\Programs\ThixDock`. Die Exe ist zugleich ihr eigenes Setup: Starten installiert oder aktualisiert, „Installierte Apps“ deinstalliert.
 - **macOS:** `ThixDock-macOS-arm64.dmg` (Apple Silicon) oder `ThixDock-macOS-x64.dmg` (Intel) öffnen und ThixDock in „Programme“ ziehen. Beim ersten Start in „Programme“ gelten die Standardoptionen des Setups (kein Autostart, automatische Updates, ins Tray minimieren); wird ThixDock gelöscht, entfernt sich sein Anmeldeobjekt beim nächsten Anmelden selbst.
-- **Linux** (x64): `ThixDock-linux-x64.tar.gz` entpacken und `./install.sh` starten – ohne Root-Rechte; `./install.sh --remove` entfernt es wieder. Ohne eigene Engine: ThixDock nimmt den Docker-Dienst des Systems oder eine andere Engine.
+- **Linux** (x64): `ThixDock-linux-x64.tar.gz` entpacken und `./install.sh` starten – ohne Root-Rechte; `./install.sh --remove` entfernt es wieder. Ohne eigene Engine: ThixDock nimmt den Docker-Dienst des Systems, Docker ohne Root-Rechte, Docker Desktop, Podman oder eine Verbindung zu einem anderen Computer.
 
 Das Setup bietet einen Autostart bei der Anmeldung an (aus als Standard). ThixDock startet dann unsichtbar im Infobereich beziehungsweise in der Menüleiste und mit ihm die ThixDock-Engine.
 

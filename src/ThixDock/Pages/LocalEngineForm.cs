@@ -130,7 +130,10 @@ public sealed class LocalEngineForm : UserControl
         Candidates = LocalEngineService.Candidates();
         _found.Children.Clear();
         _addButtons.Clear();
-        _foundNote.Text = Candidates.Count == 0
+        _foundNote.Text = Candidates.Count == 0 && !ThixEngineService.IsSupported
+            ? T("ThixDock findet auf diesem Computer keine Docker-Engine. Installiere Docker oder Podman; läuft eine Engine unter einer anderen Adresse, trag sie unten ein.",
+                "ThixDock finds no Docker engine on this computer. Install Docker or Podman; if an engine runs at another address, enter it below.")
+            : Candidates.Count == 0
             ? T("ThixDock findet auf diesem Computer keine Docker-Engine (Docker Desktop, Podman, Colima, OrbStack, Rancher Desktop). Läuft eine unter einer "
                 + "anderen Adresse, trag sie unten ein – oder richte die ThixDock-Engine ein.",
                 "ThixDock finds no Docker engine on this computer (Docker Desktop, Podman, Colima, OrbStack, Rancher Desktop). If one runs at another "

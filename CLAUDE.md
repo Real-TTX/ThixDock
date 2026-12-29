@@ -98,7 +98,9 @@ ThixScribe.
 - **Linux** (x86-64): `scripts/package-linux.sh` builds `ThixDock-linux-x64.tar.gz` with its `install.sh` (no root,
   `~/.local/opt/ThixDock`; the app's own values in `scripts/linux-app.conf`), `scripts/smoke-linux.sh` installs and starts it on an empty
   desktop in the CI job `linux`. It uses the Docker of the system: no engine of its own (`ThixEngineService.IsSupported`), so no Engine
-  tab either. The three scripts and `LinuxApp.cs` are COPIES from MatLauncher (`tools/linux`; package, places and limits: its
+  tab either and no word about that engine (`EngineService.NoEngineMessage`: install Docker or connect to another computer). It finds Docker without root rights
+  (`$XDG_RUNTIME_DIR/docker.sock`), the service, Docker Desktop and Podman (`EngineService.SocketPlaces`); a socket this user may not use names the
+  command for the group `docker` instead of "out of reach". `THIXDOCK_LIVE_STATUS=<text>` checks the first real engine of a Linux. The three scripts and `LinuxApp.cs` are COPIES from MatLauncher (`tools/linux`; package, places and limits: its
   docs/LINUX.md): never edit them here, change them there and run `node tools/linux/copy.mjs ../ThixDock`.
 
 ## Map

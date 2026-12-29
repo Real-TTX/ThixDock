@@ -182,7 +182,7 @@ internal sealed class TrayIcon : IDisposable
         _menu.InstallUpdate = _updateAvailable ? () => _app.ShowMainWindow(window => window.ShowSettings(Pages.SettingsPage.UpdatesTab)) : null;
         _menu.ClearOwn();
 
-        _menu.AddOwn(target is null ? T("Engine einrichten …", "Set up an engine …") : $"Engine: {target.Name}", () => _app.ShowMainWindow(window => window.ShowEngines()));
+        _menu.AddOwn(target is not null ? $"Engine: {target.Name}" : ThixEngineService.IsSupported ? T("Engine einrichten …", "Set up an engine …") : "Engines …", () => _app.ShowMainWindow(window => window.ShowEngines()));
         if (ThixEngineService.IsInstalled && AccessPolicy.CanStartStopEngine)
         {
             if (ThixEngineService.State is ThixEngineState.Running or ThixEngineState.Starting)

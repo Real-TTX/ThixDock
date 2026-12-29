@@ -158,7 +158,9 @@ public static class EngineService
     /// </summary>
     internal static async Task<T> UseAsync<T>(Func<DockerClient, Task<T>> call, CancellationToken cancellationToken = default)
     {
-        var target = Current ?? throw new BusinessException(CoreLanguage.T("Es ist keine Docker-Engine eingerichtet. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine.", "No Docker engine is set up. Set up the ThixDock engine or connect to an engine."));
+        var target = Current ?? throw new BusinessException(ThixEngineService.IsSupported
+            ? CoreLanguage.T("Es ist keine Docker-Engine eingerichtet. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine.", "No Docker engine is set up. Set up the ThixDock engine or connect to an engine.")
+            : NoEngineMessage);
         if (IsStoppedThixEngine(target))
         {
             // asking it would start the WSL distribution again (and fail, without dockerd)
@@ -196,7 +198,7 @@ public static class EngineService
         {
             Log.Warning($"Engine {target.Key}: {exception.GetType().Name}: {exception.Message}");
             Kick();
-            throw new BusinessException(UnreachableMessage(target, client.TransportError));
+            throw new BusinessException(IsAccessDenied(exception) ? AccessDeniedMessage : UnreachableMessage(target, client.TransportError));
         }
     }
 
@@ -262,6 +264,11 @@ public static class EngineService
             }
             catch (Exception exception) when (IsUnreachable(exception) || exception is CryptographicException)
             {
+                if (IsAccessDenied(exception))
+                {
+                    throw new BusinessException(AccessDeniedMessage);
+                }
+
                 var reason = client.TransportError ?? exception.InnerException?.Message ?? exception.Message;
                 throw new BusinessException(F("Keine Antwort von {0}: {1}", "No answer from {0}: {1}", endpoint.Text, reason));
             }
@@ -346,7 +353,7 @@ public static class EngineService
                 target = Current;
                 if (target is null)
                 {
-                    SetStatus(new EngineStatus(null, EngineState.NotSetUp, T("Keine Docker-Engine gefunden. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine.", "No Docker engine found. Set up the ThixDock engine or connect to an engine.")));
+                    SetStatus(new EngineStatus(null, EngineState.NotSetUp, NoEngineMessage));
                     await Task.Delay(TimeSpan.FromSeconds(15), round.Token);
                     continue;
                 }
@@ -440,12 +447,36 @@ public static class EngineService
             JsonException => NoDockerMessage(target.Name),
             CryptographicException => CertificateMessage(target.Name, exception),
             BusinessException => exception.Message,
+            _ when IsAccessDenied(exception) => AccessDeniedMessage,
             _ => UnreachableMessage(target, transportError),
         };
         return new EngineStatus(target, EngineState.Unreachable, message);
     }
 
     private static string StoppedMessage => T("Die ThixDock-Engine ist gestoppt.", "The ThixDock engine is stopped.");
+
+    /// <summary>No engine at all: what to do. Linux has no ThixDock engine (<see cref="ThixEngineService.IsSupported"/>): there Docker comes from the system.</summary>
+    private static string NoEngineMessage => ThixEngineService.IsSupported
+        ? T("Keine Docker-Engine gefunden. Richte die ThixDock-Engine ein oder verbinde dich mit einer Engine.", "No Docker engine found. Set up the ThixDock engine or connect to an engine.")
+        : T("Keine Docker-Engine gefunden. Installiere Docker oder verbinde dich mit einem anderen Computer.", "No Docker engine found. Install Docker or connect to another computer.");
+
+    /// <summary>The socket is there, but this user may not use it: Docker on Linux belongs to root and the group "docker" after its installation.</summary>
+    private static bool IsAccessDenied(Exception exception)
+    {
+        for (Exception? inner = exception; inner is not null; inner = inner.InnerException)
+        {
+            if (inner is SocketException { SocketErrorCode: SocketError.AccessDenied })
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string AccessDeniedMessage => OperatingSystem.IsLinux()
+        ? T("Dein Benutzer darf Docker nicht benutzen. Gib im Terminal „sudo usermod -aG docker $USER“ ein und melde dich neu an.", "Your user may not use Docker. Enter “sudo usermod -aG docker $USER” in a terminal, then sign out and in again.")
+        : T("Dein Benutzer darf diese Engine nicht benutzen.", "Your user may not use this engine.");
 
     /// <summary>
     /// The ThixDock engine of Windows while it is stopped: every connection (wsl -d ThixDock … dial-stdio) would boot the distribution again,
@@ -639,16 +670,7 @@ public static class EngineService
         else
         {
             var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-            (string Path, string Name)[] sockets =
-            [
-                (Path.Combine(home, ".docker", "run", "docker.sock"), "Docker Desktop"),
-                (Path.Combine(home, ".orbstack", "run", "docker.sock"), "OrbStack"),
-                (Path.Combine(home, ".colima", "default", "docker.sock"), "Colima"),
-                (Path.Combine(home, ".rd", "docker.sock"), "Rancher Desktop"),
-                (Path.Combine(home, ".local", "share", "containers", "podman", "machine", "podman.sock"), "Podman"),
-                ("/var/run/docker.sock", T("Docker-Engine", "Docker Engine")),
-            ];
-            foreach (var (path, name) in sockets)
+            foreach (var (path, name) in SocketPlaces(home, Environment.GetEnvironmentVariable("XDG_RUNTIME_DIR"), OperatingSystem.IsLinux()))
             {
                 if (File.Exists(path) && path != ThixEngineService.Endpoint.Address && found.All(target => target.Endpoint.Address != path))
                 {
@@ -663,6 +685,38 @@ public static class EngineService
         }
 
         return found;
+    }
+
+    /// <summary>
+    /// macOS and Linux: where the engines put their socket; the first one there is shown until the person chooses another. Linux: Docker without root
+    /// rights and Podman listen in the runtime folder of the user (/run/user/1000), Docker Desktop has a folder of its own.
+    /// </summary>
+    internal static List<(string Path, string Name)> SocketPlaces(string home, string? runtimeFolder, bool isLinux)
+    {
+        List<(string Path, string Name)> places =
+        [
+            (Path.Combine(home, ".docker", "run", "docker.sock"), "Docker Desktop"),
+            (Path.Combine(home, ".orbstack", "run", "docker.sock"), "OrbStack"),
+            (Path.Combine(home, ".colima", "default", "docker.sock"), "Colima"),
+            (Path.Combine(home, ".rd", "docker.sock"), "Rancher Desktop"),
+            (Path.Combine(home, ".local", "share", "containers", "podman", "machine", "podman.sock"), "Podman"),
+        ];
+        if (isLinux && runtimeFolder is { Length: > 0 })
+        {
+            places.Add((Path.Combine(runtimeFolder, "docker.sock"), T("Docker ohne Root-Rechte", "Rootless Docker")));
+        }
+
+        places.Add(("/var/run/docker.sock", T("Docker-Engine", "Docker Engine")));
+        if (isLinux)
+        {
+            places.Add((Path.Combine(home, ".docker", "desktop", "docker.sock"), "Docker Desktop"));
+            if (runtimeFolder is { Length: > 0 })
+            {
+                places.Add((Path.Combine(runtimeFolder, "podman", "podman.sock"), "Podman"));
+            }
+        }
+
+        return places;
     }
 
     /// <summary>

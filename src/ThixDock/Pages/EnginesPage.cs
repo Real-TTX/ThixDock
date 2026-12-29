@@ -58,8 +58,10 @@ public sealed class EnginesPage : UserControl, IEnginePage
         ], "Engines")
         {
             KeyOf = row => ((EngineTarget)row).Key,
-            EmptyText = T("Keine Engine gefunden. Richte die ThixDock-Engine ein, füge eine Engine dieses Computers hinzu oder lege eine Verbindung zu einem anderen Computer an.",
-                "No engine found. Set up the ThixDock engine, add an engine of this computer or create a connection to another computer."),
+            EmptyText = ThixEngineService.IsSupported
+                ? T("Keine Engine gefunden. Richte die ThixDock-Engine ein, füge eine Engine dieses Computers hinzu oder lege eine Verbindung zu einem anderen Computer an.",
+                    "No engine found. Set up the ThixDock engine, add an engine of this computer or create a connection to another computer.")
+                : T("Keine Engine gefunden. Installiere Docker oder lege eine Verbindung zu einem anderen Computer an.", "No engine found. Install Docker or create a connection to another computer."),
         };
         _table.SelectionChanged += (_, _) => UpdateActions();
         _table.RowActivated += (_, row) =>
@@ -319,12 +321,17 @@ public sealed class EnginesPage : UserControl, IEnginePage
 
         var actions = new ActionBar { Children = { _useButton, _addLocalButton, _newButton, _editButton, _testButton, _deleteButton } };
         return PageLayout.List("Engines",
-            T("Die Docker-Engines, die ThixDock zeigen kann: die eigene ThixDock-Engine, die Engines dieses Computers (Docker Desktop und Co. findet ThixDock selbst; "
-              + "mit „Lokale Engine hinzufügen“ bleiben sie unter ihrem Namen in der Liste) und deine Verbindungen zu anderen Computern. "
-              + "Mit „Verwenden“ zeigen alle Seiten die gewählte Engine.",
-                "The Docker engines ThixDock can show: its own ThixDock engine, the engines of this computer (ThixDock finds Docker Desktop and the like itself; "
-                + "with “Add a local engine” they stay in the list under their name) and your connections to other computers. "
-                + "With “Use” every page shows the chosen engine."),
+            ThixEngineService.IsSupported
+                ? T("Die Docker-Engines, die ThixDock zeigen kann: die eigene ThixDock-Engine, die Engines dieses Computers (Docker Desktop und Co. findet ThixDock selbst; "
+                  + "mit „Lokale Engine hinzufügen“ bleiben sie unter ihrem Namen in der Liste) und deine Verbindungen zu anderen Computern. "
+                  + "Mit „Verwenden“ zeigen alle Seiten die gewählte Engine.",
+                    "The Docker engines ThixDock can show: its own ThixDock engine, the engines of this computer (ThixDock finds Docker Desktop and the like itself; "
+                    + "with “Add a local engine” they stay in the list under their name) and your connections to other computers. "
+                    + "With “Use” every page shows the chosen engine.")
+                : T("Die Docker-Engines, die ThixDock zeigen kann: die Engines dieses Computers (ThixDock findet sie selbst) und deine Verbindungen zu anderen Computern. "
+                  + "Mit „Verwenden“ zeigen alle Seiten die gewählte Engine.",
+                    "The Docker engines ThixDock can show: the engines of this computer (ThixDock finds them itself) and your connections to other computers. "
+                    + "With “Use” every page shows the chosen engine."),
             _toolbar, _message, _table, actions, _count, _card);
     }
 

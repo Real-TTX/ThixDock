@@ -17,7 +17,7 @@
           <!-- ===== General ===== -->
           <TabItem x:Name="GeneralTabItem" Header="{mat:T 'Allgemein', 'General'}">
             <StackPanel>
-              <mat:MatSettingRow Title="{mat:T 'Bei der Anmeldung starten', 'Start at sign-in'}" Description="{mat:T 'ThixDock startet unsichtbar im Infobereich / in der Menüleiste – und mit ihm die ThixDock-Engine, wenn du das unter Engine so eingestellt hast.', 'ThixDock starts hidden in the notification area / menu bar – and with it the ThixDock engine, if you set that under Engine.'}">
+              <mat:MatSettingRow x:Name="AutostartRow" Title="{mat:T 'Bei der Anmeldung starten', 'Start at sign-in'}" Description="{mat:T 'ThixDock startet unsichtbar im Infobereich / in der Menüleiste – und mit ihm die ThixDock-Engine, wenn du das unter Engine so eingestellt hast.', 'ThixDock starts hidden in the notification area / menu bar – and with it the ThixDock engine, if you set that under Engine.'}">
                 <ToggleSwitch x:Name="AutostartSwitch" OnContent="" OffContent="" AutomationProperties.Name="{mat:T 'Bei der Anmeldung starten', 'Start at sign-in'}" />
               </mat:MatSettingRow>
               <!-- "Anwendung ins Tray minimieren" (TrayBehavior: its description says what it does on this system) -->

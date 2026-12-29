@@ -42,6 +42,13 @@ public partial class SettingsPage : UserControl
         InitializeComponent();
         LogTailChoice.ItemsSource = AppSettings.LogTailChoices.Select(lines => lines == 0 ? T("Alle", "All") : F("{0:N0} Zeilen", "{0:N0} lines", lines)).ToList();
         StopTimeoutChoice.ItemsSource = AppSettings.StopTimeoutChoices.Select(seconds => F("{0} Sekunden", "{0} seconds", seconds)).ToList();
+        if (OperatingSystem.IsLinux())
+        {
+            // no engine of its own there (ThixEngineService.IsSupported): ThixDock uses the Docker of the system
+            EngineTabItem.IsVisible = false;
+            AutostartRow.Description = T("ThixDock startet unsichtbar im Infobereich.", "ThixDock starts hidden in the notification area.");
+        }
+
         PipeRow.IsVisible = OperatingSystem.IsWindows();
         PipeRow.Description = T(@"Windows: die Engine antwortet unter \\.\pipe\docker_engine – „docker ps“ im Terminal erreicht sie, solange Docker Desktop nicht läuft.",
             @"Windows: the engine answers at \\.\pipe\docker_engine – “docker ps” in a terminal reaches it while Docker Desktop is not running.");

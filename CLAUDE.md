@@ -4,7 +4,7 @@ Guidance for working in this repository. Keep it in sync with the code: update i
 
 ## What ThixDock is
 
-A **Docker manager for Windows and macOS** – an alternative to Docker Desktop (desktop app with a window and a tray / menu bar icon): the
+A **Docker manager for Windows, macOS and Linux** – an alternative to Docker Desktop (desktop app with a window and a tray / menu bar icon): the
 **containers** (grouped by compose stack, with CPU and memory; start, stop, restart, pause, kill, delete – also with their anonymous volumes –, logs
 live with ANSI colours, stats of the last minute, a **terminal** in the container, its **files** – browse, download, upload, read, delete, docker diff
 marks –, inspect), **images** (pull with progress, tag, push, delete, search Docker Hub, build from a folder with build arguments, target stage,
@@ -95,6 +95,11 @@ ThixScribe.
 - `THIXDOCK_DATA_DIR=<folder>` runs an own instance with its own data.
 - `scripts/package-macos.sh` builds `ThixDock.app` (Dock icon, ad-hoc signature), the update zip and the dmg. Whether the app shows in the
   Dock is not in Info.plist: "Anwendung ins Tray minimieren" decides at run time (`TrayBehavior`).
+- **Linux** (x86-64): `scripts/package-linux.sh` builds `ThixDock-linux-x64.tar.gz` with its `install.sh` (no root,
+  `~/.local/opt/ThixDock`; the app's own values in `scripts/linux-app.conf`), `scripts/smoke-linux.sh` installs and starts it on an empty
+  desktop in the CI job `linux`. It uses the Docker of the system: no engine of its own (`ThixEngineService.IsSupported`), so no Engine
+  tab either. The three scripts and `LinuxApp.cs` are COPIES from MatLauncher (`tools/linux`; package, places and limits: its
+  docs/LINUX.md): never edit them here, change them there and run `node tools/linux/copy.mjs ../ThixDock`.
 
 ## Map
 
@@ -233,7 +238,7 @@ tests/ThixDock.Tests  CoreTests, SyncTests, UiTests, PlatformTests; FakeCloud = 
   names, no "generated with" lines.**
 - `.github/workflows/desktop.yml` (every branch – others build local packages as artifacts only): Windows (test, publish win-x64 single file =
   `ThixDockSetup.exe`, self test), macOS on the Intel runner `macos-15-intel` (test, publish osx-arm64 + osx-x64, `package-macos.sh` → dmg/zip),
-  publish on main/dev (manifest `thixdock-update.json` with `installer`, rolling releases `release-channel` / `nightly-channel`: build-named
+  Linux (test, publish linux-x64, `package-linux.sh` → tar.gz, `smoke-linux.sh`), publish on main/dev (manifest `thixdock-update.json` with `installer`, rolling releases `release-channel` / `nightly-channel`: build-named
   copies first – the dmg too, because the store on thixapps.de links the manifest's zip as .dmg –, then the fixed names, the manifest last; versioned release `v<version>` on main). `scripts/update-channel.sh` does the channel: an older run never publishes over a
   newer channel, and the clean-up never deletes what the manifest in the release names.
 - **Never test against the Docker Desktop of the owner's machine** (many sessions share it; parallel test runs crashed it): DemoEngine and fakes. GitHub Actions must be enabled for the repository

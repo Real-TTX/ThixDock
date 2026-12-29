@@ -235,8 +235,16 @@ public sealed class ReviewFixesCoreTests : IDisposable
         using var process = Process.Start(startInfo)!;
         var output = process.StandardOutput.ReadToEndAsync();
         var errors = process.StandardError.ReadToEndAsync();
-        process.StandardInput.Write(input + "\n");
-        process.StandardInput.Close();
+        try
+        {
+            process.StandardInput.Write(input + "\n");
+            process.StandardInput.Close();
+        }
+        catch (IOException)
+        {
+            // the script had its answer without reading the input, and was gone already
+        }
+
         Assert.True(process.WaitForExit(30_000), "the channel script did not end");
         Assert.True(process.ExitCode == 0, $"the channel script failed ({process.ExitCode}): {errors.Result}");
         return output.Result.Replace("\r\n", "\n").Trim();

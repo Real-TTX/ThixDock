@@ -457,7 +457,7 @@ public sealed class ContainerDetailView : UserControl
         else if (hostPath is not null)
         {
             var folder = new Button { Content = new IconLabel { Icon = "folder-open", Text = hostPath }, Padding = new Thickness(0) }.Themed("MatButton.Link");
-            ToolTip.SetTip(folder, OperatingSystem.IsMacOS() ? T("Im Finder zeigen", "Show in Finder") : T("Im Explorer öffnen", "Open in Explorer"));
+            ToolTip.SetTip(folder, OperatingSystem.IsMacOS() ? T("Im Finder zeigen", "Show in Finder") : OperatingSystem.IsLinux() ? T("Im Dateimanager zeigen", "Show in the file manager") : T("Im Explorer öffnen", "Open in Explorer"));
             AutomationProperties.SetName(folder, F("Ordner {0} öffnen", "Open folder {0}", hostPath));
             folder.Click += async (_, _) =>
             {

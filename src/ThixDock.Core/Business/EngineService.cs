@@ -280,13 +280,13 @@ public static class EngineService
     /// <summary>Tests, the self test and the pictures: only the demo engine (fresh) and the saved connections; null back to normal.</summary>
     internal static void UseDemo(bool demoOnly)
     {
-        Stop();
-        _demoOnly = demoOnly;
         if (demoOnly)
         {
-            DemoEngine.Restart();
+            DemoEngine.Restart(); // before Stop drops the client: work of the test before that still asks would connect to the old one again
         }
 
+        Stop();
+        _demoOnly = demoOnly;
         _status = new EngineStatus(null, EngineState.Unknown, T("Suche Engine …", "Looking for an engine …"));
     }
 

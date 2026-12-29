@@ -48,6 +48,35 @@ public sealed class EngineFixTests : IDisposable
         await WaitFor(() => EngineService.Status is { State: EngineState.Running, Target.Key: EngineService.DemoKey });
     }
 
+    /// <summary>Work of an earlier test that still asks the engine must not connect the next test to the world of the last one: its counters and switches would stand still.</summary>
+    [Fact]
+    public async Task A_fresh_demo_engine_is_the_one_that_answers_even_while_old_work_still_asks()
+    {
+        using var stop = new CancellationTokenSource();
+        var late = Task.Run(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                EngineService.ClientFor(EngineService.DemoTarget);
+            }
+        });
+        try
+        {
+            for (var round = 0; round < 200; round++)
+            {
+                EngineService.UseDemo(demoOnly: true);
+                DemoEngine.Shared.IsDown = true;
+                await Assert.ThrowsAsync<BusinessException>(() => EngineService.UseAsync(client => client.GetInfoAsync(CancellationToken.None)));
+                DemoEngine.Shared.IsDown = false; // the old one would answer
+            }
+        }
+        finally
+        {
+            stop.Cancel();
+            await late;
+        }
+    }
+
     [Fact]
     public async Task Certificate_files_that_cannot_be_read_become_a_German_message()
     {

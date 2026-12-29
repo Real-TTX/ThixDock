@@ -109,9 +109,10 @@ public static class UpdateService
             return new UpdateCheckResult(true, DownloadText(manifest), manifest, CanInstall: false);
         }
 
-        return new UpdateCheckResult(true, FailedBefore(manifest)
+        var hasFailed = FailedBefore(manifest);
+        return new UpdateCheckResult(true, hasFailed
             ? F("Version {0} ließ sich nicht installieren. Neuer Versuch oder Download von GitHub.", "Version {0} couldn’t be installed. Try again or download it from GitHub.", manifest.Version)
-            : F("Version {0} ist verfügbar.", "Version {0} is available.", manifest.Version), manifest);
+            : F("Version {0} ist verfügbar.", "Version {0} is available.", manifest.Version), manifest, HasFailed: hasFailed);
     }
 
     /// <summary>ThixDock.app lies where this person may not write: they replace it by hand.</summary>

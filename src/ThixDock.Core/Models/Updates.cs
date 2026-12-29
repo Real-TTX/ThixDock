@@ -27,5 +27,6 @@ public sealed record UpdateManifest(
     [property: JsonPropertyName("publishedAt")] DateTimeOffset PublishedAt,
     [property: JsonPropertyName("packages")] Dictionary<string, UpdatePackage>? Packages = null);
 
-/// <summary>What a check found. <paramref name="CanInstall"/>: ThixDock can install the update itself; false: the person downloads it from the release page.</summary>
-public sealed record UpdateCheckResult(bool IsUpdateAvailable, string Message, UpdateManifest? Manifest = null, bool CanInstall = true);
+/// <summary>What a check found. <paramref name="CanInstall"/>: ThixDock can install the update itself; false: the person downloads it from the release page.
+/// <paramref name="HasFailed"/>: it was tried before, and the build that runs is still the older one.</summary>
+public sealed record UpdateCheckResult(bool IsUpdateAvailable, string Message, UpdateManifest? Manifest = null, bool CanInstall = true, bool HasFailed = false);

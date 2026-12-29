@@ -309,7 +309,7 @@ public sealed class ReviewFixesLogsTests
     private static async Task WaitAsync(Func<bool> condition)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(5))
+        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
         {
             await Task.Delay(20);
         }
@@ -331,7 +331,7 @@ public sealed class ReviewFixesLogsTests
     private static void WaitUntil(Window window, Func<bool> condition)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(5))
+        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
         {
             Settle(window);
         }

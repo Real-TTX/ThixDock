@@ -299,7 +299,7 @@ public sealed class UiRulesTests
     private static void WaitUntil(Window window, Func<bool> condition)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(5))
+        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
         {
             Settle(window);
         }

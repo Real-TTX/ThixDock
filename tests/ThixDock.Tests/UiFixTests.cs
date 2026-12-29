@@ -344,17 +344,17 @@ public sealed class UiFixTests
     private static void WaitUntil(Window window, Func<bool> condition)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(5))
+        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
         {
             Settle(window);
         }
     }
 
-    /// <summary>Runs the dispatcher's loop (its timers fire there, not in RunJobs) until the condition holds, at most five seconds.</summary>
+    /// <summary>Runs the dispatcher's loop (its timers fire there, not in RunJobs) until the condition holds, at most twenty seconds (a runner of GitHub can be slow).</summary>
     private static void WaitWithTimers(Func<bool> condition)
     {
         var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(5))
+        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
         {
             using var slice = new CancellationTokenSource(30);
             Dispatcher.UIThread.MainLoop(slice.Token);

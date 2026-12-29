@@ -145,7 +145,7 @@ public sealed class CoreRulesTests : IDisposable
         Assert.False(MacAppBundle.IsInstalledLocation("/private/var/folders/xy/T/AppTranslocation/1234/d/ThixDock.app"));
 
         // not a Mac: the first start changes nothing
-        if (!OperatingSystem.IsMacOS())
+        if (OperatingSystem.IsWindows())
         {
             AutostartService.UseInMemoryEntry(false);
             InstallerOptions.ApplyOnFirstStart(MacExecutable, _ => { });

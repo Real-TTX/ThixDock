@@ -32,7 +32,7 @@ public static class AutostartService
         _launchAgentFolderForTests ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Library", "LaunchAgents"),
         LaunchAgentLabel + ".plist");
 
-    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS();
+    public static bool IsSupported => OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() || OperatingSystem.IsLinux();
 
     public static bool IsEnabled()
     {
@@ -45,6 +45,11 @@ public static class AutostartService
         {
             using var key = Registry.CurrentUser.OpenSubKey(RunKeyPath);
             return key?.GetValue(ValueName) is string command && command.Length > 0;
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            return File.Exists(LinuxApp.AutostartFile(ValueName));
         }
 
         return OperatingSystem.IsMacOS() && File.Exists(LaunchAgentFile);
@@ -104,6 +109,10 @@ public static class AutostartService
         {
             WriteRunValue(executablePath);
         }
+        else if (OperatingSystem.IsLinux())
+        {
+            LinuxApp.WriteAutostart(ValueName, executablePath, StartupArgument);
+        }
         else if (OperatingSystem.IsMacOS())
         {
             Directory.CreateDirectory(Path.GetDirectoryName(LaunchAgentFile)!);
@@ -120,6 +129,10 @@ public static class AutostartService
         else if (OperatingSystem.IsWindows())
         {
             RemoveRunValue();
+        }
+        else if (OperatingSystem.IsLinux())
+        {
+            LinuxApp.RemoveAutostart(ValueName);
         }
         else if (File.Exists(LaunchAgentFile))
         {

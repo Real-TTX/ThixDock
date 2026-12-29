@@ -51,7 +51,8 @@ public static class UpdateService
 
     /// <summary>A Mac app only updates itself as an app bundle (not when started with "dotnet run").</summary>
     public static bool CanUpdate => !AppInfo.IsLocalBuild && !AccessPolicy.AreUpdatesDisabled && !LauncherLink.IsManaged &&
-                                    (OperatingSystem.IsWindows() || (OperatingSystem.IsMacOS() && MacAppBundle.Current is not null));
+                                    (OperatingSystem.IsWindows() || (OperatingSystem.IsMacOS() && MacAppBundle.Current is not null) ||
+                                     (OperatingSystem.IsLinux() && LinuxApp.Current is not null));
 
     /// <summary>
     /// Whether the full auto update is in effect: it rides on the automatic checks, so while "Automatisch nach Updates suchen" is off nothing
@@ -175,6 +176,18 @@ public static class UpdateService
         if (showWindowAfter)
         {
             ShowWindowAfterUpdate();
+        }
+
+        if (OperatingSystem.IsLinux())
+        {
+            await Task.Run(() =>
+            {
+                if (OperatingSystem.IsLinux())
+                {
+                    LinuxApp.StartReplacement(packagePath, AppPaths.UpdateDirectory, Path.Combine(AppPaths.LogDirectory, "update.log"), "--tray");
+                }
+            }, cancellationToken);
+            return;
         }
 
         if (OperatingSystem.IsMacOS())

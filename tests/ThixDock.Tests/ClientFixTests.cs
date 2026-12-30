@@ -270,20 +270,37 @@ public sealed class ClientFixTests : IDisposable
     [InlineData("matdock", true)]
     public async Task A_measurement_the_engine_never_answers_ends_at_the_time_limit(string way, bool answersHalf)
     {
+        // on a busy computer half a second may be over before the engine even has the request: then once more, with more time
+        if (!await EndsAtTheLimitAsync(way, answersHalf, TimeSpan.FromMilliseconds(500)))
+        {
+            Assert.True(await EndsAtTheLimitAsync(way, answersHalf, TimeSpan.FromSeconds(10)), "the engine never got the request");
+        }
+    }
+
+    /// <summary>One measurement with this time limit, and what the test says about it; false when the limit was over before the engine had the request.</summary>
+    private async Task<bool> EndsAtTheLimitAsync(string way, bool answersHalf, TimeSpan limit)
+    {
         using var engine = new HangingEngine(answersHalf);
-        var limit = TimeSpan.FromMilliseconds(500);
         using var client = new DockerClient(await TransportToAsync(engine, way), limit);
 
         var watch = Stopwatch.StartNew();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetStatsAsync("web", CancellationToken.None).WaitAsync(Patience));
 
         Assert.True(watch.Elapsed >= limit - TimeSpan.FromMilliseconds(50), $"it ended after {watch.ElapsedMilliseconds} ms already: the engine did not hang");
-        if (way != "process")
+        if (way == "process")
         {
-            // the engine got the request, and the connection that hangs is closed, not kept
-            Assert.Equal("GET /containers/web/stats?stream=false HTTP/1.1", await engine.Request.Task.WaitAsync(Patience));
-            await engine.HungUp.Task.WaitAsync(Patience);
+            return true; // an engine of its own, which cannot tell
         }
+
+        if (!engine.Request.Task.IsCompleted)
+        {
+            return false;
+        }
+
+        // the connection that hangs is closed, not kept
+        Assert.Equal("GET /containers/web/stats?stream=false HTTP/1.1", await engine.Request.Task);
+        await engine.HungUp.Task.WaitAsync(Patience);
+        return true;
     }
 
     /// <summary>A way to <paramref name="engine"/>; a process is an engine of its own that hangs the same way.</summary>

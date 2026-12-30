@@ -21,7 +21,7 @@ public static class RegistryService
     public static RegistryAccount? Get(Guid id) => DockStore.Find<RegistryAccount>(id);
 
     /// <summary>Whether this device knows the password of an account (for the server the account names now).</summary>
-    public static bool HasPassword(Guid id) => Get(id) is { } account && PasswordFor(id, account.Server) is not null;
+    public static bool HasPassword(Guid id) => Get(id) is { } account && (IsPasswordLocked(id) || PasswordFor(id, account.Server) is not null);
 
     internal static string SecretKey(Guid id) => $"registry:{id:N}";
 
@@ -46,7 +46,7 @@ public static class RegistryService
     public static RegistryAccount Update(Guid id, RegistryInput input)
     {
         var existing = Get(id) ?? throw new BusinessException(T("Dieses Konto gibt es nicht mehr.", "This account no longer exists."));
-        var (server, userName) = Validate(input, id, passwordRequired: PasswordFor(id, input.Server) is null);
+        var (server, userName) = Validate(input, id, passwordRequired: !IsPasswordLocked(id) && PasswordFor(id, input.Server) is null);
         var account = existing with { Server = server, UserName = userName, Description = input.Description.Trim(), UpdateDate = AppClock.Stamp() };
         if (input.Password.Length > 0)
         {
@@ -75,7 +75,7 @@ public static class RegistryService
     /// <summary>docker login through the chosen engine: whether the registry takes the account (an empty password: the stored one, if it was given for this server).</summary>
     public static async Task<string> TestAsync(RegistryInput input, Guid? id = null, CancellationToken cancellationToken = default)
     {
-        var stored = id is { } known ? PasswordFor(known, input.Server) : null;
+        var stored = id is { } known ? await Task.Run(() => PasswordFor(known, input.Server), cancellationToken) : null;
         var (server, userName) = Validate(input, id, passwordRequired: stored is null, checkDuplicate: false);
         var password = input.Password.Length > 0 ? input.Password : stored ?? "";
         var status = await EngineService.UseAsync(client => client.CheckAuthAsync(AuthServer(server), userName, password, cancellationToken), cancellationToken);
@@ -108,6 +108,9 @@ public static class RegistryService
         var json = new JsonObject { ["username"] = account.UserName, ["password"] = password, ["serveraddress"] = AuthServer(registry) }.ToJsonString();
         return Convert.ToBase64String(Encoding.UTF8.GetBytes(json)).Replace('+', '-').Replace('/', '_');
     }
+
+    /// <summary>Linux: a password is here, but its keyring is closed; a list asks nobody for the password of it.</summary>
+    private static bool IsPasswordLocked(Guid id) => SecretService.Has(SecretKey(id)) && TokenStore.IsLocked(SecretKey(id));
 
     /// <summary>Keeps a password on this device together with the server it is for.</summary>
     private static void SavePassword(Guid id, string server, string password) =>

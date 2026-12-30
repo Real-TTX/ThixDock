@@ -123,7 +123,7 @@ public static class MatDockService
     {
         AccessPolicy.EnsureRemoteEnginesAllowed();
         var url = CheckAddress(address);
-        var key = KeyOf(url) ?? throw new BusinessException(SignInFirst, SignInField);
+        var key = await Task.Run(() => KeyOf(url), cancellationToken) ?? throw new BusinessException(SignInFirst, SignInField);
         using var client = MatDockClient.Create(url, key);
         try
         {
@@ -164,14 +164,24 @@ public static class MatDockService
     /// </summary>
     internal static void ForgetIfUnused(string address)
     {
-        if (Normalize(address) is not { } url || DockStore.Load<EngineConnection>().Any(connection => connection.Kind == ConnectionKind.MatDock && Normalize(connection.Host) == url)
-            || KeyOf(url) is not { } key)
+        if (Normalize(address) is not { } url || DockStore.Load<EngineConnection>().Any(connection => connection.Kind == ConnectionKind.MatDock && Normalize(connection.Host) == url))
         {
             return;
         }
 
+        // Linux: a closed keyring asks for its password first, and the window goes on meanwhile
+        LastRevoke = TokenStore.IsLocked(SecretKey(url)) ? Task.Run(() => ForgetAsync(url)) : ForgetAsync(url);
+    }
+
+    private static Task ForgetAsync(string url)
+    {
+        if (KeyOf(url) is not { } key)
+        {
+            return Task.CompletedTask;
+        }
+
         SecretService.Forget(SecretKey(url));
-        LastRevoke = Task.Run(async () =>
+        return Task.Run(async () =>
         {
             try
             {

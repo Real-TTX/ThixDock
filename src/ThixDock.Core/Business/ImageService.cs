@@ -22,7 +22,7 @@ public static partial class ImageService
     {
         AccessGuard.EnsureWritable();
         reference = CheckReference(reference, "Reference");
-        var auth = RegistryService.AuthFor(reference);
+        var auth = await Task.Run(() => RegistryService.AuthFor(reference), cancellationToken);
         await EngineService.UseAsync(client => client.PullImageAsync(reference, auth, progress, cancellationToken), cancellationToken);
     }
 
@@ -31,7 +31,7 @@ public static partial class ImageService
     {
         AccessGuard.EnsureWritable();
         reference = CheckReference(reference, "Reference");
-        var auth = RegistryService.AuthFor(reference)
+        var auth = await Task.Run(() => RegistryService.AuthFor(reference), cancellationToken)
                    ?? throw new BusinessException(F("Für {0} ist kein Registry-Konto eingerichtet (Registries › Neues Konto).", "No registry account is set up for {0} (Registries › New account).", RegistryService.RegistryOf(reference)), "Reference");
         await EngineService.UseAsync(client => client.PushImageAsync(reference, auth, progress, cancellationToken), cancellationToken);
     }

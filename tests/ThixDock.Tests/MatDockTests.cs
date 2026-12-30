@@ -7,7 +7,6 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MatDesktop;
 using ThixDock.Controls;
@@ -16,6 +15,7 @@ using ThixDock.Core.Infrastructure;
 using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
 using ThixDock.Pages;
+using static ThixDock.Tests.UiLoop;
 
 namespace ThixDock.Tests;
 
@@ -414,7 +414,7 @@ public sealed class MatDockTests
     }
 
     /// <summary>Two WebSockets that talk to each other over a loopback socket (no HTTP upgrade: the tunnel starts after it).</summary>
-    private static async Task<(WebSocket Client, WebSocket Server)> WebSocketPairAsync()
+    internal static async Task<(WebSocket Client, WebSocket Server)> WebSocketPairAsync()
     {
         var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -447,28 +447,6 @@ public sealed class MatDockTests
         window.Height = height;
         Settle(window);
         return window;
-    }
-
-    private static void WaitUntil(Window window, Func<bool> condition)
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
-        {
-            Settle(window);
-        }
-    }
-
-    private static void Settle(Window window)
-    {
-        for (var round = 0; round < 8; round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     private static void Save(Window window, string name)

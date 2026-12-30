@@ -1,13 +1,12 @@
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Threading;
 using MatDesktop;
 using ThixDock.Controls;
 using ThixDock.Core.Business;
 using ThixDock.Core.Models;
 using ThixDock.Pages;
+using static ThixDock.Tests.UiLoop;
 
 namespace ThixDock.Tests;
 
@@ -181,7 +180,7 @@ public sealed class UiFixTests
 
         // the engine answers after the tray was built (start-up): the tray lists its running containers
         Connect();
-        WaitWithTimers(() => OwnItems(tray).Contains("shop-web-1"));
+        WaitUntil(window, () => OwnItems(tray).Contains("shop-web-1"));
         Assert.Contains("shop-web-1", OwnItems(tray));
 
         // a burst of events: one list, the newest
@@ -192,7 +191,7 @@ public sealed class UiFixTests
             EngineEvents.Raise(Event(index % 2 == 0 ? "die" : "start", web));
         }
 
-        WaitWithTimers(() => !OwnItems(tray).Contains("shop-web-1"));
+        WaitUntil(window, () => !OwnItems(tray).Contains("shop-web-1"));
         Assert.DoesNotContain("shop-web-1", OwnItems(tray));
         window.Close();
     }
@@ -338,39 +337,5 @@ public sealed class UiFixTests
         window.Height = height;
         Settle(window);
         return window;
-    }
-
-    /// <summary>Runs the dispatcher until the condition holds (background work), at most five seconds.</summary>
-    private static void WaitUntil(Window window, Func<bool> condition)
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
-        {
-            Settle(window);
-        }
-    }
-
-    /// <summary>Runs the dispatcher's loop (its timers fire there, not in RunJobs) until the condition holds, at most twenty seconds (a runner of GitHub can be slow).</summary>
-    private static void WaitWithTimers(Func<bool> condition)
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
-        {
-            using var slice = new CancellationTokenSource(30);
-            Dispatcher.UIThread.MainLoop(slice.Token);
-        }
-    }
-
-    private static void Settle(Window window, bool waitLonger = false)
-    {
-        for (var round = 0; round < (waitLonger ? 30 : 8); round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(waitLonger ? 30 : 15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 }

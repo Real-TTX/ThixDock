@@ -11,12 +11,14 @@ namespace ThixDock.Tests;
 /// <summary>
 /// Every test gets its own data folder, a fresh demo engine (no real Docker engine), a token store in memory and no machine policies. Nothing
 /// a test does touches the real engines, settings, Keychain, registry or WSL, no file is opened, shown or moved to the trash by the
-/// system and no address or folder opens (<see cref="FileSystemActions.ForTests"/>: Ui.OpenExternal goes there too).
+/// system and no address or folder opens (<see cref="FileSystemActions.ForTests"/>: Ui.OpenExternal goes there too). A test begins when the app of the UI test
+/// before is gone, and closes its own windows at its end (<see cref="UiTestApp"/>).
 /// </summary>
 internal sealed class TestData : IDisposable
 {
     public TestData()
     {
+        UiTestApp.BeginTest();
         Folder = Path.Combine(Path.GetTempPath(), "thixdock-tests", Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(Folder);
         DockStore.Close();
@@ -54,6 +56,18 @@ internal sealed class TestData : IDisposable
     public List<(string Action, string Path)> Actions { get; } = [];
 
     public void Dispose()
+    {
+        try
+        {
+            UiTestApp.CloseWindows();
+        }
+        finally
+        {
+            Restore();
+        }
+    }
+
+    private void Restore()
     {
         SyncService.Stop();
         EngineService.UseDemo(demoOnly: false);

@@ -65,6 +65,11 @@ ThixScribe.
   `THIXDOCK_SCREENSHOTS=<folder>` keeps the screenshots. Tests never touch a real engine, WSL,
   the Keychain, the registry or LaunchAgents (`TestData`; the engines found on this computer and the installed ones are given:
   `EngineService.DetectForTests`, `LocalEngineService.InstalledForTests`).
+- **UI tests** (`[AvaloniaFact]`) run on the UI thread, so the app goes on only when the test lets it: through `Settle` and `WaitUntil` of `UiLoop`
+  (`using static ThixDock.Tests.UiLoop;`), never through a pump of their own. `Dispatcher.RunJobs` looks at the timers only after a job it ran: in a window at
+  rest no `DispatcherTimer` fired, and the rounds of CPU and memory stood still in the test (never in the app). `TestData` begins and ends every test:
+  it waits until the app of the UI test before is gone, and closes the windows a test left (`UiTestApp`; `UiTestAppTests` holds both). An error of
+  late work may not break the take-down of a test's app: every UI test after it would fail with "fonts:SystemFonts" or wait forever.
 - `THIXDOCK_DEMO=1` lists the demo engine in a development run (pictures, trying the UI without Docker).
 - **Snapshots:** `dotnet run --project src/ThixDock -- --snapshot docs/images [--language en]` draws every window headless (light, dark, 1x, natural size) against
   the demo engine with `SampleData` (connections, registries, templates, the stack "blog") and pinned clock 30.11.2026 14:32, version 1.0.0,

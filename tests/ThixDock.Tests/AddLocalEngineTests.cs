@@ -2,13 +2,13 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MatDesktop;
 using ThixDock.Controls;
 using ThixDock.Core.Business;
 using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
+using static ThixDock.Tests.UiLoop;
 
 namespace ThixDock.Tests;
 
@@ -431,19 +431,6 @@ public sealed class AddLocalEngineTests
         window.Height = height;
         Settle(window);
         return window;
-    }
-
-    private static void Settle(Window window)
-    {
-        for (var round = 0; round < 8; round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     private static void Save(Window window, string name)

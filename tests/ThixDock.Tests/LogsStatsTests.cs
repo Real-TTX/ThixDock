@@ -2,7 +2,6 @@ using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using ThixDock.Controls;
 using ThixDock.Core.Business;
@@ -11,6 +10,7 @@ using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
 using ThixDock.Core.Terminal;
 using ThixDock.Pages;
+using static ThixDock.Tests.UiLoop;
 
 namespace ThixDock.Tests;
 
@@ -399,6 +399,27 @@ public sealed class LogsStatsTests
     }
 
     [AvaloniaFact]
+    public void The_rounds_go_on_in_a_window_where_nothing_else_happens()
+    {
+        using var data = new TestData();
+        Connect();
+        var window = Open();
+        window.ShowContainers();
+        var page = window.ContainersPage;
+        page.StatsInterval = TimeSpan.FromSeconds(1); // the window has long come to rest when the next round is due
+        WaitUntil(window, () => page.Stats.Count == 7);
+        Assert.Equal(7, page.Stats.Count);
+        for (var round = 2; round <= 3; round++)
+        {
+            var requests = DemoEngine.Shared.StatsRequests;
+            WaitUntil(window, () => DemoEngine.Shared.StatsRequests >= requests + 7);
+            Assert.True(DemoEngine.Shared.StatsRequests >= requests + 7, $"round {round} never began");
+        }
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void A_slow_engine_gets_one_round_at_a_time_and_never_more_than_four_measurements()
     {
         using var data = new TestData();
@@ -479,28 +500,6 @@ public sealed class LogsStatsTests
         window.Height = height;
         Settle(window);
         return window;
-    }
-
-    private static void WaitUntil(Window window, Func<bool> condition)
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
-        {
-            Settle(window);
-        }
-    }
-
-    private static void Settle(Window window, bool waitLonger = false)
-    {
-        for (var round = 0; round < (waitLonger ? 30 : 8); round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(waitLonger ? 30 : 15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     private static void Save(Window window, string name)

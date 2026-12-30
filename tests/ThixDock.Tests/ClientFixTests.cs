@@ -14,7 +14,7 @@ namespace ThixDock.Tests;
 
 /// <summary>
 /// The Docker client's plumbing without a real engine: the pipe bridge and its half-close, the process connections (with harmless programs of the
-/// system: sort, ping/sleep, a script – never wsl, colima or ssh), TLS checks, DOCKER_HOST, pull progress and old engines.
+/// system: sort, ping/sleep, a script – never wsl, colima or ssh), TLS checks, an engine that hangs, DOCKER_HOST, pull progress and old engines.
 /// </summary>
 public sealed class ClientFixTests : IDisposable
 {
@@ -248,6 +248,122 @@ public sealed class ClientFixTests : IDisposable
         Assert.False(system.ValidateServer(this, server, null, untrusted));
     }
 
+    // ---- An engine that hangs ------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// The list measures its containers in rounds, the next one begins when the last is over: a measurement the engine never answers (or stops
+    /// answering halfway) ends at the time limit of a call, on every way to an engine, and gives its connection back. Without that one container
+    /// that hangs would keep the numbers of all the others from ever changing again.
+    /// </summary>
+    [Theory]
+    [InlineData("tcp", false)]
+    [InlineData("tcp", true)]
+    [InlineData("tls", false)]
+    [InlineData("tls", true)]
+    [InlineData("pipe", false)]
+    [InlineData("pipe", true)]
+    [InlineData("socket", false)]
+    [InlineData("socket", true)]
+    [InlineData("process", false)]
+    [InlineData("process", true)]
+    [InlineData("matdock", false)]
+    [InlineData("matdock", true)]
+    public async Task A_measurement_the_engine_never_answers_ends_at_the_time_limit(string way, bool answersHalf)
+    {
+        using var engine = new HangingEngine(answersHalf);
+        var limit = TimeSpan.FromMilliseconds(500);
+        using var client = new DockerClient(await TransportToAsync(engine, way), limit);
+
+        var watch = Stopwatch.StartNew();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.GetStatsAsync("web", CancellationToken.None).WaitAsync(Patience));
+
+        Assert.True(watch.Elapsed >= limit - TimeSpan.FromMilliseconds(50), $"it ended after {watch.ElapsedMilliseconds} ms already: the engine did not hang");
+        if (way != "process")
+        {
+            // the engine got the request, and the connection that hangs is closed, not kept
+            Assert.Equal("GET /containers/web/stats?stream=false HTTP/1.1", await engine.Request.Task.WaitAsync(Patience));
+            await engine.HungUp.Task.WaitAsync(Patience);
+        }
+    }
+
+    /// <summary>A way to <paramref name="engine"/>; a process is an engine of its own that hangs the same way.</summary>
+    private async Task<IDockerTransport> TransportToAsync(HangingEngine engine, string way)
+    {
+        switch (way)
+        {
+            case "tcp":
+                return new TcpTransport("127.0.0.1", engine.Listen(stream => Task.FromResult<Stream>(stream)), null);
+
+            case "tls":
+                using (var authority = Authority("CN=Engines CA"))
+                {
+                    var server = engine.Owns(Leaf("CN=engine", authority, ServerAuthentication, address: IPAddress.Loopback));
+                    var port = engine.Listen(async stream =>
+                    {
+                        var ssl = new SslStream(stream);
+                        await ssl.AuthenticateAsServerAsync(new SslServerAuthenticationOptions { ServerCertificate = server });
+                        return ssl;
+                    });
+                    return new TcpTransport("127.0.0.1", port, CertificateFolder(authority));
+                }
+
+            case "pipe":
+                var name = "thixdock-test-" + Guid.NewGuid().ToString("N");
+                var pipe = engine.Owns(new NamedPipeServerStream(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous));
+                engine.Serve(async () =>
+                {
+                    await pipe.WaitForConnectionAsync();
+                    return pipe;
+                });
+                return new PipeTransport(name);
+
+            case "socket":
+                var path = Path.Combine(Path.GetTempPath(), $"thixdock-{Guid.NewGuid():N}"[..20] + ".sock"); // a socket's path is at most 104 characters on a Mac
+                var socket = engine.Owns(new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified));
+                socket.Bind(new UnixDomainSocketEndPoint(path));
+                socket.Listen();
+                engine.Serve(async () => new NetworkStream(await socket.AcceptAsync(), ownsSocket: true));
+                return new UnixSocketTransport(path);
+
+            case "process":
+                var (program, arguments) = HangingProgram(engine.AnswersHalf);
+                return new ProcessTransport(program, arguments);
+
+            case "matdock":
+                var (near, far) = await MatDockTests.WebSocketPairAsync();
+                MatDockTransport.ConnectForTests = (_, _, _) => Task.FromResult(near);
+                engine.Serve(() => Task.FromResult<Stream>(new WebSocketTunnelStream(far, _ => { })));
+                return new MatDockTransport("https://dock.example.com", 1, () => "mdk_test");
+
+            default:
+                throw new ArgumentOutOfRangeException(nameof(way), way, null);
+        }
+    }
+
+    /// <summary>A program that takes the first line of a request and then says nothing more for a minute (killed long before); it does not end with its input.</summary>
+    private (string Program, string[] Arguments) HangingProgram(bool answersHalf)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var script = Path.Combine(_data.Folder, "hangs.cmd");
+            File.WriteAllText(script, string.Join("\r\n",
+                "@echo off",
+                "set /p line=",
+                answersHalf ? "echo HTTP/1.1 200 OK& echo Content-Length: 4000& echo.& <nul set /p ={" : "rem no answer",
+                "ping -n 60 127.0.0.1 >nul",
+                ""));
+            return (Path.Combine(Environment.SystemDirectory, "cmd.exe"), ["/d", "/c", script]);
+        }
+
+        var file = Path.Combine(_data.Folder, "hangs.sh");
+        File.WriteAllText(file, string.Join("\n",
+            "read line",
+            answersHalf ? @"printf 'HTTP/1.1 200 OK\r\nContent-Length: 4000\r\n\r\n{'" : ": no answer",
+            "sleep 60",
+            ""));
+        return ("/bin/sh", [file]);
+    }
+
     // ---- DOCKER_HOST ---------------------------------------------------------------------------------------------------
 
     [Fact]
@@ -452,6 +568,79 @@ public sealed class ClientFixTests : IDisposable
                 return Task.FromResult(answer(request));
             }
         }
+    }
+
+    /// <summary>
+    /// An engine that takes one request and never answers it – or sends the head and the first bytes of an answer and nothing more. It notes the
+    /// request and that the client hung up.
+    /// </summary>
+    private sealed class HangingEngine(bool answersHalf) : IDisposable
+    {
+        private readonly List<IDisposable> _owned = [];
+
+        public bool AnswersHalf => answersHalf;
+
+        /// <summary>The first line of the request.</summary>
+        public TaskCompletionSource<string> Request { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>The client closed the connection.</summary>
+        public TaskCompletionSource HungUp { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public T Owns<T>(T part) where T : IDisposable
+        {
+            _owned.Add(part);
+            return part;
+        }
+
+        /// <summary>Serves the first connection to a free port of this computer, which it returns.</summary>
+        public int Listen(Func<Stream, Task<Stream>> open)
+        {
+            var listener = Owns(new TcpListener(IPAddress.Loopback, 0));
+            listener.Start();
+            Serve(async () => await open((await listener.AcceptTcpClientAsync()).GetStream()));
+            return ((IPEndPoint)listener.LocalEndpoint).Port;
+        }
+
+        public void Serve(Func<Task<Stream>> connect) => _ = Task.Run(async () =>
+        {
+            try
+            {
+                await using var stream = await connect();
+                var buffer = new byte[4096];
+                var request = new StringBuilder();
+                while (!request.ToString().Contains("\r\n\r\n", StringComparison.Ordinal))
+                {
+                    var read = await stream.ReadAsync(buffer);
+                    if (read == 0)
+                    {
+                        return;
+                    }
+
+                    request.Append(Encoding.ASCII.GetString(buffer, 0, read));
+                }
+
+                Request.TrySetResult(request.ToString().Split("\r\n")[0]);
+                if (answersHalf)
+                {
+                    await stream.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 4000\r\n\r\n{\"cpu_stats\":"));
+                    await stream.FlushAsync();
+                }
+
+                while (await stream.ReadAsync(buffer) > 0)
+                {
+                }
+            }
+            catch (Exception exception) when (exception is IOException or SocketException or ObjectDisposedException)
+            {
+                // the client went, or the test is over
+            }
+            finally
+            {
+                HungUp.TrySetResult();
+            }
+        });
+
+        public void Dispose() => _owned.ForEach(part => part.Dispose());
     }
 
     /// <summary>An engine connection that answers only at the end of its input: what it got, in capitals.</summary>

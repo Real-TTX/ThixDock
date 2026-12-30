@@ -30,11 +30,14 @@ internal sealed partial class DockerClient : IDisposable
 
     private readonly IDockerTransport _transport;
     private readonly HttpClient _http;
+    private readonly TimeSpan _callTimeout;
     private volatile string? _apiVersion;
 
-    public DockerClient(IDockerTransport transport)
+    /// <param name="callTimeout">How long an ordinary call may take, its answer read to the end (tests; otherwise <see cref="CallTimeout"/>).</param>
+    public DockerClient(IDockerTransport transport, TimeSpan? callTimeout = null)
     {
         _transport = transport;
+        _callTimeout = callTimeout ?? CallTimeout;
         _http = new HttpClient(transport.CreateHandler(), disposeHandler: true)
         {
             BaseAddress = transport.BaseAddress,
@@ -195,10 +198,10 @@ internal sealed partial class DockerClient : IDisposable
 
     // ---- Plumbing --------------------------------------------------------------------------------------------------
 
-    private static CancellationTokenSource Timed(CancellationToken cancellationToken, TimeSpan? timeout = null)
+    private CancellationTokenSource Timed(CancellationToken cancellationToken, TimeSpan? timeout = null)
     {
         var source = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        source.CancelAfter(timeout ?? CallTimeout);
+        source.CancelAfter(timeout ?? _callTimeout);
         return source;
     }
 

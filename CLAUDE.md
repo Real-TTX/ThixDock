@@ -44,8 +44,8 @@ ThixScribe.
   computers against `FakeCloud`), `UiTests` (title bar, the container list with toolbar and grouping, buttons, the run form with its errors, the
   details with logs, stats, terminal and inspect, every page light/dark with the keys, the snapshot, version, tray, colours, the copies), the page
   tests `ImagesPageTests`, `VolumesNetworksPageTests`, `StacksTemplatesPageTests`, `EnginesRegistriesPageTests`, the tests of the review fixes
-  (`ClientFixTests`: pipe bridge, process connections, TLS, DOCKER_HOST, pull progress, old engines; `EngineFixTests`; `BusinessFixTests`;
-  `UiFixTests`), `ContainerFilesTests` (files of containers and volumes, helpers, mount links, kill, rm -v, Speichern only on Übersicht), `BindMountTests`
+  (`ClientFixTests`: pipe bridge, process connections, TLS, an engine that hangs (an ordinary call ends after 30 s, on every way to it), DOCKER_HOST, pull progress,
+  old engines; `EngineFixTests`; `BusinessFixTests`; `UiFixTests`), `ContainerFilesTests` (files of containers and volumes, helpers, mount links, kill, rm -v, Speichern only on Übersicht), `BindMountTests`
   (Windows folders in binds: paths, CreateBody per engine, SpecOf, the pipe relay with a fake engine: keep-alive, chunked, upgrade, byte-identical),
   `LogsStatsTests` (stack logs, ANSI colours, CPU/memory in the list), `ModernBuildTests` (build arguments, stage, platform, labels, the Dockerfile's
   stages and BuildKit features), `EngineToolsTests` (docker programs with checksums and PATH, daemon.json, start/stop policy), `UiRulesTests` (toolbars,

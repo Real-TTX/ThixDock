@@ -120,7 +120,8 @@ jobs:
       # Business layer, sync against an in-memory cloud and the UI rendered headless. The end-to-end test against a
       # running cloud needs THIXDOCK_CLOUD_URL and is skipped here.
       - name: Test
-        run: dotnet test tests/ThixDock.Tests/ThixDock.Tests.csproj -c Release --no-build --logger GitHubActions
+        timeout-minutes: 25
+        run: dotnet test tests/ThixDock.Tests/ThixDock.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           THIXDOCK_SCREENSHOTS: ${{ github.workspace }}/screenshots
 
@@ -181,7 +182,8 @@ jobs:
 
       # The same tests as on Windows, here with the macOS defaults (Ctrl+Option+V, Keychain, LaunchAgent).
       - name: Test
-        run: dotnet test tests/ThixDock.Tests/ThixDock.Tests.csproj -c Release --no-build --logger GitHubActions
+        timeout-minutes: 25
+        run: dotnet test tests/ThixDock.Tests/ThixDock.Tests.csproj -c Release --no-build --logger GitHubActions --blame-hang-timeout 8m
         env:
           THIXDOCK_SCREENSHOTS: ${{ github.workspace }}/screenshots
 

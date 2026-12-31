@@ -2,13 +2,13 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using MatDesktop;
 using ThixDock.Controls;
 using ThixDock.Core.Business;
 using ThixDock.Core.Models;
 using ThixDock.Pages;
+using static ThixDock.Tests.UiLoop;
 
 namespace ThixDock.Tests;
 
@@ -222,29 +222,6 @@ public sealed class VolumesNetworksPageTests
         window.Height = height;
         Settle(window);
         return window;
-    }
-
-    /// <summary>Runs the dispatcher until the condition holds (background work), at most five seconds.</summary>
-    private static void WaitUntil(Window window, Func<bool> condition)
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
-        {
-            Settle(window);
-        }
-    }
-
-    private static void Settle(Window window)
-    {
-        for (var round = 0; round < 8; round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     private static void Save(Window window, string name)

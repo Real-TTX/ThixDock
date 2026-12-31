@@ -3,12 +3,12 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
-using Avalonia.Threading;
 using MatDesktop;
 using ThixDock.Core.Business;
 using ThixDock.Core.Infrastructure.Docker;
 using ThixDock.Core.Models;
 using ThixDock.Pages;
+using static ThixDock.Tests.UiLoop;
 
 namespace ThixDock.Tests;
 
@@ -356,35 +356,12 @@ public sealed class ModernBuildTests
         return window;
     }
 
-    /// <summary>Runs the dispatcher until the condition holds (background work), at most five seconds.</summary>
-    private static void WaitUntil(Window window, Func<bool> condition)
-    {
-        var watch = System.Diagnostics.Stopwatch.StartNew();
-        while (!condition() && watch.Elapsed < TimeSpan.FromSeconds(20))
-        {
-            Settle(window);
-        }
-    }
-
     /// <summary>Waits until the form has read its Dockerfile (it reads after a pause and in the background).</summary>
     private static void WaitForDockerfile(Window window, BuildForm form)
     {
         Settle(window);
         WaitUntil(window, () => form.DockerfileRead.IsCompleted);
         Settle(window);
-    }
-
-    private static void Settle(Window window)
-    {
-        for (var round = 0; round < 8; round++)
-        {
-            Dispatcher.UIThread.RunJobs();
-            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Thread.Sleep(15);
-        }
-
-        Dispatcher.UIThread.RunJobs();
-        window.UpdateLayout();
     }
 
     private static void Save(Window window, string name)
